@@ -517,6 +517,10 @@ func commandEnv(b *box, once bool, port int) []string {
 	}
 	if once {
 		env.set("CI", "true") // test runners finish instead of watching
+	} else {
+		// An app keeps watching, even when OpenClose itself was started by a
+		// build service that set CI.
+		env.unset("CI")
 	}
 	if port > 0 {
 		env.set("PORT", strconv.Itoa(port))
@@ -569,6 +573,20 @@ func (e *environment) set(k, v string) {
 		e.names = append(e.names, k)
 	}
 	e.vals[key] = v
+}
+
+func (e *environment) unset(k string) {
+	key := e.key(k)
+	if _, ok := e.vals[key]; !ok {
+		return
+	}
+	delete(e.vals, key)
+	for i, n := range e.names {
+		if e.key(n) == key {
+			e.names = append(e.names[:i], e.names[i+1:]...)
+			break
+		}
+	}
 }
 
 func (e *environment) list() []string {

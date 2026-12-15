@@ -220,6 +220,10 @@ func (b *browser) connect(ctx context.Context, profile string) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-b.proc.done:
+			// What the browser printed says why, for whoever reads the log.
+			if said := lastLines(b.proc.out.String(), 6); said != "" {
+				return errors.New("the browser closed as it started. It said:\n" + said)
+			}
 			return errors.New("the browser closed as it started")
 		case <-time.After(100 * time.Millisecond):
 		}
@@ -1079,4 +1083,18 @@ func (b *browser) picture(ctx context.Context, v pageView, whole bool) (picture,
 	}
 	h := clip["height"].(int)
 	return picture{Data: data, Mime: mime, Width: int(float64(v.Width) * scale), Height: int(float64(h) * scale)}, nil
+}
+
+// lastLines is the end of text, at most n non-empty lines.
+func lastLines(text string, n int) string {
+	var keep []string
+	for _, l := range strings.Split(strings.TrimSpace(text), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			keep = append(keep, l)
+		}
+	}
+	if len(keep) > n {
+		keep = keep[len(keep)-n:]
+	}
+	return strings.Join(keep, "\n")
 }
