@@ -1,5 +1,7 @@
 # OpenClose
 
+![The OpenClose home screen](docs/screenshots/home.png)
+
 OpenClose is a free, eco friendly and user friendly AI solution. It runs on your own computer, so there are no accounts or subscriptions, and no data center sits behind every question you ask.
 
 ## Installing
@@ -18,6 +20,8 @@ Click the microphone beside Send to dictate a prompt in chat or coding mode. Cli
 
 Ask questions, draft emails, summarize long documents and talk about photos. Use the plus button, or drop files onto the window, to attach photos, PDFs, Word and PowerPoint files, text files and spreadsheets. Press Ctrl+F (Cmd+F on a Mac) to find words in the open chat.
 
+![A chat with web search and its sources](docs/screenshots/chat.png)
+
 To keep a chat at the top of the sidebar, hover over it and click the pin, or choose Pin to top from the … menu. Pinned chats stay in their own group until you unpin them.
 
 Turn on Web search and OpenClose will look things up and list its sources under every answer. Your search terms go to public search engines.
@@ -28,7 +32,11 @@ Spreadsheet mode creates and edits Excel files. It always works on a copy, so yo
 
 Choose the code icon above the sidebar, then Add folder to pick a project folder. The AI works in that folder directly, so to start something new, add an empty folder and ask it to build the project there. It never sees version history, common secret files, dependency folders or links.
 
+![Coding mode with the changes the AI made to a file](docs/screenshots/coding.png)
+
 Choose Read only for advice, Ask before changes to review each edit, or YOLO to let the AI work on its own. Each reply lists the files it created, edited, moved or removed, with how many lines were added and removed. Click a file, or Show changes, to see exactly which lines changed. Undo under a reply takes its changes back, and the undo history beside the folder list lets you undo or redo any reply's changes later. A file you changed yourself since is always left as it is. Forgetting a folder takes it off the list without touching its files. In a coding chat, click **IDE** beside the chat's title to open the folder's files in a code editor window, where you can read and change them yourself. Press Ctrl+S, or Command+S on a Mac, to save. If the AI changed a file since you opened it, the editor asks before replacing its changes.
+
+![The code editor window](docs/screenshots/editor.png)
 
 The AI finds its way around a project by searching, outlining long files and reading only the lines it needs, and it keeps its own task list on longer jobs. It checks the files it changes for mistakes as it goes, for Go, JavaScript, TypeScript, CSS, HTML, JSON, Python, XML and TOML files.
 
@@ -37,6 +45,8 @@ The AI can also test its work. It runs the project's tests or build and reads wh
 If you make audio plugins, the effects and instruments music programs use, and have REAPER installed, turn on Audio plugin testing in Settings. The AI can then load the plugins it builds in REAPER, play test sounds through them, or notes for an instrument, and get a report on what comes out: how loud it is, whether it is distorted or delayed, and whether bypass, saved settings and the plugin's window work. It can also look at that window, turn its knobs and run its own checks in REAPER. REAPER runs out of sight from a private copy that starts fresh each time, so your own REAPER, its settings and your other plugins are left alone. This works on Windows for now, and the switch is off by default so the AI isn't given tools it won't use. REAPER is made by Cockos, not by us, and its own license terms apply.
 
 Choose **Load with settings** under AI models to adjust context length and KV cache. The **Thinking** menu beside the model works with supported models. At 75% context use, coding mode condenses earlier work before the next step. Add preferences in **Settings → Personal memory**.
+
+![Advanced model settings](docs/screenshots/model-settings.png)
 
 ## Your data
 
