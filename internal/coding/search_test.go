@@ -40,6 +40,38 @@ func TestSearchFindsAlternativesAnyCaseWithContext(t *testing.T) {
 	}
 }
 
+// A short word like "ide" sits inside sidebar, inside and wide. When it is
+// also a word of its own, those lines are counted and their words named
+// rather than shown.
+func TestSearchPrefersWholeWords(t *testing.T) {
+	var css strings.Builder
+	css.WriteString("/* The IDE button keeps one grey. */\n.tb-btn.tb-ide { background: #565656; }\n")
+	for i := range 30 {
+		fmt.Fprintf(&css, ".sidebar-%d { width: var(--sidebar-w); }\n", i)
+	}
+	css.WriteString(".wide { overflow: auto; }\n")
+	s, _ := project(t, map[string]string{"app.css": css.String(), "notes.txt": "the sidebar\n"})
+	out := callTool(t, s, "search_files", `{"query":"IDE"}`)
+	if !strings.HasPrefix(out, "2 matches in 1 file where IDE is a whole word.") || !strings.Contains(out, "1: /* The IDE button") || !strings.Contains(out, "2: .tb-btn.tb-ide") {
+		t.Fatal(out)
+	}
+	if strings.Contains(out, "sidebar-3 {") || strings.Contains(out, "notes.txt") {
+		t.Fatal("showed lines where ide is part of a longer word: " + out)
+	}
+	if !strings.Contains(out, "Not shown: 32 lines where IDE is only part of a longer word: sidebar (61), wide (1).") {
+		t.Fatal(out)
+	}
+	// With no whole word anywhere, every match is shown as before.
+	if out := callTool(t, s, "search_files", `{"query":"idebar"}`); !strings.HasPrefix(out, "31 matches in 2 files.") || strings.Contains(out, "Not shown") {
+		t.Fatal(out)
+	}
+	// One file shows more than one file's share of a long search.
+	out = callTool(t, s, "search_files", `{"query":"width","path":"1/app.css"}`)
+	if !strings.Contains(out, "32: .sidebar-29") || strings.Contains(out, "more in this file") {
+		t.Fatal(out)
+	}
+}
+
 func TestSearchShowsClosestLinesInsteadOfNothing(t *testing.T) {
 	s, _ := project(t, map[string]string{
 		"app.css": "details > summary { cursor: pointer; }\n.code-log pre { background: #191919; }\n",

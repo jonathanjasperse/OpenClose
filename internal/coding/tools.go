@@ -129,7 +129,7 @@ func (s Session) Tools() []llama.Tool {
 			may("path", "string", "Folder to look in, e.g. 1/src. Leave out to look everywhere.")),
 		tool("list_files", "List the files and folders in one folder, with how many lines each file has.",
 			path("The folder, e.g. 1 for the top of project 1, or 1/src.")),
-		tool("search_files", "Search inside files. Upper and lower case are treated the same. Shows the matching lines with their line numbers, grouped by file. Put | between alternatives; regular expressions work too. When nothing matches exactly, it shows the closest lines instead.",
+		tool("search_files", "Search inside files. Upper and lower case are treated the same. Shows the matching lines with their line numbers, grouped by file. Put | between alternatives; regular expressions work too. Where the text is a whole word, lines that only have it inside longer words (sidebar for ide) are left out and those words listed. When nothing matches exactly, it shows the closest lines instead.",
 			need("query", "string", "What to find, e.g. busy-dot, or code-log|review, or func Undo."),
 			may("path", "string", "File or folder to search, e.g. 1/src or 1/src/app.css. Leave out to search everywhere."),
 			may("include", "string", "Only search files with these names, e.g. *.css or *.ts,*.tsx.")),
