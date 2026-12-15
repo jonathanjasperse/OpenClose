@@ -1,0 +1,197 @@
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import type { Grid, LibFile, Message, Source } from "../lib/types";
+import { api, errText } from "../lib/api";
+import { renderMarkdown } from "../lib/markdown";
+import { streamHtml } from "../lib/reveal";
+import { seconds, size } from "../lib/format";
+import { GlowCard, Tip } from "./Glow";
+import { ICheck, ICopy, IExternal, IFolder, IRedo, ISave, ISheet, IWarn, fileClass, fileIcon } from "./Icons";
+import { ThoughtCard } from "./Thinking";
+
+/** Markdown with clickable citations, links and copy buttons. */
+export function Markdown({ text, sources, stream }: { text: string; sources?: Source[]; stream?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  // A finished message is dropped in whole, as part of the page. Filling it
+  // in afterwards left the page briefly shorter when a reply finished, which
+  // pulled the scroll position up.
+  const html = useMemo(() => (stream ? undefined : { __html: renderMarkdown(text) }), [text, stream]);
+  // While the reply is being written, patch the DOM so each new word pops in.
+  useLayoutEffect(() => {
+    if (stream && box.current) streamHtml(box.current, renderMarkdown(text));
+  }, [text, stream]);
+
+  const onClick = (e: MouseEvent<HTMLDivElement>) => {
+    const t = e.target as HTMLElement;
+    const cite = t.closest("[data-cite]") as HTMLElement | null;
+    if (cite) {
+      const s = sources?.find((x) => String(x.n) === cite.dataset.cite);
+      if (s) api.openURL(s.url);
+      e.preventDefault();
+      return;
+    }
+    const copy = t.closest("[data-copy]") as HTMLElement | null;
+    if (copy) {
+      const code = copy.parentElement?.querySelector("code")?.textContent ?? "";
+      navigator.clipboard.writeText(code);
+      copy.textContent = "Copied";
+      setTimeout(() => (copy.textContent = "Copy"), 1400);
+      return;
+    }
+    const a = t.closest("a[href]") as HTMLAnchorElement | null;
+    if (a) {
+      e.preventDefault();
+      api.openURL(a.href);
+    }
+  };
+  // Hovering a citation shows which source it points to.
+  const onOver = (e: MouseEvent<HTMLDivElement>) => {
+    const cite = (e.target as HTMLElement).closest("[data-cite]") as HTMLElement | null;
+    if (cite && !cite.title) {
+      const s = sources?.find((x) => String(x.n) === cite.dataset.cite);
+      if (s) cite.title = `${s.title}\n${s.site}`;
+    }
+  };
+  return <div className="md" ref={box} onClick={onClick} onMouseOver={onOver} dangerouslySetInnerHTML={html} />;
+}
+
+export function SourcesRow({ sources }: { sources: Source[] }) {
+  if (!sources.length) return null;
+  return (
+    <div className="sources">
+      {sources.map((s) => (
+        <button key={s.n} className="source" onClick={() => api.openURL(s.url)} title={`${s.title}\n${s.url}`}>
+          <span className="n">{s.n}</span>
+          <span className="s">{s.site || s.title}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function FileChip({ f, onOpen }: { f: LibFile; onOpen?: () => void }) {
+  return (
+    <div className="file-chip" onClick={onOpen ?? (() => api.openFile(f.id))} title={`Open ${f.name}`}>
+      <span className={`fi ${fileClass(f.kind)}`}>{fileIcon(f.kind, 17)}</span>
+      <span className="nm">
+        <div>{f.name}</div>
+        <div>{f.kind === "sheet" ? `Spreadsheet${f.rows ? ` · ${f.rows} rows` : ""}` : size(f.size)}</div>
+      </span>
+    </div>
+  );
+}
+
+/** A spreadsheet the AI made: live preview with real (calculated) values. */
+export function SheetCard({ f, onError }: { f: LibFile; onError: (m: string) => void }) {
+  const [grids, setGrids] = useState<Grid[] | null>(null);
+  const [tab, setTab] = useState(0);
+  useEffect(() => {
+    api.sheetPreview(f.id).then(setGrids).catch(() => setGrids([]));
+  }, [f.id]);
+  const g = grids?.[tab];
+  const cols = g ? Math.min(g.numCols, 26) : 0;
+  const act = (p: Promise<unknown>) => p.catch((e) => onError(errText(e)));
+  return (
+    <GlowCard className="file-card">
+      <div className="row">
+        <span className="fi"><ISheet size={20} /></span>
+        <span className="nm">
+          <b>{f.name}</b>
+          <span>Excel spreadsheet · {f.sheets ?? 1} sheet{(f.sheets ?? 1) === 1 ? "" : "s"}{f.rows ? ` · ${f.rows} rows` : ""}</span>
+        </span>
+        <button className="btn primary small" onClick={() => act(api.openFile(f.id))}><IExternal size={14} /> Open</button>
+        <Tip tip="Save a copy somewhere else, like your Documents folder.">
+          <button className="btn small" onClick={() => act(api.saveFileAs(f.id))}><ISave size={14} /> Save a copy</button>
+        </Tip>
+        <Tip tip="Show the file in its folder" align="right">
+          <button className="icon-btn" onClick={() => act(api.revealFile(f.id))} aria-label="Show in folder"><IFolder size={16} /></button>
+        </Tip>
+      </div>
+      {grids && grids.length > 1 && (
+        <div className="sheet-tabs seg">
+          {grids.map((x, i) => <button key={x.name} className={i === tab ? "on" : ""} onClick={() => setTab(i)}>{x.name}</button>)}
+        </div>
+      )}
+      {g && g.rows.length > 0 && (
+        <div className="grid-preview">
+          <table>
+            <thead>
+              <tr>
+                <th />
+                {Array.from({ length: cols }, (_, i) => <th key={i}>{String.fromCharCode(65 + i)}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {g.rows.map((r, ri) => (
+                <tr key={ri} className={ri === 0 ? "hdr" : ""}>
+                  <td className="rn">{ri + 1}</td>
+                  {Array.from({ length: cols }, (_, ci) => <td key={ci} title={g.formulas?.[ri]?.[ci] || undefined}>{r[ci] ?? ""}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </GlowCard>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button className="icon-btn" aria-label="Copy" title="Copy" onClick={() => {
+      navigator.clipboard.writeText(text);
+      setDone(true);
+      setTimeout(() => setDone(false), 1400);
+    }}>
+      {done ? <ICheck size={15} /> : <ICopy size={15} />}
+    </button>
+  );
+}
+
+export const UserMessage = memo(function UserMessage({ m, onImage }: { m: Message; onImage: (src: string) => void }) {
+  const atts = m.attachments ?? [];
+  const queries = m.searchQueries ?? (m.searchQuery ? [m.searchQuery] : []);
+  return (
+    <div className="msg user fade-in">
+      {atts.length > 0 && (
+        <div className="att-row">
+          {atts.map((f) => f.kind === "image" ? (
+            <img key={f.id} className="att-thumb" src={f.preview || `/files/${f.id}`} alt={f.name} title={f.name} onClick={() => onImage(`/files/${f.id}`)} />
+          ) : <FileChip key={f.id} f={f} />)}
+        </div>
+      )}
+      {m.content && <div className="bubble">{m.content}</div>}
+      {m.webSearch && queries.length > 0 && (
+        <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+          Searched the web for {queries.map((q, i) => (
+            <span key={i}>{i > 0 && (i === queries.length - 1 ? " and " : ", ")}“{q}”</span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
+
+export const AssistantMessage = memo(function AssistantMessage({
+  m, coding, showThinking, canRedo, onRedo, onError,
+}: { m: Message; coding?: boolean; showThinking: boolean; canRedo: boolean; onRedo: () => void; onError: (s: string) => void }) {
+  return (
+    <div className="msg assistant fade-in">
+      {showThinking && m.thinking && <ThoughtCard coding={coding} text={m.thinking} active={false} secondsTaken={m.thinkingSec} />}
+      {m.error && (
+        <div className="error-box"><IWarn size={18} /><div>{m.error}</div></div>
+      )}
+      {m.content && <Markdown text={m.content} sources={m.sources} />}
+      {m.sources && m.sources.length > 0 && <SourcesRow sources={m.sources} />}
+      {m.files?.map((f) => f.kind === "sheet" ? <SheetCard key={f.id} f={f} onError={onError} /> : <FileChip key={f.id} f={f} />)}
+      {m.notice && <div className={`notice ${m.notice === "Stopped." ? "plain" : ""}`}>{m.notice !== "Stopped." && <IWarn size={14} />}{m.notice}</div>}
+      <div className="msg-actions">
+        {m.content && <CopyButton text={m.content} />}
+        {canRedo && (
+          <button className="icon-btn" aria-label="Try again" title="Try again" onClick={onRedo}><IRedo size={15} /></button>
+        )}
+        {m.stats && m.stats.seconds > 0 && <span className="meta">Answered in {seconds(m.stats.seconds)}</span>}
+      </div>
+    </div>
+  );
+});

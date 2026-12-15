@@ -1,0 +1,100 @@
+OpenClose END USER LICENSE AGREEMENT
+
+OpenClose is made by Jonathan Jasperse and published as free, open-source
+software at github.com/jonathanjasperse/OpenClose. In this agreement "we" and
+"us" mean Jonathan Jasperse and the people who contribute to OpenClose.
+
+Please read this before installing. By installing or using OpenClose you agree
+to these terms. If you do not agree, do not install or use it.
+
+1. Free and open source
+
+OpenClose is free. Its source code is released under the MIT License (see the
+LICENSE file). Nothing in this agreement takes away the rights that license
+gives you to use, copy, change and share the code. This agreement covers the
+installed program and how you use it.
+
+2. Internet use
+
+OpenClose runs AI models on your computer. It uses the internet to download
+AI models, to search the web when you turn web search on, and in coding mode
+for two things you can turn off in Settings. Pages the AI tries in its
+browser can load code libraries from cdnjs.cloudflare.com, cdn.jsdelivr.net
+and unpkg.com. Commands the AI runs can download packages and tools from
+package sites: npm, PyPI, Go's module proxy, NuGet, Conan Center, GitHub,
+GitLab, SourceForge, cmake.org and jrsoftware.org. Web search sends your
+search terms to public search engines and fetches the web pages it cites. The
+library and package sites see what is downloaded. Your chats, files and
+settings, and the packages commands download, are stored in OpenClose's
+folders on your computer, and you can erase them at any time with "Delete my
+data".
+
+Voice dictation uses the microphone when you start recording. OpenClose turns
+speech into editable text on this computer and does not save the recording.
+Dictated text follows the same rules as text you type.
+
+3. AI models
+
+OpenClose downloads AI models made by other companies. Each model comes with
+its own license, which you accept by downloading it. The models offered by
+OpenClose are released under the Apache License 2.0. If you add a model file
+of your own, you are responsible for following its license.
+
+4. AI answers can be wrong
+
+AI models make mistakes and can state false things with confidence. Answers
+are not medical, legal, financial or professional advice. Check anything
+important with a qualified person before you act on it. Do not rely on
+OpenClose where a wrong answer could cause injury, loss of life or serious
+harm.
+
+5. Your content
+
+You keep all rights to the files, messages and other content you put into
+OpenClose and to what you create with it. OpenClose does not claim any
+ownership of it. You are responsible for having the right to use the content
+you add.
+
+6. Third-party software
+
+OpenClose includes software from other projects, each under its own license.
+They are listed in THIRD_PARTY_NOTICES.md.
+
+Audio plugin testing, which is off unless you turn it on in Settings, uses
+REAPER, a program made by Cockos Incorporated. REAPER is not part of
+OpenClose, you install it yourself, and Cockos is not connected with us.
+OpenClose copies the REAPER files it needs into its own folder and runs that
+copy out of sight, with its update check turned off, so your own REAPER, its
+settings and your plugins are left as they are. Your use of REAPER is covered
+by REAPER's own license, including its evaluation terms, and you are
+responsible for following it.
+
+7. No warranty
+
+OpenClose is provided "as is" and "as available", without warranty of any
+kind, express or implied, including warranties of merchantability, fitness for
+a particular purpose and non-infringement. We do not promise that it will be
+error free, uninterrupted or suitable for your needs.
+
+8. Limit of liability
+
+To the fullest extent the law allows, the authors and contributors of
+OpenClose are not liable for any damages arising from the use of, or inability
+to use, OpenClose. This includes lost data, lost profits, and any indirect,
+incidental or consequential damages, even if we were told they were possible.
+Because OpenClose is free, our total liability for any claim is zero where the
+law permits it, and otherwise as small as the law permits.
+
+9. Ending this agreement
+
+You can stop at any time by uninstalling OpenClose. If you break these terms,
+your right to use the installed program ends, although the MIT License on the
+source code is not affected.
+
+10. General
+
+If any part of this agreement cannot be enforced, the rest still applies. This
+agreement, together with the MIT License, is the whole agreement between you
+and the authors about OpenClose. We may update it in new versions of
+OpenClose. Questions can be asked on the project's Issues page:
+https://github.com/jonathanjasperse/OpenClose/issues

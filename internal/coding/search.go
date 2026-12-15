@@ -1,0 +1,663 @@
+package coding
+
+// Finding things: list_files, find_files and search_files. Small models guess
+// at names and wording, so these forgive case and punctuation, and when they
+// find nothing they show what is closest instead of a bare "no matches".
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	maxShownHits = 60  // matching lines shown in one search
+	maxFileHits  = 12  // matching lines shown per file
+	maxFound     = 150 // names shown by one find
+)
+
+// scope is one place to look: a project's folder and where in it to start.
+type scope struct {
+	index int
+	root  *os.Root
+	start string // slash path inside the project, "." for all of it
+}
+
+// scopes opens the places a find or search covers: the given path, or every
+// active project when there is none. Close them with closeAll.
+func (s Session) scopes(path string) ([]scope, error) {
+	if path == "" {
+		var out []scope
+		for i, id := range s.Folders {
+			dir, err := Directory(id)
+			if err != nil {
+				continue
+			}
+			if root, err := os.OpenRoot(dir); err == nil {
+				out = append(out, scope{i + 1, root, "."})
+			}
+		}
+		if len(out) == 0 {
+			return nil, missing
+		}
+		return out, nil
+	}
+	dir, rel, index, err := s.resolve(path)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, missing
+	}
+	if _, err := root.Lstat(filepath.FromSlash(rel)); err != nil {
+		root.Close()
+		return nil, fmt.Errorf("there is nothing at %s. Use find_files or list_files to see what is there", path)
+	}
+	return []scope{{index, root, rel}}, nil
+}
+
+func closeAll(ss []scope) {
+	for _, s := range ss {
+		s.root.Close()
+	}
+}
+
+// Built or downloaded folders and files, not written by hand. Finds and
+// searches skip them unless asked to look inside one.
+func noisyDir(name string) bool {
+	switch strings.ToLower(name) {
+	case "dist", "coverage", ".cache", ".parcel-cache", ".turbo", ".gradle", ".idea", ".vs", "__snapshots__":
+		return true
+	}
+	return false
+}
+
+func noisyFile(name string) bool {
+	n := strings.ToLower(name)
+	switch n {
+	case "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "go.sum", "cargo.lock", "poetry.lock", "composer.lock", "gemfile.lock":
+		return true
+	}
+	return strings.Contains(n, ".min.") || strings.HasSuffix(n, ".map")
+}
+
+// walk visits what the AI may see under a scope, in name order. visit gets
+// the slash path inside the project.
+func walk(ctx context.Context, sc scope, visit func(rel string, e fs.DirEntry) error) error {
+	return fs.WalkDir(sc.root.FS(), sc.start, func(p string, e fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			if p == sc.start {
+				return err
+			}
+			return nil // skip what can't be read
+		}
+		if p != sc.start {
+			if excluded(e.Name()) || e.Type()&fs.ModeSymlink != 0 {
+				if e.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if e.IsDir() && noisyDir(e.Name()) {
+				return fs.SkipDir
+			}
+			if !e.IsDir() && noisyFile(e.Name()) {
+				return nil
+			}
+		}
+		return visit(p, e)
+	})
+}
+
+// count says "1 file" or "3 files".
+func count(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+func sizeText(n int64) string {
+	switch {
+	case n < 1024:
+		return count(int(n), "byte", "bytes")
+	case n < 1<<20:
+		return fmt.Sprintf("%d KB", n>>10)
+	}
+	return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+}
+
+// about describes a file for listings: how many lines it has, or its size
+// when it isn't text.
+func about(root *os.Root, rel string, size int64) string {
+	if size > maxText {
+		return sizeText(size)
+	}
+	b, err := root.ReadFile(filepath.FromSlash(rel))
+	if err != nil {
+		return sizeText(size)
+	}
+	if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
+		return sizeText(size) + ", not text"
+	}
+	n := bytes.Count(b, []byte("\n"))
+	if len(b) > 0 && b[len(b)-1] != '\n' {
+		n++
+	}
+	return count(n, "line", "lines")
+}
+
+// listFolder lists one folder: subfolders first, then files with their sizes.
+func listFolder(root *os.Root, index int, rel string, budget int) (string, error) {
+	items, err := fs.ReadDir(root.FS(), rel)
+	if err != nil {
+		if info, e := root.Lstat(filepath.FromSlash(rel)); e == nil && !info.IsDir() {
+			return "", errors.New("that is a file. Use read_file to read it")
+		}
+		return "", errors.New("there is no folder at that path. Use find_files to look for it")
+	}
+	type file struct {
+		name string
+		size int64
+	}
+	var dirs []string
+	var files []file
+	for _, e := range items {
+		if excluded(e.Name()) || e.Type()&fs.ModeSymlink != 0 {
+			continue
+		}
+		if e.IsDir() {
+			dirs = append(dirs, e.Name()+"/")
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
+			files = append(files, file{e.Name(), info.Size()})
+		}
+	}
+	where := modelPath(index, rel)
+	if len(dirs)+len(files) == 0 {
+		return where + " is empty.", nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s holds %s and %s:\n", where, count(len(dirs), "folder", "folders"), count(len(files), "file", "files"))
+	full := func(line string) bool {
+		if b.Len()+len(line) > budget-100 {
+			b.WriteString("[list cut short: use find_files to look for something specific]\n")
+			return true
+		}
+		b.WriteString(line + "\n")
+		return false
+	}
+	for _, d := range dirs {
+		if full(d) {
+			return b.String(), nil
+		}
+	}
+	for _, f := range files {
+		// Lines are counted only for the files shown.
+		if full(fmt.Sprintf("%s (%s)", f.name, about(root, filepath.ToSlash(filepath.Join(rel, f.name)), f.size))) {
+			break
+		}
+	}
+	return b.String(), nil
+}
+
+// namePattern matches file names, or paths when it holds a slash.
+type namePattern struct {
+	re   *regexp.Regexp // for patterns with * ? or [
+	word string         // for plain text, matched anywhere in the name
+	full bool           // match the whole path, not just the name
+}
+
+type namePatterns []namePattern
+
+var projectPrefix = regexp.MustCompile(`^\d+/`)
+
+// parseNames reads patterns such as "*.css, app" or "src/**/*.{ts,tsx}".
+func parseNames(s string) namePatterns {
+	var out namePatterns
+	depth := 0 // commas inside {} belong to the pattern
+	for _, p := range strings.FieldsFunc(s, func(r rune) bool {
+		switch r {
+		case '{':
+			depth++
+		case '}':
+			depth = max(0, depth-1)
+		}
+		return depth == 0 && (r == ',' || r == ';' || unicode.IsSpace(r))
+	}) {
+		p = strings.ToLower(strings.Trim(p, "`'\""))
+		p = projectPrefix.ReplaceAllString(strings.TrimPrefix(strings.ReplaceAll(p, "\\", "/"), "./"), "")
+		for _, q := range braces(p) {
+			if q == "" {
+				continue
+			}
+			full := strings.Contains(q, "/")
+			if strings.ContainsAny(q, "*?[") {
+				if re := globRegexp(q, full); re != nil {
+					out = append(out, namePattern{re: re, full: full})
+				}
+			} else {
+				out = append(out, namePattern{word: q, full: full})
+			}
+		}
+	}
+	return out
+}
+
+// braces expands one {a,b} group: *.{ts,tsx} gives *.ts and *.tsx.
+func braces(p string) []string {
+	open := strings.IndexByte(p, '{')
+	shut := strings.IndexByte(p, '}')
+	if open < 0 || shut < open {
+		return []string{p}
+	}
+	var out []string
+	for _, part := range strings.Split(p[open+1:shut], ",") {
+		out = append(out, braces(p[:open]+part+p[shut+1:])...)
+	}
+	return out
+}
+
+// globRegexp turns a glob into a regular expression. ** crosses folders. A
+// pattern with a folder in it may start at any depth.
+func globRegexp(glob string, full bool) *regexp.Regexp {
+	var b strings.Builder
+	b.WriteString("^")
+	if full {
+		b.WriteString("(?:.*/)?")
+	}
+	for i := 0; i < len(glob); i++ {
+		switch c := glob[i]; {
+		case strings.HasPrefix(glob[i:], "**/"):
+			b.WriteString("(?:.*/)?")
+			i += 2
+		case strings.HasPrefix(glob[i:], "**"):
+			b.WriteString(".*")
+			i++
+		case c == '*':
+			b.WriteString("[^/]*")
+		case c == '?':
+			b.WriteString("[^/]")
+		case c == '[':
+			if j := strings.IndexByte(glob[i:], ']'); j > 0 {
+				b.WriteString(glob[i : i+j+1])
+				i += j
+			} else {
+				b.WriteString(`\[`)
+			}
+		default:
+			b.WriteString(regexp.QuoteMeta(string(c)))
+		}
+	}
+	b.WriteString("$")
+	re, err := regexp.Compile(b.String())
+	if err != nil {
+		return nil
+	}
+	return re
+}
+
+func (ps namePatterns) match(rel, name string) bool {
+	rel, name = strings.ToLower(rel), strings.ToLower(name)
+	for _, p := range ps {
+		target := name
+		if p.full {
+			target = rel
+		}
+		if p.re != nil && p.re.MatchString(target) || p.re == nil && strings.Contains(target, p.word) {
+			return true
+		}
+	}
+	return false
+}
+
+// find lists files and folders whose names match.
+func (s Session) find(ctx context.Context, a arguments) (string, error) {
+	pats := parseNames(a.Pattern)
+	if len(pats) == 0 {
+		return "", errors.New("give a pattern, e.g. *.css or app")
+	}
+	scs, err := s.scopes(a.Path)
+	if err != nil {
+		return "", err
+	}
+	defer closeAll(scs)
+	var found []string
+	total := 0
+	for _, sc := range scs {
+		err := walk(ctx, sc, func(rel string, e fs.DirEntry) error {
+			if rel == "." || !pats.match(rel, e.Name()) {
+				return nil
+			}
+			total++
+			if len(found) >= maxFound {
+				return nil
+			}
+			if e.IsDir() {
+				found = append(found, modelPath(sc.index, rel)+"/")
+			} else if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
+				found = append(found, fmt.Sprintf("%s (%s)", modelPath(sc.index, rel), about(sc.root, rel, info.Size())))
+			}
+			return nil
+		})
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if err != nil {
+			return "", errors.New("cannot look in that folder")
+		}
+	}
+	if total == 0 {
+		return fmt.Sprintf("Nothing is named like %q. Try a shorter part of the name, or a pattern such as *.css. Use search_files to look inside files instead.", a.Pattern), nil
+	}
+	head := count(total, "match:", "matches:")
+	if total > len(found) {
+		head = fmt.Sprintf("%d matches; the first %d are shown. Use path or a longer pattern to narrow it:", total, len(found))
+	}
+	return head + "\n" + strings.Join(found, "\n"), nil
+}
+
+// matcher decides whether a line matches a search.
+type matcher struct {
+	re    *regexp.Regexp // the query as a pattern, nil when it isn't a useful one
+	low   string         // the query as plain text, in lower case
+	fold  string         // the query's letters and digits only
+	words []string       // the query's words, in lower case
+}
+
+func newMatcher(q string) matcher {
+	m := matcher{low: strings.ToLower(q), fold: folded(q), words: words(q)}
+	// A pattern that matches an empty line (like "a||b") would match every
+	// line; then only the plain text counts.
+	if re, err := regexp.Compile("(?i)" + q); err == nil && !re.MatchString("") {
+		m.re = re
+	}
+	return m
+}
+
+// match is an exact match: the query's text, or its pattern.
+func (m matcher) match(line string) bool {
+	return strings.Contains(strings.ToLower(line), m.low) || m.re != nil && m.re.MatchString(line)
+}
+
+// loose scores a line that doesn't match exactly. A line that matches once
+// spaces and punctuation are left out ("busydot" for busy-dot) scores 100;
+// otherwise it is how many of the query's words the line has.
+func (m matcher) loose(line string) int {
+	if len(m.fold) >= 3 && strings.Contains(folded(line), m.fold) {
+		return 100
+	}
+	if len(m.words) < 2 {
+		return 0
+	}
+	low := strings.ToLower(line)
+	n := 0
+	for _, w := range m.words {
+		if strings.Contains(low, w) {
+			n++
+		}
+	}
+	return n
+}
+
+// where is the match in a line, for cutting long lines around it.
+func (m matcher) where(line string) int {
+	if i := strings.Index(strings.ToLower(line), m.low); i >= 0 {
+		return i
+	}
+	if m.re != nil {
+		if loc := m.re.FindStringIndex(line); loc != nil {
+			return loc[0]
+		}
+	}
+	return 0
+}
+
+func folded(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+var stopWords = map[string]bool{"the": true, "and": true, "for": true, "of": true, "to": true, "in": true, "a": true, "an": true, "or": true, "is": true}
+
+// words are the distinct words of a text, in lower case. A word may hold -
+// and _, as names in code do.
+func words(s string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '-'
+	}) {
+		w = strings.Trim(w, "-")
+		if len(w) < 2 || stopWords[w] || seen[w] {
+			continue
+		}
+		seen[w] = true
+		out = append(out, w)
+	}
+	return out
+}
+
+// shorten cuts a long line to about n characters around position at.
+func shorten(line string, at, n int) string {
+	line = strings.TrimRight(line, " \t")
+	if len(line) <= n {
+		return line
+	}
+	start := max(0, at-n/3)
+	end := min(len(line), start+n)
+	start = max(0, end-n)
+	out := strings.ToValidUTF8(line[start:end], "")
+	if start > 0 {
+		out = "…" + out
+	}
+	if end < len(line) {
+		out += "…"
+	}
+	return out
+}
+
+type fileHits struct {
+	path  string         // as the model writes it
+	hits  []int          // indexes of the matching lines
+	near  map[int]string // the lines that may be shown: the first matches and a few lines around each
+	lines int            // how many lines the file has
+}
+
+type nearLine struct {
+	path  string
+	n     int
+	line  string
+	score int
+}
+
+// search looks for text in files and shows the matching lines.
+func (s Session) search(ctx context.Context, a arguments) (string, error) {
+	q := strings.TrimSpace(a.Query)
+	if q == "" {
+		return "", errors.New("give the text to find in query")
+	}
+	m := newMatcher(q)
+	include := parseNames(a.Include)
+	scs, err := s.scopes(a.Path)
+	if err != nil {
+		return "", err
+	}
+	defer closeAll(scs)
+	var files []fileHits
+	var near []nearLine
+	total, taken, searched, scanned, limited := 0, 0, 0, 0, false
+	for _, sc := range scs {
+		err := walk(ctx, sc, func(rel string, e fs.DirEntry) error {
+			if e.IsDir() || len(include) > 0 && rel != sc.start && !include.match(rel, e.Name()) {
+				return nil
+			}
+			text, _, err := read(sc.root, rel)
+			if err != nil {
+				return nil
+			}
+			if scanned += len(text); scanned > 64<<20 {
+				limited = true
+				return fs.SkipAll
+			}
+			searched++
+			lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+			var hits []int
+			for i, line := range lines {
+				if m.match(line) {
+					hits = append(hits, i)
+				} else if total == 0 && len(near) < 5000 {
+					if score := m.loose(line); score > 0 {
+						near = append(near, nearLine{modelPath(sc.index, rel), i + 1, line, score})
+					}
+				}
+			}
+			if len(hits) > 0 {
+				f := fileHits{path: modelPath(sc.index, rel), hits: hits, lines: len(lines)}
+				if taken < maxShownHits {
+					// Keep only what may be shown, not the whole file.
+					take := min(len(hits), maxFileHits, maxShownHits-taken)
+					f.near = map[int]string{}
+					for _, h := range hits[:take] {
+						for i := max(0, h-3); i <= min(len(lines)-1, h+3); i++ {
+							f.near[i] = lines[i]
+						}
+					}
+					taken += take
+				}
+				files = append(files, f)
+				total += len(hits)
+			}
+			return nil
+		})
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if err != nil {
+			return "", errors.New("cannot search that path")
+		}
+	}
+	where := a.Path
+	if where == "" {
+		where = "the projects"
+	}
+	var b strings.Builder
+	if total == 0 {
+		m.writeNear(&b, q, where, searched, near)
+	} else {
+		m.writeHits(&b, files, total)
+	}
+	if limited {
+		b.WriteString("\n(The search stopped after reading 64 MB. Use path or include to narrow it.)")
+	}
+	return b.String(), nil
+}
+
+// writeHits shows matching lines grouped by file. When there are only a few,
+// it shows lines around each one too, so a read isn't needed.
+func (m matcher) writeHits(b *strings.Builder, files []fileHits, total int) {
+	fmt.Fprintf(b, "%s in %s.\n", count(total, "match", "matches"), count(len(files), "file", "files"))
+	around := 0
+	switch {
+	case total <= 6:
+		around = 3
+	case total <= 20:
+		around = 1
+	}
+	shown, listed := 0, 0
+	for _, f := range files {
+		if shown >= maxShownHits || f.near == nil {
+			break
+		}
+		listed++
+		b.WriteString("\n" + f.path + "\n")
+		take := min(len(f.hits), maxFileHits, maxShownHits-shown)
+		hit := map[int]bool{}
+		for _, h := range f.hits[:take] {
+			hit[h] = true
+		}
+		last := -2
+		for _, h := range f.hits[:take] {
+			from, to := max(0, h-around), min(f.lines-1, h+around)
+			if from > last+1 && last >= 0 {
+				b.WriteString("--\n")
+			}
+			for i := max(from, last+1); i <= to; i++ {
+				if line := f.near[i]; hit[i] {
+					fmt.Fprintf(b, "%d: %s\n", i+1, shorten(line, m.where(line), 300))
+				} else {
+					fmt.Fprintf(b, "%d- %s\n", i+1, shorten(line, 0, 200))
+				}
+			}
+			last = to
+		}
+		shown += take
+		if take < len(f.hits) {
+			fmt.Fprintf(b, "…and %d more in this file\n", len(f.hits)-take)
+		}
+	}
+	if rest := files[listed:]; len(rest) > 0 {
+		b.WriteString("\nAlso in:")
+		for i, f := range rest {
+			if i == 20 {
+				fmt.Fprintf(b, " and %d more files", len(rest)-20)
+				break
+			}
+			fmt.Fprintf(b, " %s (%d)", f.path, len(f.hits))
+		}
+		b.WriteString("\n")
+	}
+	if shown < total {
+		fmt.Fprintf(b, "\nShowing %d of %d. To narrow it, add path or include, or use a longer query.\n", shown, total)
+	}
+}
+
+// writeNear explains that nothing matched and shows the closest lines.
+func (m matcher) writeNear(b *strings.Builder, q, where string, searched int, near []nearLine) {
+	fmt.Fprintf(b, "No exact matches for %q in %s (%s searched).", q, where, count(searched, "file", "files"))
+	if len(near) == 0 {
+		b.WriteString(" Try fewer or other words, another spelling, or find_files to look for a file by name.")
+		return
+	}
+	sort.SliceStable(near, func(i, j int) bool { return near[i].score > near[j].score })
+	best := near[0].score
+	switch {
+	case best == 100:
+		b.WriteString(" These lines match when spaces and punctuation are left out:\n")
+	case best == len(m.words):
+		fmt.Fprintf(b, " These lines have all the words %s:\n", strings.Join(m.words, ", "))
+	default:
+		fmt.Fprintf(b, " These lines have some of the words %s:\n", strings.Join(m.words, ", "))
+	}
+	n := 0
+	for _, c := range near {
+		if c.score < best {
+			break
+		}
+		if n == 20 {
+			b.WriteString("…and more. Use a more exact query.\n")
+			break
+		}
+		fmt.Fprintf(b, "%s:%d: %s\n", c.path, c.n, shorten(c.line, 0, 240))
+		n++
+	}
+}

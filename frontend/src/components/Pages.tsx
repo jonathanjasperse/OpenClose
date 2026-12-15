@@ -1,0 +1,421 @@
+import { Preferences } from "./Coding";
+import { useEffect, useMemo, useState } from "react";
+import type { DataUsage, DownloadProgress, Hardware, LibFile, ModelInfo, Settings } from "../lib/types";
+import { api, errText } from "../lib/api";
+import { gb, memGB, size, when } from "../lib/format";
+import { GlowCard, Tip, Toggle } from "./Glow";
+import { ICheck, IDownload, IExternal, IFolder, ILibrary, IPlus, ISave, ISearch, ITrash, IWarn, fileIcon } from "./Icons";
+import { Confirm } from "./Popover";
+import { DownloadBar, Power, hardwareLine } from "./Welcome";
+
+/* ------------------------------------------------------------------ Library */
+
+type Filter = "all" | "image" | "document" | "sheet" | "created";
+
+export function LibraryPage({ onImage, onError }: { onImage: (src: string) => void; onError: (m: string) => void }) {
+  const [files, setFiles] = useState<LibFile[]>([]);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [q, setQ] = useState("");
+  const [confirm, setConfirm] = useState<LibFile | null>(null);
+  const load = () => api.library().then((l) => setFiles(l ?? [])).catch(() => setFiles([]));
+  useEffect(() => { load(); }, []);
+
+  const shown = useMemo(() => files.filter((f) => {
+    if (filter === "created" && f.origin !== "created") return false;
+    if (filter !== "all" && filter !== "created" && f.kind !== filter) return false;
+    return !q || f.name.toLowerCase().includes(q.toLowerCase());
+  }), [files, filter, q]);
+
+  const act = (p: Promise<unknown>) => p.catch((e) => onError(errText(e)));
+
+  return (
+    <div className="scroll">
+      <div className="page fade-in">
+        <div className="page-head">
+          <div>
+            <h1>Library</h1>
+            <p>Every file you've shared and every file the AI made for you, in one place.</p>
+          </div>
+        </div>
+        <div className="toolbar">
+          <div className="seg">
+            {([["all", "All"], ["image", "Pictures"], ["document", "Documents"], ["sheet", "Spreadsheets"], ["created", "Made by AI"]] as [Filter, string][])
+              .map(([k, l]) => <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{l}</button>)}
+          </div>
+          <div className="search-box"><ISearch size={16} /><input placeholder="Search files" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        </div>
+        {shown.length === 0 ? (
+          <div className="empty-state">
+            <ILibrary size={34} />
+            <h3>{files.length ? "Nothing matches" : "Your library is empty"}</h3>
+            <div>{files.length ? "Try a different filter or search." : "Files you attach to chats and spreadsheets the AI creates will show up here."}</div>
+          </div>
+        ) : (
+          <div className="lib-grid">
+            {shown.map((f) => (
+              <GlowCard key={f.id} className="lib-card">
+                <div className="thumb" onClick={() => f.kind === "image" ? onImage(`/files/${f.id}`) : act(api.openFile(f.id))} style={{ cursor: "pointer" }}>
+                  {f.kind === "image" ? <img src={f.preview || `/files/${f.id}`} alt="" loading="lazy" /> : <span className="muted">{fileIcon(f.kind, 40)}</span>}
+                </div>
+                <div className="info">
+                  <b title={f.name}>{f.name}</b>
+                  <span>{f.origin === "created" ? "Made by AI" : "Shared by you"} · {size(f.size)} · {when(f.created)}</span>
+                </div>
+                <div className="acts">
+                  <Tip tip="Open"><button className="icon-btn" onClick={() => act(api.openFile(f.id))} aria-label="Open"><IExternal size={16} /></button></Tip>
+                  <Tip tip="Show in folder"><button className="icon-btn" onClick={() => act(api.revealFile(f.id))} aria-label="Show in folder"><IFolder size={16} /></button></Tip>
+                  <Tip tip="Save a copy"><button className="icon-btn" onClick={() => act(api.saveFileAs(f.id))} aria-label="Save a copy"><ISave size={16} /></button></Tip>
+                  <span style={{ flex: 1 }} />
+                  <Tip tip="Delete" align="right"><button className="icon-btn" onClick={() => setConfirm(f)} aria-label="Delete"><ITrash size={16} /></button></Tip>
+                </div>
+              </GlowCard>
+            ))}
+          </div>
+        )}
+      </div>
+      {confirm && (
+        <Confirm title="Delete this file?" body={<>“{confirm.name}” will be removed from your library{confirm.origin === "uploaded" ? " (your original file is not touched)" : ""}.</>}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => { act(api.deleteFile(confirm.id).then(load)); setConfirm(null); }} />
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Models */
+
+export function ModelsPage({
+  models, hardware, downloads, defaultId, onDownload, onCancel, onDelete, onDefault, onAddOwn, onLoad,
+}: {
+  models: ModelInfo[]; hardware: Hardware; downloads: Record<string, DownloadProgress>; defaultId: string;
+  onDownload: (id: string) => void; onCancel: (id: string) => void; onDelete: (id: string) => void; onDefault: (id: string) => void;
+  /** Let the user pick a model file that is already on their computer. */
+  onAddOwn: () => Promise<void>;
+  onLoad: (id: string) => void;
+}) {
+  const [confirm, setConfirm] = useState<ModelInfo | null>(null);
+  const [adding, setAdding] = useState(false);
+  const g = (hardware.gpus ?? []).filter((x) => x.discrete).sort((a, b) => b.vram - a.vram)[0];
+  const ready = models.filter((m) => !m.model.custom);
+  const own = models.filter((m) => m.model.custom);
+  const addOwn = async () => {
+    setAdding(true);
+    try { await onAddOwn(); } finally { setAdding(false); }
+  };
+  return (
+    <div className="scroll">
+      <div className="page fade-in">
+        <div className="page-head">
+          <div>
+            <h1>AI models</h1>
+            <p>Models are the "brains" and they run on your computer. Bigger ones are smarter but need more memory.</p>
+          </div>
+        </div>
+        <GlowCard className="hw-card">
+          <div className="fact"><div className="k">Your computer</div><div className="v">{hardwareLine(hardware) || "—"}</div></div>
+          <div className="fact"><div className="k">Memory</div><div className="v">{hardware.ram ? memGB(hardware.ram) : "—"}</div></div>
+          <div className="fact"><div className="k">Graphics</div><div className="v">{hardware.unifiedMemory ? "Built-in (shared memory)" : g ? `${g.name} · ${memGB(g.vram)}` : "Uses the processor"}</div></div>
+          <div className="fact"><div className="k">Free space</div><div className="v">{hardware.diskFree ? gb(hardware.diskFree) : "—"}</div></div>
+        </GlowCard>
+        {ready.map((m) => {
+          const p = downloads[m.model.id];
+          const downloading = m.downloading || p?.state === "downloading";
+          const isDefault = m.model.id === defaultId;
+          return (
+            <GlowCard key={m.model.id} className="model-row">
+              <div>
+                <h3>
+                  <span>
+                    {m.model.title}
+                    {m.model.level && <span className="level">({m.model.level})</span>}
+                  </span>
+                  {m.recommended &&<span className="pill accent">Recommended</span>}
+                  {m.installed && <span className="pill green">Installed</span>}
+                  {isDefault && m.installed && <span className="pill">Default</span>}
+                </h3>
+                <div className="sub">{m.model.realName} by {m.model.maker} · {gb(m.size)} · {m.fits ? m.speedLabel : "Too big for this computer"}</div>
+                <div className="desc">{m.model.description}</div>
+                {m.note && !m.installed && <div className="note" style={{ marginTop: 8 }}><IWarn size={14} /> {m.note}</div>}
+                {p?.state === "error" && <div className="note" style={{ marginTop: 8 }}><IWarn size={14} /> {p.error}</div>}
+              </div>
+              <div className="side">
+                <Power tier={m.model.tier} />
+                {m.installed && <button className="btn small" onClick={() => onLoad(m.model.id)}>Load with settings…</button>}
+                {m.installed ? (
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {!isDefault && <button className="btn small" onClick={() => onDefault(m.model.id)}><ICheck size={14} /> Use by default</button>}
+                    <button className="btn small ghost" onClick={() => setConfirm(m)}><ITrash size={14} /> Remove</button>
+                  </div>
+                ) : downloading ? (
+                  <div style={{ width: 230 }}>
+                    <DownloadBar p={p} />
+                    <button className="btn ghost small" style={{ marginTop: 6 }} onClick={() => onCancel(m.model.id)}>Cancel</button>
+                  </div>
+                ) : (
+                  <button className={`btn small ${m.recommended ? "primary" : ""}`} disabled={!m.enoughDisk} onClick={() => onDownload(m.model.id)}>
+                    <IDownload size={14} /> Download
+                  </button>
+                )}
+              </div>
+            </GlowCard>
+          );
+        })}
+
+        <div className="section" style={{ marginTop: 30 }}>
+          <span className="label">Your own model files</span>
+          {own.map((m) => {
+            const isDefault = m.model.id === defaultId;
+            return (
+              <GlowCard key={m.model.id} className="model-row">
+                <div>
+                  <h3 title={m.model.path}>
+                    {m.model.title}
+                    <span className="pill">Your file</span>
+                    {isDefault && m.installed && <span className="pill">Default</span>}
+                  </h3>
+                  <div className="sub">{m.installed ? `${gb(m.size)} · ${m.fits ? m.speedLabel : "May be too big for this computer"}` : "File not found"}</div>
+                  {!m.installed && (
+                    <div className="note" style={{ marginTop: 8 }}>
+                      <IWarn size={14} /> Can't find this file any more — it may have been moved or deleted.
+                    </div>
+                  )}
+                  {m.installed && m.note && <div className="note" style={{ marginTop: 8 }}><IWarn size={14} /> {m.note}</div>}
+                </div>
+                <div className="side">
+                  {m.installed && <button className="btn small" onClick={() => onLoad(m.model.id)}>Load with settings…</button>}
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {m.installed && !isDefault && <button className="btn small" onClick={() => onDefault(m.model.id)}><ICheck size={14} /> Use by default</button>}
+                    <button className="btn small ghost" onClick={() => setConfirm(m)}><ITrash size={14} /> Remove from list</button>
+                  </div>
+                </div>
+              </GlowCard>
+            );
+          })}
+          <GlowCard className="model-row">
+            <div>
+              <h3>Use a model file from your computer</h3>
+              <div className="desc">
+                Already have an AI model file? Choose it and run it — nothing is copied or uploaded.
+              </div>
+            </div>
+            <div className="side">
+              <button className="btn small" disabled={adding} onClick={addOwn}><IPlus size={14} /> {adding ? "Choosing…" : "Choose a file…"}</button>
+            </div>
+          </GlowCard>
+        </div>
+      </div>
+      {confirm && (confirm.model.custom ? (
+        <Confirm title={`Stop using ${confirm.model.title}?`}
+          body={<>App will take it off this list. Your file is not deleted — it stays where it is on your computer.</>}
+          confirmLabel="Remove from list" onCancel={() => setConfirm(null)}
+          onConfirm={() => { onDelete(confirm.model.id); setConfirm(null); }} />
+      ) : (
+        <Confirm title={`Remove ${confirm.model.title}?`}
+          body={<>This frees {gb(confirm.size)} of disk space. Your chats are kept, and you can download the model again any time.</>}
+          confirmLabel="Remove" onCancel={() => setConfirm(null)}
+          onConfirm={() => { onDelete(confirm.model.id); setConfirm(null); }} />
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Settings */
+
+export function SettingsPage({
+  settings, version, onSave, onError,
+}: { settings: Settings; version: string; onSave: (s: Settings) => void; onError: (m: string) => void }) {
+  const [s, setS] = useState(settings);
+  const [advanced, setAdvanced] = useState(!!settings.searchUrl);
+  useEffect(() => setS(settings), [settings]);
+  const save = (patch: Partial<Settings>) => {
+    const next = { ...s, ...patch };
+    setS(next);
+    onSave(next);
+  };
+  return (
+    <div className="scroll">
+      <div className="page fade-in" style={{ maxWidth: 820 }}>
+        <div className="page-head"><div><h1>Settings</h1></div></div>
+
+        <div className="section">
+          <span className="label">About you</span>
+          <div className="card">
+            <div className="setting" style={{ display: "block" }}>
+              <div className="t">Your name</div>
+              <div className="d" style={{ marginBottom: 10 }}>So AI can address you personally.</div>
+              <input className="field" value={s.name} placeholder="e.g. Jordan" onChange={(e) => setS({ ...s, name: e.target.value })} onBlur={() => onSave(s)} />
+            </div>
+            <div className="setting" style={{ display: "block" }}>
+              <div className="t">What should your AI know about you?</div>
+              <div className="d" style={{ marginBottom: 10 }}>Your job, how you like answers, things to keep in mind. For example: “I'm new to this, so keep answers simple and explain any technical words.”</div>
+              <textarea className="field" value={s.aboutMe} onChange={(e) => setS({ ...s, aboutMe: e.target.value })} onBlur={() => onSave(s)} />
+            </div>
+            <Preferences settings={s} save={save} />
+          </div>
+        </div>
+
+        <div className="section">
+          <span className="label">Coding</span>
+          <div className="card">
+            <div className="setting">
+              <div><div className="t">Let tested pages load code libraries</div><div className="d">When the AI tries a web project in its browser, pages can load code libraries from cdnjs, jsDelivr and unpkg, as they do for you. Those sites see which libraries are asked for. Nothing else on the internet can be reached.</div></div>
+              <Toggle on={!s.noWebLibraries} onChange={(v) => save({ noWebLibraries: !v })} label="Let tested pages load code libraries" />
+            </div>
+            <div className="setting">
+              <div><div className="t">Let commands download packages and tools</div><div className="d">When the AI builds a project, its commands can download what the project needs from official package sites such as npm, PyPI, Go, NuGet, GitHub, GitLab and SourceForge. That includes code libraries and tools like JUCE, CMake, pluginval and installer makers. Those sites see what is downloaded. Nothing else on the internet can be reached.</div></div>
+              <Toggle on={!s.noPackageDownloads} onChange={(v) => save({ noPackageDownloads: !v })} label="Let commands download packages and tools" />
+            </div>
+            <div className="setting">
+              <div><div className="t">Audio plugin testing</div><div className="d">For people making audio plugins, the effects and instruments music programs use. The AI can load the plugins it builds in REAPER, out of sight, play test sounds through them, listen to what comes out and try their windows. You need REAPER installed, and its own license terms apply. Works on Windows for now. Leave it off otherwise, so the AI isn't given tools it won't use.</div></div>
+              <Toggle on={!!s.pluginTesting} onChange={(v) => save({ pluginTesting: v })} label="Audio plugin testing" />
+            </div>
+            <div className="setting" style={{ display: "block" }}>
+              <div className="t">Test environment</div>
+              <div className="d" style={{ marginBottom: 10 }}>Optional. The AI runs tests in a temporary copy of the project on this computer. To run them in a trusted Linux image already installed in local Docker instead, enter its name. No images are downloaded.</div>
+              <input className="field" placeholder="e.g. node:22" value={s.sandboxImage ?? ""} onChange={(e) => setS({ ...s, sandboxImage: e.target.value.trim() })} onBlur={() => onSave(s)} />
+            </div>
+          </div>
+        </div>
+
+        <div className="section">
+          <span className="label">Answers</span>
+          <div className="card">
+            <div className="setting">
+              <div><div className="t">Show the AI's thinking</div><div className="d">Some models think before they answer. Show that thinking in a small box above the reply.</div></div>
+              <Toggle on={s.showThinking} onChange={(v) => save({ showThinking: v })} label="Show thinking" />
+            </div>
+            <div className="setting" style={{ display: "block" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20 }}>
+                <div><div className="t">Turn off the system prompt</div><div className="d">Send normal questions with no built-in instructions. Coding and spreadsheet modes still use instructions.</div></div>
+                <Toggle on={s.systemPromptOff} onChange={(v) => save({ systemPromptOff: v })} label="Turn off the system prompt" />
+              </div>
+              {s.systemPromptOff && (
+                <div className="notice" style={{ alignItems: "flex-start", marginTop: 12 }}>
+                  <IWarn size={15} style={{ flex: "none", marginTop: 1 }} />
+                  <span><b>Experimental.</b> With the system prompt off the AI gets no date context and no safety constraints — including medical, legal and financial advice. Check anything important.</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="section">
+          <span className="label">Web search</span>
+          <div className="card">
+            <div className="setting">
+              <div><div className="t">Search the web by default</div><div className="d">When on, new questions are looked up on the web and every source is cited. Searches go through a search service built into OpenClose — no account or key needed.</div></div>
+              <Toggle on={s.webSearch} onChange={(v) => save({ webSearch: v })} label="Search the web by default" />
+            </div>
+            {advanced ? (
+              <div className="setting" style={{ display: "block" }}>
+                <div className="t">Use my own SearXNG server (optional)</div>
+                <div className="d" style={{ marginBottom: 10 }}>Leave empty to use the built-in one.</div>
+                <input className="field" value={s.searchUrl ?? ""} placeholder="http://localhost:8080" onChange={(e) => setS({ ...s, searchUrl: e.target.value })} onBlur={() => onSave(s)} />
+              </div>
+            ) : (
+              <div className="setting"><button className="btn ghost small" onClick={() => setAdvanced(true)}>Advanced…</button></div>
+            )}
+          </div>
+        </div>
+
+        <div className="section">
+          <span className="label">Storage</span>
+          <div className="card">
+            <div className="setting">
+              <div><div className="t">Your data folder</div><div className="d">Chats, files and AI models are stored here.</div></div>
+              <button className="btn small" onClick={() => api.openDataFolder().catch((e) => onError(errText(e)))}><IFolder size={14} /> Open folder</button>
+            </div>
+          </div>
+        </div>
+
+        <div className="section">
+          <span className="label">About</span>
+          <div className="card">
+            <div className="setting">
+              <div><div className="t">OpenClose {version}</div><div className="d">Made by Jonathan Jasperse. Powered by llama.cpp and SearXNG.</div></div>
+              <button className="btn small" onClick={() => api.openURL("https://github.com/jonathanjasperse/OpenClose")}><IExternal size={14} /> OpenClose on GitHub</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Permanently deletes chats, files, scheduled messages and logs. Models stay. */
+export function DataPage({ onDeleted, onError }: { onDeleted: () => void; onError: (m: string) => void }) {
+  const [usage, setUsage] = useState<DataUsage | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = () => api.dataUsage().then(setUsage).catch(() => {});
+  useEffect(() => { load(); }, []);
+
+  const run = async () => {
+    setConfirm(false);
+    setBusy(true);
+    try {
+      await api.deleteAllData();
+      onDeleted();
+    } catch (e) {
+      onError(errText(e));
+    } finally {
+      setBusy(false);
+      load();
+    }
+  };
+
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const empty = usage !== null && usage.chats === 0 && usage.files === 0 && usage.bytes === 0;
+  return (
+    <div className="scroll">
+      <div className="page fade-in" style={{ maxWidth: 820 }}>
+        <div className="page-head">
+          <div>
+            <h1>Delete data</h1>
+            <p>Wipe everything the application has saved from your use of it. This happens on this computer and can't be undone.</p>
+          </div>
+        </div>
+
+        <div className="section">
+          <span className="label">What will be deleted</span>
+          <div className="card">
+            <div className="setting"><div><div className="t">Your chats</div><div className="d">Every conversation, including pinned ones.</div></div></div>
+            <div className="setting"><div><div className="t">Your files</div><div className="d">Your Library, the list of project folders and their undo history, and the copies made when the AI tests a project. The project folders and the files in them stay as they are.</div></div></div>
+            <div className="setting"><div><div className="t">Scheduled messages</div><div className="d">All of them, including ones that haven't run yet.</div></div></div>
+            <div className="setting"><div><div className="t">Logs and saved details</div><div className="d">Activity logs, saved memories, your name and notes in Settings.</div></div></div>
+          </div>
+        </div>
+
+        <div className="section">
+          <span className="label">What stays</span>
+          <div className="card">
+            <div className="setting"><div><div className="t">Your AI models</div><div className="d">Models you downloaded or added stay installed, so you can start chatting again right away.</div></div></div>
+          </div>
+        </div>
+
+        <div className="section">
+          <div className="card">
+            <div className="setting">
+              <div>
+                <div className="t">{usage === null ? "Checking…" : empty ? "There's nothing to delete" : `${plural(usage.chats, "chat", "chats")} and ${plural(usage.files, "file", "files")}`}</div>
+                <div className="d">{usage !== null && !empty ? `About ${size(usage.bytes)} will be freed.` : "Your data will show up here as you use the app."}</div>
+              </div>
+              <button className="btn small danger-solid" disabled={busy || empty} onClick={() => setConfirm(true)}>
+                <ITrash size={14} /> {busy ? "Deleting…" : "Delete my data"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      {confirm && (
+        <Confirm
+          title="Delete all of your data?"
+          body={<>Your chats, files, scheduled messages and logs will be permanently removed from this computer. Your AI models will stay. This can't be undone.</>}
+          confirmLabel="Delete everything"
+          onCancel={() => setConfirm(false)}
+          onConfirm={run}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,1076 @@
+// Package chat runs conversations: it prepares everything the model needs
+// (files, web results, spreadsheets), streams the answer to the app, keeps
+// the conversation within the model's memory, and saves the result.
+package chat
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"openclose/internal/coding"
+	"openclose/internal/docs"
+	"openclose/internal/llama"
+	"openclose/internal/search"
+	"openclose/internal/sheets"
+	"openclose/internal/store"
+)
+
+type Event struct {
+	RequestID string         `json:"requestId,omitempty"`
+	Detail    string         `json:"detail,omitempty"`
+	Action    *store.Action  `json:"action,omitempty"`
+	Change    *store.Change  `json:"change,omitempty"` // with an approval: the file change to review
+	ChatID    string         `json:"chatId"`
+	MessageID string         `json:"messageId"`
+	Type      string         `json:"type"` // status, sources, thinking, content, done, error, title, compacted
+	Text      string         `json:"text,omitempty"`
+	Sources   []store.Source `json:"sources,omitempty"`
+	Message   *store.Message `json:"message,omitempty"`
+	Title     string         `json:"title,omitempty"`
+	Used      int            `json:"used,omitempty"`
+	Max       int            `json:"max,omitempty"`
+}
+
+type SendRequest struct {
+	Coding        bool     `json:"coding"`
+	Folders       []string `json:"folders"`
+	Permission    string   `json:"permission"`
+	Effort        string   `json:"effort"`
+	ChatID        string   `json:"chatId"`
+	Text          string   `json:"text"`
+	AttachmentIDs []string `json:"attachmentIds"`
+	WebSearch     bool     `json:"webSearch"`
+	SheetMode     bool     `json:"sheetMode"`
+	ModelID       string   `json:"modelId"`
+	Regenerate    bool     `json:"regenerate"`
+}
+
+type SendResult struct {
+	ChatID      string        `json:"chatId"`
+	UserMessage store.Message `json:"userMessage"`
+	AssistantID string        `json:"assistantId"`
+	IsNew       bool          `json:"isNew"`
+}
+
+type Service struct {
+	Store       *store.Store
+	LLM         *llama.Server
+	Search      *search.Engine
+	EnsureModel func(ctx context.Context, modelID string) (string, error)
+	Emit        func(Event)
+
+	mu        sync.Mutex
+	running   map[string]context.CancelFunc
+	approvals map[string]chan bool
+	sendMu    sync.Mutex
+	textMu    sync.Mutex
+	images    map[string]string
+	promptTPS float64 // measured reading speed of the loaded model (tokens/s)
+}
+
+// readingBudget is how many tokens of extra material (web pages) fit into
+// about `seconds` of reading on this computer, within the model's memory.
+func (s *Service) readingBudget(nCtx int, seconds float64) int {
+	s.mu.Lock()
+	tps := s.promptTPS
+	s.mu.Unlock()
+	if tps <= 0 {
+		tps = 250 // unknown yet: assume a modest CPU
+	}
+	b := int(tps * seconds)
+	return max(1200, min(b, nCtx*28/100))
+}
+
+func New(st *store.Store, llm *llama.Server, se *search.Engine) *Service {
+	return &Service{Store: st, LLM: llm, Search: se, running: map[string]context.CancelFunc{}, images: map[string]string{}}
+}
+
+func (s *Service) emit(e Event) {
+	if s.Emit != nil {
+		s.Emit(e)
+	}
+}
+
+// Busy reports whether a reply is being written in this chat.
+func (s *Service) Busy(chatID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.running[chatID]
+	return ok
+}
+
+// Stop interrupts the reply being written in a chat.
+func (s *Service) Stop(chatID string) {
+	s.mu.Lock()
+	if c, ok := s.running[chatID]; ok {
+		c()
+	}
+	s.mu.Unlock()
+}
+
+// StopAll interrupts every reply being written and waits (briefly) for them
+// to finish saving, so nothing is written to disk afterwards.
+func (s *Service) StopAll() {
+	s.mu.Lock()
+	for _, c := range s.running {
+		c()
+	}
+	s.mu.Unlock()
+	for i := 0; i < 100; i++ {
+		s.mu.Lock()
+		n := len(s.running)
+		s.mu.Unlock()
+		if n == 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// Send starts a reply in the background and returns immediately.
+func (s *Service) Send(req SendRequest) (SendResult, error) {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	req.Text = strings.TrimSpace(req.Text)
+	if req.Text == "" && len(req.AttachmentIDs) == 0 && !req.Regenerate {
+		return SendResult{}, errors.New("empty message")
+	}
+	if req.ChatID != "" && s.Busy(req.ChatID) {
+		return SendResult{}, errors.New("still answering the previous message")
+	}
+	var chat store.Chat
+	isNew := false
+	if req.ChatID != "" {
+		c, err := s.Store.GetChat(req.ChatID)
+		if err != nil {
+			return SendResult{}, errors.New("that conversation could not be found")
+		}
+		chat = c
+	} else {
+		now := time.Now()
+		chat = store.Chat{ID: store.NewID(), Title: "", Created: now, Updated: now}
+		isNew = true
+	}
+
+	if !isNew && chat.Coding != req.Coding {
+		return SendResult{}, errors.New("Start a new conversation to switch modes.")
+	}
+	if req.Coding {
+		if req.Regenerate {
+			return SendResult{}, errors.New("Send a follow-up to revise project changes.")
+		}
+		session := coding.Session{Folders: req.Folders, Permission: req.Permission}
+		if err := session.Validate(); err != nil {
+			return SendResult{}, err
+		}
+		chat.Coding = true
+		chat.Folders = req.Folders
+		req.SheetMode = false
+		req.WebSearch = false
+	}
+	var user store.Message
+	if req.Regenerate {
+		for len(chat.Messages) > 0 && chat.Messages[len(chat.Messages)-1].Role == "assistant" {
+			chat.Messages = chat.Messages[:len(chat.Messages)-1]
+		}
+		if len(chat.Messages) == 0 {
+			return SendResult{}, errors.New("nothing to redo")
+		}
+		user = chat.Messages[len(chat.Messages)-1]
+		req.WebSearch = user.WebSearch
+		req.Text = user.Content
+	} else {
+		user = store.Message{ID: store.NewID(), Role: "user", Content: req.Text, WebSearch: req.WebSearch, Created: time.Now()}
+		for _, id := range req.AttachmentIDs {
+			if f, ok := s.Store.GetFile(id); ok {
+				f.ChatID = chat.ID
+				user.Attachments = append(user.Attachments, f)
+			}
+		}
+		chat.Messages = append(chat.Messages, user)
+	}
+	chat.Updated = time.Now()
+	if chat.Title == "" {
+		chat.Title = quickTitle(req.Text, user.Attachments)
+	}
+	if err := s.Store.SaveChat(chat); err != nil {
+		return SendResult{}, err
+	}
+
+	asstID := store.NewID()
+	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	s.running[chat.ID] = cancel
+	s.mu.Unlock()
+	go s.run(ctx, chat.ID, user.ID, asstID, req, isNew)
+	return SendResult{ChatID: chat.ID, UserMessage: user, AssistantID: asstID, IsNew: isNew}, nil
+}
+
+func quickTitle(text string, atts []store.File) string {
+	t := strings.Join(strings.Fields(text), " ")
+	if t == "" && len(atts) > 0 {
+		return atts[0].Name
+	}
+	r := []rune(t)
+	if len(r) > 48 {
+		cut := string(r[:48])
+		if i := strings.LastIndex(cut, " "); i > 20 {
+			cut = cut[:i]
+		}
+		return cut + "…"
+	}
+	return t
+}
+
+// release marks a chat as free again. It runs just before the final "done"
+// event, so a queued message can be sent the moment the interface sees it.
+func (s *Service) release(chatID string) {
+	s.mu.Lock()
+	delete(s.running, chatID)
+	s.mu.Unlock()
+}
+
+func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req SendRequest, isNew bool) {
+	var actions []store.Action
+	emit := func(e Event) { e.ChatID = chatID; e.MessageID = asstID; s.emit(e) }
+	started := time.Now()
+	status := func(t string) { s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "status", Text: t}) }
+	fail := func(err error) {
+		msg := err.Error()
+		if errors.Is(err, context.Canceled) {
+			msg = ""
+		}
+		chat, gerr := s.Store.GetChat(chatID)
+		if gerr != nil {
+			s.release(chatID)
+			emit(Event{Type: "done"})
+			return
+		}
+		m := store.Message{ID: asstID, Role: "assistant", Error: msg, Actions: actions, Created: time.Now()}
+		chat.Messages = append(chat.Messages, m)
+		_ = s.Store.SaveChat(chat)
+		s.release(chatID)
+		s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "done", Message: &m})
+		if msg != "" {
+			s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "error", Text: msg})
+		}
+	}
+
+	if s.LLM.Running() == "" || (req.ModelID != "" && s.LLM.Running() != req.ModelID) {
+		status("Getting the AI ready…")
+	}
+	modelID, err := s.EnsureModel(ctx, req.ModelID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	chat, err := s.Store.GetChat(chatID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	settings := s.Store.Settings()
+	nCtx := s.LLM.NCtx()
+	if nCtx <= 0 {
+		nCtx = 8192
+	}
+	userIdx := -1
+	for i := range chat.Messages {
+		if chat.Messages[i].ID == userID {
+			userIdx = i
+		}
+	}
+	if userIdx < 0 {
+		fail(errors.New("message not found"))
+		return
+	}
+	user := chat.Messages[userIdx]
+
+	// Spreadsheet mode stays on for the rest of a chat once used, so the
+	// instructions (and the engine's cache) remain stable.
+	hasSheet := false
+	for _, a := range user.Attachments {
+		if a.Kind == "sheet" {
+			hasSheet = true
+			chat.ActiveSheet = a.ID
+		}
+	}
+	if !chat.Coding && (req.SheetMode || hasSheet || wantsSheet(user.Content)) {
+		chat.SheetMode = true
+	}
+
+	// With the web button on, models that can call tools decide for
+	// themselves whether to search and what to search for. Older models
+	// can't, so the app searches for them before they answer.
+	useTools := req.WebSearch && s.LLM.ToolCalls()
+	if req.Regenerate {
+		saveToolLog(chatID, user.ID, nil) // forget the searches of the reply being redone
+	}
+
+	// ---- Build what we send with this message (or reuse it on "redo").
+	var sources []search.Result
+	var queries []string
+	var trimmed []string // attached files too long to read in full
+	ctxFile := filepath.Join(store.ContextDir(chatID), user.ID+".txt")
+	sent, readErr := os.ReadFile(ctxFile)
+	if readErr != nil || !req.Regenerate {
+		docBudget := int(float64(nCtx) * 0.45 * 3.5) // characters
+		var b strings.Builder
+		b.WriteString(user.Content)
+		for _, a := range user.Attachments {
+			switch a.Kind {
+			case "document":
+				status("Reading " + a.Name + "…")
+				text, err := s.docText(a)
+				if err != nil {
+					fmt.Fprintf(&b, "\n\n[Attached file %q could not be read: %s]", a.Name, err.Error())
+					continue
+				}
+				fitted, partial := docs.FitToBudget(text, user.Content, docBudget/max(1, len(user.Attachments)))
+				note := ""
+				if partial {
+					note = " (long file — showing the parts most relevant to the question)"
+					trimmed = append(trimmed, a.Name)
+				}
+				fmt.Fprintf(&b, "\n\n<file name=%q%s>\n%s\n</file>", a.Name, note, fitted)
+			case "sheet":
+				status("Reading " + a.Name + "…")
+				md, _, err := sheets.ToMarkdown(a.Path, docBudget/12)
+				if err != nil {
+					fmt.Fprintf(&b, "\n\n[Attached spreadsheet %q could not be read: %s]", a.Name, err.Error())
+					continue
+				}
+				fmt.Fprintf(&b, "\n\n<spreadsheet name=%q>\n%s</spreadsheet>", a.Name, md)
+			case "image":
+				if !s.LLM.Vision() {
+					fmt.Fprintf(&b, "\n\n[The user attached a picture (%s), but the current model can't see images.]", a.Name)
+				}
+			}
+		}
+		// Editing a spreadsheet made earlier in this chat: show its current state.
+		if chat.SheetMode && !hasSheet && chat.ActiveSheet != "" {
+			if f, ok := s.Store.GetFile(chat.ActiveSheet); ok {
+				if md, _, err := sheets.ToMarkdown(f.Path, docBudget/12); err == nil {
+					fmt.Fprintf(&b, "\n\n<current_spreadsheet name=%q>\n%s</current_spreadsheet>", f.Name, md)
+				}
+			}
+		}
+		if req.WebSearch && !useTools {
+			status("Searching the web…")
+			q := s.searchQuery(ctx, chat, userIdx)
+			res, err := s.Search.Search(ctx, q, 6)
+			if err != nil {
+				if ctx.Err() != nil {
+					fail(ctx.Err())
+					return
+				}
+				b.WriteString("\n\n[Web search was requested but is unavailable right now. Answer from your own knowledge and say that you couldn't check the web.]")
+			} else if len(res) > 0 {
+				status(fmt.Sprintf("Reading %d web pages…", min(4, len(res))))
+				// Keep reading time short: page excerpts are sized to how fast
+				// this computer processes text (~12 s), so CPU-only PCs stay snappy.
+				perPage := s.readingBudget(nCtx, 12) * 35 / 10 / 4
+				s.Search.Enrich(ctx, res, 4, max(500, min(perPage, 6000)))
+				sources = res
+				queries = []string{q}
+				s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "sources", Sources: storeSources(sources)})
+				b.WriteString("\n\n" + sourcesPrompt(res))
+			}
+		}
+		if chat.Coding {
+			b.WriteString(taskNote(chat.Messages[:userIdx]))
+		}
+		sent = []byte(b.String())
+		_ = os.MkdirAll(store.ContextDir(chatID), 0o755)
+		_ = os.WriteFile(ctxFile, sent, 0o644)
+	}
+	if ctx.Err() != nil {
+		fail(ctx.Err())
+		return
+	}
+
+	// ---- Assemble the conversation, condensing older parts if needed.
+	var msgs []llama.Message
+	est := 0
+	if !chat.Coding {
+		msgs, est = s.buildMessages(chat, userIdx, string(sent), settings)
+	}
+	reserve := min(max(nCtx/4, 1024), 6144)
+	if !chat.Coding && est+reserve > nCtx*9/10 {
+		status("Summarizing earlier messages to make room…")
+		if s.compact(ctx, &chat, userIdx) {
+			s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "compacted",
+				Text: "To keep things running smoothly, earlier messages were summarized."})
+			msgs, est = s.buildMessages(chat, userIdx, string(sent), settings)
+		}
+		if est+reserve > nCtx*9/10 { // a single message is still too big: trim it
+			over := (est + reserve - nCtx*9/10) * 35 / 10
+			if over < len(sent) {
+				trimmed := string(sent[:len(sent)-over]) + "\n[…the rest was too long to include]"
+				msgs, est = s.buildMessages(chat, userIdx, trimmed, settings)
+			}
+		}
+	}
+	_ = s.Store.SaveChat(chat)
+
+	// ---- Stream the answer. A model that can search may first ask for one
+	// or more searches: run each one, hand it the results, and let it go on.
+	status("")
+	var content, thinking strings.Builder
+	var thinkDur time.Duration
+	fl := newFlusher(40*time.Millisecond, func(kind, text string) {
+		s.emit(Event{ChatID: chatID, MessageID: asstID, Type: kind, Text: text})
+	})
+	// While a long prompt is being read (big files, web pages, a long chat),
+	// show how far along it is instead of a silent "Thinking".
+	readingWhat := "Catching up on the conversation"
+	switch {
+	case len(user.Attachments) > 0:
+		readingWhat = "Reading your files"
+	case len(sources) > 0:
+		readingWhat = "Reading the web pages"
+	}
+	var tools []llama.Tool
+	if useTools {
+		tools = []llama.Tool{webSearchTool}
+	}
+	// Apps the AI starts, and the browser it looks at them with, last until
+	// this reply ends.
+	live := coding.NewLive()
+	live.Libraries = !settings.NoWebLibraries
+	defer live.Close()
+	// One tool result may fill about an eighth of what the model can hold.
+	session := coding.Session{Folders: req.Folders, Permission: req.Permission, Image: settings.SandboxImage, Chat: chatID, Reply: asstID,
+		Budget: max(6000, min(24000, nCtx*42/100)), Live: live, Vision: s.LLM.Vision(), Packages: !settings.NoPackageDownloads,
+		Plugins: settings.PluginTesting, SendShot: s.shotSaver(chatID)}
+	session.Approve = func(label, detail string, change *store.Change) bool {
+		return s.approve(ctx, chatID, asstID, label, detail, change)
+	}
+	maxRounds := maxSearches + 1
+	if chat.Coding {
+		if !s.LLM.ToolCalls() {
+			fl.close()
+			fail(errors.New("This model cannot use project tools. Choose a model with tool support."))
+			return
+		}
+		tools = session.Tools()
+		maxRounds = 40
+	}
+	var toolLog []llama.Message
+	var res llama.Result
+	toolTokens, searches, written := 0, 0, 0
+	// Why the reply stopped before the model was done, if it then tried to
+	// carry on anyway: "limit", "stuck", or "unread" for a call the engine
+	// couldn't read. The call is hidden and a note says how to continue.
+	stuck, overran := false, ""
+	planning := 0 // steps spent only on the model's task list, which don't count
+	for round := 0; ; round++ {
+		offer := tools
+		last := round >= maxRounds
+		if last {
+			offer = nil // it keeps asking to search: have it answer instead
+		}
+		if chat.Coding {
+			msgs, toolLog, est, err = s.fitCode(ctx, &chat, userIdx, string(sent), settings, session, offer, toolLog, actions, nCtx, emit)
+			if err != nil {
+				break
+			}
+			toolTokens = 0
+		}
+		send := append(msgs[:len(msgs):len(msgs)], toolLog...)
+		if last && chat.Coding {
+			// Said last, as its own message, so the model can't miss it.
+			send = append(send, llama.Message{Role: "user", Content: finishNote})
+		}
+		tagParser := &thinkTags{}
+		cutter := &callCut{}
+		lastPct, readingShown := -1, false
+		var thinkStart, thinkEnd time.Time
+		// Text from an earlier round is kept; start the new text on a new paragraph.
+		textGap, thoughtGap := content.Len() > 0, thinking.Len() > 0
+		think := func(t string) {
+			if thinkStart.IsZero() {
+				thinkStart = time.Now()
+			}
+			if thoughtGap {
+				t, thoughtGap = paragraphBreak+t, false
+			}
+			thinking.WriteString(t)
+			fl.add("thinking", t)
+		}
+		show := func(c string) {
+			if c == "" {
+				return
+			}
+			if thinkEnd.IsZero() && !thinkStart.IsZero() {
+				thinkEnd = time.Now()
+			}
+			if textGap {
+				c, textGap = paragraphBreak+c, false
+			}
+			content.WriteString(c)
+			fl.add("content", c)
+		}
+		res, err = s.LLM.Stream(ctx, llama.Request{
+			Messages: send, Tools: offer, Effort: req.Effort, SerialTools: chat.Coding,
+			MaxTokens: max(nCtx-est-toolTokens-64, 512), Temperature: tempFor(chat.SheetMode),
+		}, func(d llama.Delta) {
+			if d.ToRead > 0 {
+				pct := int(d.Progress * 100)
+				if d.ToRead >= 1500 && pct < 100 && pct >= lastPct+5 {
+					lastPct = pct
+					readingShown = true
+					status(fmt.Sprintf("%s… %d%%", readingWhat, pct))
+				}
+				return
+			}
+			if readingShown {
+				readingShown = false
+				status("")
+			}
+			if d.Reasoning != "" {
+				think(d.Reasoning)
+			}
+			if d.Content != "" {
+				c, t := tagParser.feed(d.Content)
+				if t != "" {
+					think(t)
+				}
+				show(cutter.feed(c))
+			}
+		})
+		show(cutter.flush())
+		if cutter.cut && len(res.ToolCalls) == 0 {
+			switch {
+			case !last:
+				overran = "unread"
+			case stuck:
+				overran = "stuck"
+			default:
+				overran = "limit"
+			}
+		}
+		if !thinkStart.IsZero() {
+			if thinkEnd.IsZero() {
+				thinkEnd = time.Now()
+			}
+			thinkDur += thinkEnd.Sub(thinkStart)
+		}
+		written += res.CompletionTokens
+		if res.PromptPerSec > 0 {
+			s.mu.Lock()
+			s.promptTPS = res.PromptPerSec
+			s.mu.Unlock()
+		}
+		if res.PromptTokens > 0 {
+			emit(Event{Type: "usage", Used: res.PromptTokens + res.CompletionTokens, Max: nCtx})
+		}
+		if err != nil || offer == nil || len(res.ToolCalls) == 0 || res.FinishReason == "length" {
+			break
+		}
+
+		if chat.Coding {
+			if len(res.ToolCalls) > 8 {
+				err = errors.New("Too many actions at once. Ask for one change at a time.")
+				break
+			}
+			for i := range res.ToolCalls {
+				res.ToolCalls[i].ID = fmt.Sprintf("code_%d_%d", round, i)
+				// Invalid JSON would also break the next template render. Return a
+				// correctable tool error using an empty argument object instead.
+				if !json.Valid([]byte(res.ToolCalls[i].Function.Arguments)) {
+					res.ToolCalls[i].Function.Arguments = "{}"
+				}
+			}
+		}
+		// Replay function results in the same order as the calls.
+		fl.flush() // show what it wrote so far before the search status
+		callAt := len(toolLog)
+		// Its thinking is left out: later turns replay this without it, and
+		// sending it now would make the engine re-read the pages next turn.
+		toolLog = append(toolLog, llama.Message{Role: "assistant", Content: res.Content, ToolCalls: res.ToolCalls})
+		toolTokens += toolMsgTokens(toolLog[callAt])
+		for _, call := range res.ToolCalls {
+			var out string
+			switch {
+			case chat.Coding:
+				if ctx.Err() != nil {
+					break
+				}
+				status("Working on the project…")
+				action := session.Call(ctx, call)
+				actions = append(actions, action)
+				// If the model is stuck, make its next turn a final report.
+				same := func(a store.Action) bool { return a.Label == action.Label && a.Result == action.Result }
+				if n := len(actions); n >= 3 && same(actions[n-2]) && same(actions[n-3]) {
+					maxRounds = round + 1
+					stuck = true
+				}
+				emit(Event{Type: "action", Action: &action})
+				out = coding.Clip(action.Result, session.Budget)
+			case call.Function.Name != webSearchTool.Function.Name:
+				out = fmt.Sprintf("There is no tool called %q. The only tool is web_search.", call.Function.Name)
+			case searches >= maxSearches:
+				out = fmt.Sprintf("You have already searched %d times for this message. Answer now with the results you have.", maxSearches)
+			default:
+				q := toolQuery(call.Function.Arguments)
+				room := nCtx*9/10 - reserve - est - toolTokens
+				before := len(sources)
+				var ran bool
+				out, ran = s.webSearch(ctx, q, &sources, searches+1 >= maxSearches, room, nCtx, status)
+				if ran {
+					searches++
+					queries = append(queries, q)
+				}
+				if len(sources) > before {
+					s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "sources", Sources: storeSources(sources)})
+				}
+			}
+			if ctx.Err() != nil {
+				break
+			}
+			msg := llama.Message{Role: "tool", ToolCallID: call.ID, Content: out}
+			// A page the model looked at comes with a screenshot if it can see.
+			if shot := live.TakeShot(); shot != "" && session.Vision {
+				msg.Content = []llama.Part{{Type: "text", Text: out}, {Type: "image_url", ImageURL: &llama.ImageURL{URL: shot}}}
+			}
+			toolLog = append(toolLog, msg)
+			toolTokens += toolMsgTokens(toolLog[len(toolLog)-1])
+		}
+		if ctx.Err() != nil {
+			toolLog = toolLog[:callAt] // stopped mid-search: drop the unanswered request
+			err = ctx.Err()
+			break
+		}
+		if chat.Coding && !stuck && planning < 8 && onlyTasks(res.ToolCalls) {
+			// Keeping a task list helps a model finish, so it costs no step.
+			planning++
+			maxRounds++
+		}
+		status("")
+		readingWhat = "Reading the web pages"
+		if chat.Coding {
+			readingWhat = "Reading project results"
+		}
+	}
+	live.Close() // stop the apps now rather than after the reply is saved
+	fl.close()
+	stopped := errors.Is(err, context.Canceled)
+	if err != nil && !stopped {
+		fail(err)
+		return
+	}
+
+	final := strings.TrimSpace(content.String())
+	if len(sources) > 0 && final != "" {
+		final = fixCitations(final, sources)
+	}
+	m := store.Message{
+		ID: asstID, Role: "assistant", Content: final, Actions: actions, Thinking: strings.TrimSpace(thinking.String()),
+		ModelID: modelID, Created: time.Now(), WebSearch: req.WebSearch, Sources: storeSources(sources),
+	}
+	if thinkDur > 0 {
+		m.ThinkingSec = thinkDur.Seconds()
+	}
+	m.Stats = &store.Stats{Tokens: written, TokensPerSec: res.TokensPerSec, Seconds: time.Since(started).Seconds()}
+	if stopped {
+		m.Notice = "Stopped."
+	} else if res.FinishReason == "length" {
+		m.Notice = "The reply was cut short because it got very long. Ask me to continue."
+	} else if overran != "" {
+		m.Notice = overranNotes[overran]
+	}
+	if len(trimmed) > 0 && !stopped {
+		n := fmt.Sprintf("%q is long, so I read the parts most relevant to your question rather than every page.", trimmed[0])
+		if len(trimmed) > 1 {
+			n = "Some of your files are long, so I read the parts most relevant to your question rather than every page."
+		}
+		m.Notice = strings.TrimSpace(m.Notice + " " + n)
+	}
+
+	// ---- Spreadsheets: rebuild the workbook from the reply.
+	if !stopped && chat.SheetMode && final != "" {
+		if files, note := s.buildSheet(context.Background(), &chat, final, user.Content, status); len(files) > 0 || note != "" {
+			m.Files = files
+			if note != "" {
+				m.Notice = strings.TrimSpace(m.Notice + " " + note)
+			}
+		}
+		status("")
+	}
+
+	chat, err = s.reloadMerge(chatID, chat)
+	if err != nil {
+		fail(err)
+		return
+	}
+	for i := range chat.Messages {
+		if chat.Messages[i].ID == userID && (len(queries) > 0 || useTools) {
+			chat.Messages[i].SearchQueries = queries
+			chat.Messages[i].SearchQuery = ""
+		}
+	}
+	chat.Messages = append(chat.Messages, m)
+	chat.Updated = time.Now()
+	chat.LastTokens = res.PromptTokens + res.CompletionTokens
+	chat.LastLimit = nCtx
+	_ = s.Store.SaveChat(chat)
+	if !chat.Coding {
+		saveToolLog(chatID, userID, toolLog)
+	}
+	s.release(chatID)
+	s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "done", Message: &m, Used: chat.LastTokens, Max: nCtx})
+
+	if !chat.Coding && (isNew || len(chat.Messages) <= 2) && !stopped && final != "" {
+		go s.makeTitle(chatID, user.Content, final)
+	}
+}
+
+// reloadMerge re-reads the chat (it may have been renamed meanwhile) and
+// carries over fields this run changed.
+func (s *Service) reloadMerge(chatID string, mine store.Chat) (store.Chat, error) {
+	cur, err := s.Store.GetChat(chatID)
+	if err != nil {
+		return store.Chat{}, err
+	}
+	cur.Summary = mine.Summary
+	cur.Compactions = mine.Compactions
+	cur.SheetMode = mine.SheetMode
+	cur.ActiveSheet = mine.ActiveSheet
+	compacted := map[string]bool{}
+	for _, m := range mine.Messages {
+		if m.Compacted {
+			compacted[m.ID] = true
+		}
+	}
+	for i := range cur.Messages {
+		if compacted[cur.Messages[i].ID] {
+			cur.Messages[i].Compacted = true
+		}
+	}
+	return cur, nil
+}
+
+func tempFor(sheet bool) float64 {
+	if sheet {
+		return 0.4
+	}
+	return 0.7
+}
+
+var sheetBlockRe = regexp.MustCompile("(?s)```+\\s*(?:sheet|xlsx|excel|spreadsheet|workbook)\\b.*?(```+|$)")
+
+// buildMessages assembles the model's view of the conversation. Earlier user
+// messages are replayed exactly as they were first sent.
+func (s *Service) buildMessages(chat store.Chat, userIdx int, current string, st store.Settings) ([]llama.Message, int) {
+	sys := systemPrompt(st, &chat, chat.SheetMode)
+	msgs := []llama.Message{}
+	est := 0
+	if sys != "" {
+		msgs = append(msgs, llama.Message{Role: "system", Content: sys})
+		est = estimateTokens(sys)
+	}
+	add := func(role string, content any, tokens int) {
+		if n := len(msgs); n > 0 && msgs[n-1].Role == role {
+			msgs[n-1].Content = mergeContent(msgs[n-1].Content, content)
+		} else {
+			msgs = append(msgs, llama.Message{Role: role, Content: content})
+		}
+		est += tokens
+	}
+	for i := 0; i < userIdx; i++ {
+		m := chat.Messages[i]
+		if m.Compacted {
+			continue
+		}
+		switch m.Role {
+		case "user":
+			text := m.Content
+			if b, err := os.ReadFile(filepath.Join(store.ContextDir(chat.ID), m.ID+".txt")); err == nil {
+				text = string(b)
+			}
+			c, t := s.userContent(text, m.Attachments)
+			add("user", c, t)
+			// Searches the model ran while answering this message, if it
+			// finished an answer.
+			if next := i + 1; !chat.Coding && next < userIdx && chat.Messages[next].Role == "assistant" &&
+				!chat.Messages[next].Compacted && strings.TrimSpace(chat.Messages[next].Content) != "" {
+				for _, tm := range loadToolLog(chat.ID, m.ID) {
+					msgs = append(msgs, tm)
+					est += toolMsgTokens(tm)
+				}
+			}
+		case "assistant":
+			if strings.TrimSpace(m.Content) == "" && len(m.Actions) == 0 {
+				continue
+			}
+			// Replies saved before calls written as text were hidden may
+			// still hold one. Don't show the model that as an example.
+			text := withoutCalls(m.Content) + actionNotes(m.Actions, 1400) + undoneNote(m)
+			if len(m.Files) > 0 {
+				text = sheetBlockRe.ReplaceAllString(text, "[Spreadsheet saved as "+m.Files[0].Name+"]")
+			}
+			add("assistant", text, estimateTokens(text))
+		}
+	}
+	c, t := s.userContent(current, chat.Messages[userIdx].Attachments)
+	add("user", c, t)
+	return msgs, est
+}
+
+func mergeContent(a, b any) any {
+	as, aok := a.(string)
+	bs, bok := b.(string)
+	if aok && bok {
+		return as + "\n\n" + bs
+	}
+	toParts := func(x any) []llama.Part {
+		if s, ok := x.(string); ok {
+			return []llama.Part{{Type: "text", Text: s}}
+		}
+		return x.([]llama.Part)
+	}
+	return append(toParts(a), toParts(b)...)
+}
+
+func (s *Service) userContent(text string, atts []store.File) (any, int) {
+	tokens := estimateTokens(text)
+	var parts []llama.Part
+	if s.LLM.Vision() {
+		for _, a := range atts {
+			if a.Kind != "image" {
+				continue
+			}
+			if url, err := s.imageURL(a); err == nil {
+				parts = append(parts, llama.Part{Type: "image_url", ImageURL: &llama.ImageURL{URL: url}})
+				tokens += 300
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return text, tokens
+	}
+	return append(parts, llama.Part{Type: "text", Text: text}), tokens
+}
+
+func (s *Service) imageURL(f store.File) (string, error) {
+	s.textMu.Lock()
+	if u, ok := s.images[f.ID]; ok {
+		s.textMu.Unlock()
+		return u, nil
+	}
+	s.textMu.Unlock()
+	u, err := docs.ImageDataURL(f.Path)
+	if err != nil {
+		return "", err
+	}
+	s.textMu.Lock()
+	if len(s.images) > 24 {
+		s.images = map[string]string{}
+	}
+	s.images[f.ID] = u
+	s.textMu.Unlock()
+	return u, nil
+}
+
+// docText extracts (and caches) a document's text.
+func (s *Service) docText(f store.File) (string, error) {
+	cache := docs.TextCachePath(f.ID)
+	if b, err := os.ReadFile(cache); err == nil {
+		return string(b), nil
+	}
+	t, err := docs.ExtractText(f.Path)
+	if err != nil {
+		return "", err
+	}
+	_ = os.WriteFile(cache, []byte(t), 0o644)
+	return t, nil
+}
+
+func (s *Service) searchQuery(ctx context.Context, chat store.Chat, userIdx int) string {
+	text := chat.Messages[userIdx].Content
+	if userIdx == 0 {
+		return queryFromMessage(text)
+	}
+	// Follow-up questions ("what about in Canada?") need the conversation to
+	// make sense, so ask the model for a standalone query.
+	var hist strings.Builder
+	for i := max(0, userIdx-4); i < userIdx; i++ {
+		m := chat.Messages[i]
+		c := m.Content
+		if len(c) > 400 {
+			c = c[:400]
+		}
+		fmt.Fprintf(&hist, "%s: %s\n", strings.ToUpper(m.Role[:1])+m.Role[1:], c)
+	}
+	qctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	out, err := s.LLM.Complete(qctx, llama.Request{MaxTokens: 40, Temperature: 0.2, Messages: []llama.Message{
+		{Role: "system", Content: "You write web search queries. Reply with only the query, nothing else."},
+		{Role: "user", Content: "Conversation so far:\n" + hist.String() + "\nNew question: " + text + "\n\nWrite one short web search query (max 10 words) that would find the answer to the new question."},
+	}})
+	out = strings.Trim(strings.TrimSpace(strings.Split(out, "\n")[0]), `"'`)
+	if err != nil || out == "" || len(out) > 200 {
+		return queryFromMessage(text)
+	}
+	return out
+}
+
+func (s *Service) makeTitle(chatID, userText, reply string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if len(userText) > 600 {
+		userText = userText[:600]
+	}
+	if len(reply) > 400 {
+		reply = reply[:400]
+	}
+	out, err := s.LLM.Complete(ctx, llama.Request{MaxTokens: 24, Temperature: 0.3, Messages: []llama.Message{
+		{Role: "system", Content: "You name conversations. Reply with only a short title of 2 to 6 words, no quotes, no punctuation at the end."},
+		{Role: "user", Content: "User: " + userText + "\nAssistant: " + reply + "\n\nTitle:"},
+	}})
+	if err != nil {
+		return
+	}
+	title := strings.TrimSpace(strings.Split(out, "\n")[0])
+	title = strings.Trim(title, "\"'*#. ")
+	title = strings.TrimPrefix(title, "Title: ")
+	if title == "" || len([]rune(title)) > 60 {
+		return
+	}
+	chat, err := s.Store.GetChat(chatID)
+	if err != nil {
+		return
+	}
+	chat.Title = title
+	_ = s.Store.SaveChat(chat)
+	s.emit(Event{ChatID: chatID, Type: "title", Title: title})
+}
+
+// flusher batches streamed text so the interface updates smoothly without
+// flooding it with tiny events.
+type flusher struct {
+	mu     sync.Mutex
+	emitMu sync.Mutex // one flush at a time, so flush() returns only once all text is out
+	buf    map[string]*strings.Builder
+	order  []string
+	emit   func(kind, text string)
+	stop   chan struct{}
+	done   chan struct{}
+}
+
+func newFlusher(every time.Duration, emit func(kind, text string)) *flusher {
+	f := &flusher{buf: map[string]*strings.Builder{}, emit: emit, stop: make(chan struct{}), done: make(chan struct{})}
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				f.flush()
+			case <-f.stop:
+				f.flush()
+				close(f.done)
+				return
+			}
+		}
+	}()
+	return f
+}
+
+func (f *flusher) add(kind, text string) {
+	f.mu.Lock()
+	b, ok := f.buf[kind]
+	if !ok {
+		b = &strings.Builder{}
+		f.buf[kind] = b
+		f.order = append(f.order, kind)
+	}
+	b.WriteString(text)
+	f.mu.Unlock()
+}
+
+func (f *flusher) flush() {
+	f.emitMu.Lock()
+	defer f.emitMu.Unlock()
+	f.mu.Lock()
+	var out [][2]string
+	for _, k := range f.order {
+		if b := f.buf[k]; b.Len() > 0 {
+			out = append(out, [2]string{k, b.String()})
+			b.Reset()
+		}
+	}
+	f.mu.Unlock()
+	for _, o := range out {
+		f.emit(o[0], o[1])
+	}
+}
+
+func (f *flusher) close() {
+	close(f.stop)
+	<-f.done
+}
+
+// thinkTags handles models that write <think>…</think> inside the answer.
+type thinkTags struct {
+	in      bool
+	started bool
+	pending string
+}
+
+func (t *thinkTags) feed(s string) (content, thinking string) {
+	s = t.pending + s
+	t.pending = ""
+	var c, th strings.Builder
+	for len(s) > 0 {
+		if t.in {
+			if i := strings.Index(s, "</think>"); i >= 0 {
+				th.WriteString(s[:i])
+				s = s[i+len("</think>"):]
+				t.in = false
+				continue
+			}
+			if k := partialSuffix(s, "</think>"); k > 0 {
+				th.WriteString(s[:len(s)-k])
+				t.pending = s[len(s)-k:]
+				break
+			}
+			th.WriteString(s)
+			break
+		}
+		if !t.started {
+			trimmed := strings.TrimLeft(s, " \n")
+			if strings.HasPrefix(trimmed, "<think>") {
+				t.in, t.started = true, true
+				s = strings.TrimPrefix(trimmed, "<think>")
+				continue
+			}
+			if len(trimmed) < len("<think>") && strings.HasPrefix("<think>", trimmed) {
+				t.pending = s
+				break
+			}
+			t.started = true
+		}
+		c.WriteString(s)
+		break
+	}
+	return c.String(), th.String()
+}
+
+func partialSuffix(s, tag string) int {
+	for k := len(tag) - 1; k > 0; k-- {
+		if strings.HasSuffix(s, tag[:k]) {
+			return k
+		}
+	}
+	return 0
+}

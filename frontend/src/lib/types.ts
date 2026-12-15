@@ -1,0 +1,323 @@
+export type FileKind = "image" | "document" | "sheet" | "other";
+
+export interface LibFile {
+  id: string;
+  name: string;
+  path: string;
+  kind: FileKind;
+  mime?: string;
+  size: number;
+  created: string;
+  chatId?: string;
+  origin: "uploaded" | "created";
+  preview?: string;
+  sheets?: number;
+  rows?: number;
+  sourceId?: string;
+}
+
+export interface Source {
+  n: number;
+  title: string;
+  url: string;
+  site: string;
+  snippet: string;
+}
+
+/** A folder on this computer the AI can work in. */
+export interface Project { id: string; name: string; path: string }
+/** A file or folder in a project, for the code editor's file list. `path`
+ *  is inside the project, with / between folders. */
+export interface TreeItem { path: string; dir?: boolean }
+/** Everything the code editor lists; `more` means the project holds more. */
+export interface ProjectTree { items: TreeItem[]; more: boolean }
+/** A file as the code editor shows it. Text always ends lines in \n.
+ *  `version` changes whenever the file does; it is empty when it can't be shown. */
+export interface FileView {
+  path: string;
+  kind: "text" | "picture" | "binary" | "large";
+  text?: string;
+  picture?: string;
+  size: number;
+  version?: string;
+}
+/** `changed` means the file changed on disk since it was loaded, so nothing was written. */
+export interface SaveResult { version: string; changed: boolean }
+export interface EditorInfo { id: string; name: string; platform: string }
+export type Permission = "ask" | "read" | "yolo";
+export interface Mode {
+  coding: boolean;
+  folders: string[];
+  permission: Permission;
+  effort: string;
+}
+/** A file the AI created, edited or removed in a project folder. `diff` holds
+ *  unified-diff hunks; `clipped` means it stops early (the counts don't). */
+export interface Change { path: string; kind: "create" | "edit" | "delete" | "move"; from?: string; added: number; removed: number; diff?: string; clipped?: boolean }
+/** A screenshot the AI sent; `file` is its library file, served at /files/<file>. */
+export interface Shot { file: string; caption?: string; width: number; height: number }
+export interface Action { change?: Change; detail?: string; label: string; result: string; shot?: Shot }
+/** One reply's changes to project folders, in the undo history. `state`
+ *  says whether they are all in place, all undone, or some of each. */
+export interface HistoryEntry {
+  id: string; chat: string; title: string; time: string;
+  state: "done" | "undone" | "partly";
+  files: { project: string; path: string; kind: Change["kind"]; from?: string; undone: boolean }[];
+}
+/** What an undo or redo did. When `done` is false nothing changed: `also`
+ *  more replies would have to change with it. `kept` lists files left alone
+ *  because they changed since. */
+export interface UndoOutcome { done: boolean; also?: number; kept?: string[] }
+export interface Message {
+  actions?: Action[];
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  thinking?: string;
+  thinkingSec?: number;
+  attachments?: LibFile[];
+  files?: LibFile[];
+  sources?: Source[];
+  webSearch?: boolean;
+  /** Older chats: the single search the app ran. */
+  searchQuery?: string;
+  /** What the AI searched for while answering this message. */
+  searchQueries?: string[];
+  stats?:{ tokens: number; tokensPerSec: number; seconds: number };
+  error?: string;
+  modelId?: string;
+  created: string;
+  compacted?: boolean;
+  notice?: string;
+}
+
+export interface Chat {
+  coding?: boolean;
+  folders?: string[];
+  compactions?: number;
+  lastLimit?: number;
+  id: string;
+  title: string;
+  created: string;
+  updated: string;
+  pinned: boolean;
+  modelId: string;
+  messages: Message[];
+  summary?: string;
+  activeSheet?: string;
+  sheetMode?: boolean;
+  lastTokens?: number;
+}
+
+export interface ChatSummary {
+  coding?: boolean;
+  id: string;
+  title: string;
+  updated: string;
+  pinned: boolean;
+  preview: string;
+  /** The chat folder it is filed in, if any. */
+  folder?: string;
+}
+
+/** A folder the user files chats in. Each mode has its own folders. */
+export interface ChatFolder {
+  id: string;
+  name: string;
+  /** Holds Coding mode chats, and shows only in Coding mode. */
+  coding?: boolean;
+  created: string;
+}
+
+/** Advanced settings saved for one model; 0 means Auto for each. */
+export interface ModelOptions {
+  context: number;
+  keyBits: number;
+  valueBits: number;
+}
+
+/** How far the context slider goes for a model, and what Auto picks. */
+export interface ContextRange {
+  max: number;
+  auto: number;
+}
+
+export interface Settings {
+  memories?: string[];
+  sandboxImage?: string;
+  /** Pages the AI tests may not load code libraries from the internet. */
+  noWebLibraries?: boolean;
+  /** Commands the AI runs may not download packages and tools. */
+  noPackageDownloads?: boolean;
+  /** The AI may load the audio plugins it builds in REAPER. Off unless turned on. */
+  pluginTesting?: boolean;
+  modelOptions?: Record<string, ModelOptions>;
+  defaultModel: string;
+  webSearch: boolean;
+  name: string;
+  aboutMe: string;
+  searchUrl?: string;
+  showThinking: boolean;
+  /** Send normal questions with no built-in system prompt (spreadsheet mode keeps it). */
+  systemPromptOff: boolean;
+  onboardingDone: boolean;
+}
+
+export interface CatalogModel {
+  id: string;
+  title: string;
+  realName: string;
+  maker: string;
+  description: string;
+  tier: number;
+  /** Rough education level the model works at, e.g. "College Level" (built-in models only). */
+  level?: string;
+  vision: boolean;
+  thinks: boolean;
+  license: string;
+  /** A model file the user added from their own computer. */
+  custom?: boolean;
+  /** Where that file is (custom models only). */
+  path?: string;
+}
+
+export interface ModelInfo {
+  model: CatalogModel;
+  size: number;
+  installed: boolean;
+  fits: boolean;
+  speed: number;
+  speedLabel: string;
+  note: string;
+  recommended: boolean;
+  usesGpu: boolean;
+  enoughDisk: boolean;
+  downloading: boolean;
+  isDefault: boolean;
+}
+
+export interface GPU { name: string; vendor: string; vram: number; discrete: boolean; }
+
+export interface Hardware {
+  os: string;
+  arch: string;
+  cpuName: string;
+  threads: number;
+  ram: number;
+  freeRam: number;
+  gpus: GPU[] | null;
+  unifiedMemory: boolean;
+  memBandwidth: number;
+  diskFree: number;
+  summary: string;
+}
+
+export interface EngineState {
+  status: "stopped" | "loading" | "ready" | "error";
+  modelId: string;
+  message?: string;
+  /** A plain explanation when the cause of a failure is known. */
+  hint?: string;
+  nCtx: number;
+  vision: boolean;
+}
+
+export interface Bootstrap {
+  version: string;
+  platform: string;
+  settings: Settings;
+  chats: ChatSummary[];
+  models: ModelInfo[];
+  recommendation: ModelInfo[];
+  hardware: Hardware;
+  engine: EngineState;
+  searchAvailable: boolean;
+  dataDir: string;
+}
+
+export interface ChatEvent {
+  action?: Action;
+  change?: Change;
+  detail?: string;
+  requestId?: string;
+  chatId: string;
+  messageId: string;
+  type: "approval" | "resolved" | "progress" | "usage" | "action" | "status" | "sources" | "thinking" | "content" | "done" | "error" | "title" | "compacted";
+  text?: string;
+  sources?: Source[];
+  message?: Message;
+  title?: string;
+  used?: number;
+  max?: number;
+}
+
+export interface DownloadProgress {
+  id: string;
+  done: number;
+  total: number;
+  bytesPerSec: number;
+  state: "downloading" | "done" | "error" | "canceled";
+  error?: string;
+  eta: number;
+}
+
+export interface Grid {
+  name: string;
+  rows: string[][];
+  formulas: string[][];
+  numRows: number;
+  numCols: number;
+}
+
+/** A reply that is still being written. */
+export interface Live {
+  approval?: ChatEvent;
+  progress?: number;
+  actions?: Action[];
+  chatId: string;
+  assistantId: string;
+  status: string;
+  thinking: string;
+  content: string;
+  sources: Source[];
+  thinkStart?: number;
+  thinkEnd?: number;
+  compacted?: string;
+}
+
+export type Repeat = "once" | "daily" | "weekdays" | "weekly";
+
+/** A prompt that OpenClose sends by itself at a chosen time. */
+export interface ScheduledTask {
+  id: string;
+  title: string;
+  prompt: string;
+  chatId?: string;
+  webSearch: boolean;
+  sheetMode: boolean;
+  modelId?: string;
+  repeat: Repeat;
+  next: string;
+  enabled: boolean;
+  created?: string;
+  lastRun?: string;
+  lastChatId?: string;
+  lastError?: string;
+}
+
+/** A message written while the AI was still answering; sent when it finishes. */
+export interface QueuedMessage {
+  mode: Mode;
+  id: string;
+  text: string;
+  attachments: LibFile[];
+  web: boolean;
+  sheet: boolean;
+}
+
+/** What "Delete my data" would remove. */
+export interface DataUsage {
+  chats: number;
+  files: number;
+  bytes: number;
+}

@@ -1,0 +1,95 @@
+import { Activity } from "./Coding";
+import { useEffect, useLayoutEffect, useState } from "react";
+import type { Chat, Live } from "../lib/types";
+import { useFollow } from "../lib/follow";
+import { AssistantMessage, Markdown, SourcesRow, UserMessage } from "./Message";
+import { ThinkingLine, ThoughtCard } from "./Thinking";
+import { FindBar } from "./Find";
+
+/** The conversation thread, including the reply that is being written. */
+export function ChatView({
+  chat, live, showThinking, onRedo, onImage, onMarkup, onError,
+}: {
+  chat: Chat; live?: Live; showThinking: boolean;
+  onRedo: () => void; onImage: (src: string) => void; onError: (m: string) => void;
+  onMarkup: (src: string, caption?: string) => void;
+}) {
+  // Follow the reply as it streams. Scrolling up to read lets go straight
+  // away; scrolling back down to the end picks it up again.
+  const { ref: scroller, keepUp, handlers } = useFollow<HTMLDivElement>();
+  // Opening a chat, or a new reply starting (a message was just sent): go to the end.
+  useLayoutEffect(() => keepUp(true), [chat.id]);
+  useLayoutEffect(() => { if (live) keepUp(true); }, [live?.assistantId]);
+  useLayoutEffect(() => keepUp());
+
+  // Ctrl+F (Cmd+F on a Mac) finds text in this chat. The count goes up with
+  // each press so the open box takes the cursor again.
+  const [find, setFind] = useState(0);
+  useEffect(() => {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    const key = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "f" || e.altKey || e.shiftKey || !(mac ? e.metaKey : e.ctrlKey)) return;
+      if (document.querySelector(".modal-backdrop")) return; // a dialog is open
+      e.preventDefault();
+      setFind((n) => n + 1);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  const msgs = chat.messages;
+  const lastCompacted = msgs.reduce((acc, m, i) => (m.compacted ? i : acc), -1);
+  const lastAssistant = (() => {
+    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "assistant") return i;
+    return -1;
+  })();
+
+  return (<>
+    {find > 0 && <FindBar open={find} scope={chat.id} box={scroller} onClose={() => setFind(0)} />}
+    <div className="chat-scroll" ref={scroller} {...handlers}>
+      <div className="thread">
+        {msgs.map((m, i) => (
+          <div key={m.id}>
+            <Activity actions={m.actions} reply={m.id} onImage={onImage} onMarkup={onMarkup} />
+            {m.role === "user"
+              ? <UserMessage m={m} onImage={onImage} />
+              : <AssistantMessage m={m} coding={chat.coding} showThinking={showThinking} canRedo={!chat.coding && !live && i === lastAssistant && i === msgs.length - 1}
+                  onRedo={onRedo} onError={onError} />}
+            {i === lastCompacted && (
+              <div className="compact-note">Earlier messages were summarized so the conversation can keep going</div>
+            )}
+          </div>
+        ))}
+        {live && <LiveReply key={live.assistantId} live={live} coding={chat.coding} showThinking={showThinking} onImage={onImage} onMarkup={onMarkup} />}
+      </div>
+    </div>
+  </>);
+}
+
+function LiveReply({ live, coding, showThinking, onImage, onMarkup }: {
+  live: Live; coding?: boolean; showThinking: boolean; onImage: (src: string) => void; onMarkup: (src: string, caption?: string) => void;
+}) {
+  const thinkingNow = !!live.thinking && !live.content;
+  const waiting = !live.content && !live.thinking;
+  return (
+    <div className="msg assistant">
+      <Activity actions={live.actions} approval={live.approval} onImage={onImage} onMarkup={onMarkup} />
+      {live.compacted && <div className="compact-note">{live.compacted}</div>}
+      {coding ? (
+        showThinking && live.thinking
+          ? <ThoughtCard coding active status={live.status} text={live.thinking} />
+          : <ThinkingLine text={live.status || "Working"} />
+      ) : live.status ? (
+        <ThinkingLine text={live.status} />
+      ) : waiting ? (
+        <ThinkingLine text="Thinking" />
+      ) : null}
+      {!coding && live.thinking && (showThinking ? (
+        <ThoughtCard text={live.thinking} active={thinkingNow} defaultOpen={false}
+          secondsTaken={live.thinkStart && live.thinkEnd ? (live.thinkEnd - live.thinkStart) / 1000 : undefined} />
+      ) : thinkingNow && !live.status ? <ThinkingLine text="Thinking" /> : null)}
+      {live.content && <Markdown text={live.content} sources={live.sources} stream />}
+      {live.sources.length > 0 && <SourcesRow sources={live.sources} />}
+    </div>
+  );
+}

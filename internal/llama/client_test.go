@@ -1,0 +1,67 @@
+package llama
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// The engine streams a tool call in pieces; Stream must put it back together
+// and send the offered tools along with the request.
+func TestStreamToolCalls(t *testing.T) {
+	var got map[string]any
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		for _, c := range []string{
+			`{"choices":[{"delta":{"reasoning_content":"I should look this up."}}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"abc","type":"function","function":{"name":"web_search","arguments":"{"}}]}}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"query\":\"artemis"}}]}}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":" news\"}"}}]}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+		} {
+			fmt.Fprintf(w, "data: %s\n\n", c)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer ts.Close()
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(ts.URL, "http://"))
+	s := &Server{http: ts.Client()}
+	fmt.Sscan(port, &s.port)
+
+	tool := Tool{Type: "function", Function: ToolFunction{Name: "web_search", Parameters: map[string]any{"type": "object"}}}
+	res, err := s.Stream(context.Background(), Request{Messages: []Message{{Role: "user", Content: "news?"}}, Tools: []Tool{tool}, Effort: "high", SerialTools: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["reasoning_effort"] != "high" || got["parallel_tool_calls"] != false {
+		t.Fatalf("wrong coding parameters %v", got)
+	}
+	if tools, _ := got["tools"].([]any); len(tools) != 1 {
+		t.Fatalf("tools not sent: %v", got["tools"])
+	}
+	if len(res.ToolCalls) != 1 {
+		t.Fatalf("want 1 tool call, got %+v", res.ToolCalls)
+	}
+	c := res.ToolCalls[0]
+	if c.ID != "abc" || c.Function.Name != "web_search" || c.Function.Arguments != `{"query":"artemis news"}` {
+		t.Fatalf("tool call put together wrong: %+v", c)
+	}
+	if res.FinishReason != "tool_calls" || res.Reasoning != "I should look this up." {
+		t.Fatalf("finish %q reasoning %q", res.FinishReason, res.Reasoning)
+	}
+
+	// Tool messages go back to the engine in the OpenAI shape.
+	b, _ := json.Marshal([]Message{
+		{Role: "assistant", Content: "", ToolCalls: res.ToolCalls},
+		{Role: "tool", ToolCallID: "abc", Content: "results"},
+	})
+	want := `[{"role":"assistant","content":"","tool_calls":[{"id":"abc","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"artemis news\"}"}}]},{"role":"tool","content":"results","tool_call_id":"abc"}]`
+	if string(b) != want {
+		t.Fatalf("messages encode as\n%s\nwant\n%s", b, want)
+	}
+}

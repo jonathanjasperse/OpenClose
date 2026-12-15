@@ -1,0 +1,15 @@
+build/bin
+build/deps
+build/.cache
+build/windows/installer/tmp
+build/windows/installer/wails_tools.nsh
+dist
+node_modules
+frontend/dist
+*.part
+build/redist
+build/*.log
+
+# Private maintainer notes
+README.dev.md
+RELEASING.md

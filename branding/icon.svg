@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OpenClose app icon — edit me!
+  ─────────────────────────────────────────────────────────────────────
+  This one file is the source for every icon: the app window, taskbar,
+  .exe, Windows installer, macOS app/DMG, and the logo inside the app.
+
+  After editing, rebuild (VS Code: Ctrl+Shift+B) or just run:
+      go run ./tools/iconkit
+  which writes build/appicon.png, build/windows/icon.ico and
+  frontend/public/logo.png.
+
+  Tips
+  - Canvas is 1024 x 1024. Keep important shapes inside 120..904.
+  - Use plain shapes: rect, circle, ellipse, path, and linear/radial
+    gradients. (No text, filters or CSS — the renderer is simple.)
+  - Change the colours in the <defs> gradients below (brand: black & white).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- Background: graphite to near-black -->
+    <linearGradient id="bg" x1="120" y1="80" x2="900" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3a3a3f"/>
+      <stop offset="0.5" stop-color="#1c1c1f"/>
+      <stop offset="1" stop-color="#0a0a0b"/>
+    </linearGradient>
+    <!-- Soft light in the upper left -->
+    <radialGradient id="glow" cx="360" cy="300" r="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Rounded-square tile -->
+  <rect x="64" y="64" width="896" height="896" rx="208" ry="208" fill="url(#bg)"/>
+  <rect x="64" y="64" width="896" height="896" rx="208" ry="208" fill="url(#glow)"/>
+
+  <!-- Atom: three orbits crossing at 60 degrees around a nucleus.
+       Edit rx/ry to make the orbits rounder or flatter. -->
+  <g fill="none" stroke="#ffffff" stroke-width="26" stroke-opacity="0.92">
+    <ellipse cx="512" cy="512" rx="330" ry="118"/>
+    <ellipse cx="512" cy="512" rx="330" ry="118" transform="rotate(60 512 512)"/>
+    <ellipse cx="512" cy="512" rx="330" ry="118" transform="rotate(120 512 512)"/>
+  </g>
+
+  <!-- Nucleus -->
+  <circle cx="512" cy="512" r="74" fill="#ffffff"/>
+
+  <!-- Electrons, one on each orbit -->
+  <circle cx="842" cy="512" r="40" fill="#ffffff"/>
+  <circle cx="347" cy="226" r="40" fill="#ffffff"/>
+  <circle cx="347" cy="798" r="40" fill="#ffffff"/>
+</svg>

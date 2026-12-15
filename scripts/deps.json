@@ -1,0 +1,18 @@
+{
+  "_comment": "Pinned versions of everything OpenClose bundles. Bump a value and rebuild to update.",
+  "dictation": {
+    "version": "v1.9.2",
+    "windowsSHA256": "49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a",
+    "sourceSHA256": "a6abd064fcca8b85e794d205abf328c522e9451db43a3eadc178b883b7d0e9cd",
+    "model": "ggml-base-q5_1.bin",
+    "modelSHA256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
+  },
+  "llamaCpp": "b13171",
+  "pythonStandalone": {
+    "release": "20261124",
+    "version": "3.12.16"
+  },
+  "searxngCommit": "ac80ddb032691c723bdf0ecb4ab71848036a6cb7",
+  "vcRedistUrl": "https://aka.ms/vc14/vc_redist.x64.exe",
+  "pypdf": "7.2.0"
+}

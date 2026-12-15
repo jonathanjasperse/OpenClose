@@ -1,0 +1,721 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	wr "github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"openclose/internal/catalog"
+	"openclose/internal/chat"
+	"openclose/internal/dictation"
+	"openclose/internal/docs"
+	"openclose/internal/download"
+	"openclose/internal/hardware"
+	"openclose/internal/llama"
+	"openclose/internal/paths"
+	"openclose/internal/procutil"
+	"openclose/internal/schedule"
+	"openclose/internal/search"
+	"openclose/internal/sheets"
+	"openclose/internal/store"
+)
+
+// Version is stamped at build time from wails.json (see scripts/build-windows.ps1).
+var Version = "1.0.0"
+
+// App is the bridge between the interface and the Go services. Every
+// exported method can be called from the TypeScript frontend.
+type App struct {
+	ctx       context.Context
+	store     *store.Store
+	llm       *llama.Server
+	search    *search.Engine
+	chats     *chat.Service
+	downloads *download.Manager
+	sched     *schedule.Scheduler
+	voice     dictation.Transcriber
+}
+
+func NewApp() *App {
+	st := store.Open()
+	llm := llama.NewServer()
+	se := search.New()
+	a := &App{store: st, llm: llm, search: se, downloads: download.NewManager()}
+	se.CustomURL = func() string { return st.Settings().SearchURL }
+	a.chats = chat.New(st, llm, se)
+	a.chats.EnsureModel = a.ensureModel
+	a.sched = schedule.New(a.runScheduled)
+	return a
+}
+
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.chats.Emit = func(e chat.Event) { wr.EventsEmit(ctx, "chat", e) }
+	a.llm.OnState = func(s llama.State) { wr.EventsEmit(ctx, "engine", s) }
+	a.downloads.OnEvent = func(p download.Progress) { wr.EventsEmit(ctx, "download", p) }
+	a.sched.OnChange = func(t []schedule.Task) { wr.EventsEmit(ctx, "schedules", t) }
+	a.sched.OnRun = func(t schedule.Task, chatID string, err error) {
+		ev := map[string]any{"title": t.Title, "chatId": chatID}
+		if err != nil {
+			ev["error"] = err.Error()
+		}
+		wr.EventsEmit(ctx, "schedule-run", ev)
+	}
+	a.sched.Start()
+	go hardware.Detect() // warm the cache for the welcome screen
+	if a.store.Settings().WebSearch {
+		a.search.Warm()
+	}
+}
+
+func (a *App) shutdown(ctx context.Context) {
+	a.voice.Stop("")
+	a.sched.Stop()
+	a.chats.StopAll()
+	a.llm.Stop()
+	a.search.Close()
+}
+
+// ---------------------------------------------------------------- startup
+
+type Bootstrap struct {
+	Version         string              `json:"version"`
+	Platform        string              `json:"platform"`
+	Settings        store.Settings      `json:"settings"`
+	Chats           []store.ChatSummary `json:"chats"`
+	Models          []ModelInfo         `json:"models"`
+	Recommendation  []ModelInfo         `json:"recommendation"`
+	Hardware        hardware.Info       `json:"hardware"`
+	Engine          llama.State         `json:"engine"`
+	SearchAvailable bool                `json:"searchAvailable"`
+	DataDir         string              `json:"dataDir"`
+}
+
+type ModelInfo struct {
+	catalog.Fit
+	Downloading bool `json:"downloading"`
+	IsDefault   bool `json:"isDefault"`
+}
+
+func (a *App) Bootstrap() Bootstrap {
+	hw := hardware.Detect()
+	return Bootstrap{
+		Version:         Version,
+		Platform:        runtime.GOOS,
+		Settings:        a.store.Settings(),
+		Chats:           a.store.ListChats(),
+		Models:          a.ListModels(),
+		Recommendation:  a.Recommendation(),
+		Hardware:        hw,
+		Engine:          a.llm.State(),
+		SearchAvailable: a.search.Sidecar.Available(),
+		DataDir:         paths.DataDir(),
+	}
+}
+
+func (a *App) wrap(f catalog.Fit) ModelInfo {
+	return ModelInfo{Fit: f, Downloading: a.downloads.Active(f.Model.ID), IsDefault: a.store.Settings().DefaultModel == f.Model.ID}
+}
+
+// ListModels returns every model with how well it suits this computer.
+func (a *App) ListModels() []ModelInfo {
+	var out []ModelInfo
+	for _, f := range catalog.EvaluateAll(hardware.Detect()) {
+		out = append(out, a.wrap(f))
+	}
+	return out
+}
+
+// Recommendation returns the three suggested models (lightest first).
+func (a *App) Recommendation() []ModelInfo {
+	var out []ModelInfo
+	for _, f := range catalog.Recommend(hardware.Detect()).Options {
+		out = append(out, a.wrap(f))
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- models
+
+func (a *App) DownloadModel(id string) error {
+	m, ok := catalog.Get(id)
+	if !ok || m.Custom {
+		return errors.New("unknown model")
+	}
+	hw := hardware.Detect()
+	if hw.DiskFree > 0 && hw.DiskFree < uint64(m.TotalSize())+512<<20 {
+		return fmt.Errorf("there isn't enough free disk space (this needs %.1f GB)", float64(m.TotalSize())/1e9)
+	}
+	var items []download.Item
+	for _, f := range m.Files {
+		items = append(items, download.Item{URL: f.URL(), Dest: m.PathOf(f), Size: f.Size})
+	}
+	return a.downloads.Start(id, items, func(err error) {
+		if err == nil {
+			hardware.Refresh()
+			a.store.UpdateSettings(func(s *store.Settings) {
+				if s.DefaultModel == "" {
+					s.DefaultModel = id
+				}
+			})
+		}
+		wr.EventsEmit(a.ctx, "models", a.ListModels())
+	})
+}
+
+func (a *App) CancelDownload(id string) { a.downloads.Cancel(id) }
+
+func (a *App) DeleteModel(id string) error {
+	m, ok := catalog.Get(id)
+	if !ok {
+		return errors.New("unknown model")
+	}
+	if a.llm.Running() == id {
+		a.llm.Stop()
+	}
+	if m.Custom {
+		// A file the user added: only forget it. The file itself is theirs.
+		if err := catalog.RemoveCustom(id); err != nil {
+			return err
+		}
+	} else if err := os.RemoveAll(m.Dir()); err != nil {
+		return err
+	}
+	a.store.UpdateSettings(func(s *store.Settings) {
+		if s.DefaultModel == id {
+			s.DefaultModel = ""
+			if best, ok := catalog.BestInstalled(); ok {
+				s.DefaultModel = best.ID
+			}
+		}
+	})
+	hardware.Refresh()
+	wr.EventsEmit(a.ctx, "models", a.ListModels())
+	return nil
+}
+
+// AddCustomModel lets the user pick a model file they already have on their
+// computer. It is used where it is (nothing is copied) and becomes the model
+// in use. Returns nil if the user closed the dialog without choosing.
+func (a *App) AddCustomModel() (*catalog.Model, error) {
+	sel, err := wr.OpenFileDialog(a.ctx, wr.OpenDialogOptions{
+		Title:   "Choose an AI model file",
+		Filters: []wr.FileFilter{{DisplayName: "AI model files (*.gguf)", Pattern: "*.gguf"}},
+	})
+	if err != nil || sel == "" {
+		return nil, err
+	}
+	m, err := catalog.AddCustom(sel)
+	if err != nil {
+		return nil, err
+	}
+	a.store.UpdateSettings(func(s *store.Settings) { s.DefaultModel = m.ID })
+	wr.EventsEmit(a.ctx, "models", a.ListModels())
+	a.PrepareModel(m.ID)
+	return &m, nil
+}
+
+func (a *App) SetDefaultModel(id string) store.Settings {
+	return a.store.UpdateSettings(func(s *store.Settings) { s.DefaultModel = id })
+}
+
+// PrepareModel loads a model in the background so the first reply is quick.
+func (a *App) PrepareModel(id string) {
+	go func() { _, _ = a.ensureModel(context.Background(), id) }()
+}
+
+func (a *App) UnloadModel() { a.llm.Stop() }
+
+func (a *App) EngineState() llama.State { return a.llm.State() }
+
+// ensureModel loads the chosen (or default) model with automatic tuning.
+func (a *App) ensureModel(ctx context.Context, id string) (string, error) {
+	if id == "" {
+		id = a.store.Settings().DefaultModel
+	}
+	m, ok := catalog.Get(id)
+	if !ok || !m.Installed() {
+		if m, ok = catalog.BestInstalled(); !ok {
+			return "", errors.New("No AI model is installed yet. Choose one on the Models page to get started.")
+		}
+	}
+	hw := hardware.Detect()
+	t := llama.Tune(hw, m.TotalSize(), m.ActiveSize())
+	l := llama.Launch{
+		ModelID: m.ID, ModelPath: m.LocalPath("model"), CtxSize: t.CtxSize, UseGPU: t.UseGPU, KVQuant: t.KVQuant,
+		Threads: t.Threads, BatchThreads: t.BatchThreads,
+	}
+	opts := a.store.Settings().Models[m.ID]
+	if err := validateOptions(opts); err != nil {
+		return "", err
+	}
+	if opts.Context != 0 {
+		l.CtxSize = opts.Context
+		l.FixedContext = true
+	}
+	// Never ask for a longer conversation than the model was made for. The
+	// dialog cannot go past it, but a length saved earlier might.
+	if limit := m.ContextLimit(); limit > 0 && l.CtxSize > limit {
+		l.CtxSize = limit
+	}
+	l.KeyBits, l.ValueBits = opts.KeyBits, opts.ValueBits
+	if p := m.LocalPath("vision"); p != "" && paths.Exists(p) {
+		l.VisionPath = p
+	}
+	if p := m.LocalPath("draft"); p != "" && paths.Exists(p) {
+		l.DraftPath = p
+	}
+	return m.ID, a.llm.Ensure(ctx, l)
+}
+
+// ---------------------------------------------------------------- chats
+
+func (a *App) ListChats(query string) []store.ChatSummary { return a.store.SearchChats(query) }
+
+func (a *App) GetChat(id string) (store.Chat, error) { return a.store.GetChat(id) }
+
+func (a *App) DeleteChat(id string) error {
+	a.chats.Stop(id)
+	return a.store.DeleteChat(id)
+}
+
+func (a *App) RenameChat(id, title string) error {
+	c, err := a.store.GetChat(id)
+	if err != nil {
+		return err
+	}
+	c.Title = strings.TrimSpace(title)
+	return a.store.SaveChat(c)
+}
+
+func (a *App) PinChat(id string, pinned bool) error {
+	c, err := a.store.GetChat(id)
+	if err != nil {
+		return err
+	}
+	c.Pinned = pinned
+	return a.store.SaveChat(c)
+}
+
+// ChatFolders lists the folders chats can be filed in.
+func (a *App) ChatFolders() []store.ChatFolder { return a.store.ChatFolders() }
+
+// CreateChatFolder makes a folder for Chat mode, or for Coding mode when
+// coding is true. Each mode shows only its own folders.
+func (a *App) CreateChatFolder(name string, coding bool) (store.ChatFolder, error) {
+	return a.store.CreateChatFolder(name, coding)
+}
+
+func (a *App) RenameChatFolder(id, name string) error { return a.store.RenameChatFolder(id, name) }
+
+// DeleteChatFolder removes a folder but keeps the chats in it.
+func (a *App) DeleteChatFolder(id string) error { return a.store.DeleteChatFolder(id) }
+
+// MoveChatToFolder files a chat in a folder, or takes it out when folderID
+// is empty.
+func (a *App) MoveChatToFolder(chatID, folderID string) error {
+	return a.store.FileChat(chatID, folderID)
+}
+
+func (a *App) Send(req chat.SendRequest) (chat.SendResult, error) { return a.chats.Send(req) }
+
+func (a *App) Stop(chatID string) { a.chats.Stop(chatID) }
+
+// Dictation returns editable draft text. It never sends a chat message.
+func (a *App) TranscribePrompt(id, samples string) (string, error) {
+	return a.voice.Run(a.ctx, id, samples)
+}
+
+func (a *App) CancelDictation(id string) { a.voice.Stop(id) }
+
+func (a *App) Busy(chatID string) bool { return a.chats.Busy(chatID) }
+
+// ---------------------------------------------------------------- scheduled prompts
+
+func (a *App) ListSchedules() []schedule.Task { return a.sched.List() }
+
+func (a *App) SaveSchedule(t schedule.Task) (schedule.Task, error) { return a.sched.Save(t) }
+
+func (a *App) DeleteSchedule(id string) { a.sched.Delete(id) }
+
+func (a *App) SetScheduleEnabled(id string, on bool) { a.sched.SetEnabled(id, on) }
+
+func (a *App) RunScheduleNow(id string) error { return a.sched.RunNow(id) }
+
+// runScheduled sends a scheduled prompt, into its chat if that still exists.
+func (a *App) runScheduled(t schedule.Task) (string, error) {
+	chatID := t.ChatID
+	if chatID != "" {
+		if _, err := a.store.GetChat(chatID); err != nil {
+			chatID = ""
+		}
+	}
+	res, err := a.chats.Send(chat.SendRequest{
+		ChatID: chatID, Text: t.Prompt, WebSearch: t.WebSearch, SheetMode: t.SheetMode, ModelID: t.ModelID,
+	})
+	if err != nil {
+		return "", err
+	}
+	return res.ChatID, nil
+}
+
+// ---------------------------------------------------------------- files
+
+// PickFiles opens the system file picker and imports the chosen files.
+func (a *App) PickFiles() ([]store.File, error) {
+	sel, err := wr.OpenMultipleFilesDialog(a.ctx, wr.OpenDialogOptions{
+		Title: "Add photos & files",
+		Filters: []wr.FileFilter{
+			{DisplayName: "Photos, documents & spreadsheets", Pattern: "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.pdf;*.docx;*.pptx;*.odt;*.txt;*.md;*.rtf;*.html;*.htm;*.csv;*.tsv;*.xlsx;*.xlsm;*.json;*.xml"},
+			{DisplayName: "All files", Pattern: "*.*"},
+		},
+	})
+	if err != nil || len(sel) == 0 {
+		return nil, err
+	}
+	return a.ImportFiles(sel)
+}
+
+// ImportFiles copies files (from the picker or drag & drop) into the library.
+func (a *App) ImportFiles(list []string) ([]store.File, error) {
+	var out []store.File
+	var problems []string
+	for _, p := range list {
+		f, err := a.importOne(p, filepath.Base(p))
+		if err != nil {
+			problems = append(problems, filepath.Base(p)+": "+err.Error())
+			continue
+		}
+		out = append(out, f)
+	}
+	if len(out) == 0 && len(problems) > 0 {
+		return nil, errors.New(strings.Join(problems, "\n"))
+	}
+	if len(problems) > 0 {
+		// Some files worked: attach those, and still tell the user about the rest.
+		wr.EventsEmit(a.ctx, "notice", "Couldn't add:\n"+strings.Join(problems, "\n"))
+	}
+	return out, nil
+}
+
+// ImportData saves pasted content (e.g. a screenshot) as a file.
+func (a *App) ImportData(name, dataURL string) (store.File, error) {
+	i := strings.Index(dataURL, ",")
+	if i < 0 {
+		return store.File{}, errors.New("unreadable data")
+	}
+	raw, err := base64.StdEncoding.DecodeString(dataURL[i+1:])
+	if err != nil {
+		return store.File{}, err
+	}
+	tmp := filepath.Join(os.TempDir(), "openclose-paste-"+store.NewID()+filepath.Ext(name))
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		return store.File{}, err
+	}
+	defer os.Remove(tmp)
+	return a.importOne(tmp, name)
+}
+
+func (a *App) importOne(src, name string) (store.File, error) {
+	st, err := os.Stat(src)
+	if err != nil {
+		return store.File{}, err
+	}
+	if st.IsDir() {
+		return store.File{}, errors.New("folders can't be attached")
+	}
+	kind := docs.Kind(name)
+	if limit, what := sizeLimit(kind); st.Size() > limit {
+		return store.File{}, fmt.Errorf("this %s is too large (%s). The limit is %s", what, humanSize(st.Size()), humanSize(limit))
+	}
+	if st.Size() == 0 {
+		return store.File{}, errors.New("this file is empty")
+	}
+	switch kind {
+	case "image-unsupported":
+		return store.File{}, errors.New("iPhone HEIC photos aren't supported yet — please share it as a JPG")
+	case "other":
+		if strings.EqualFold(filepath.Ext(name), ".xls") || strings.EqualFold(filepath.Ext(name), ".doc") {
+			return store.File{}, errors.New("this older Office format isn't supported — please save it as .xlsx or .docx")
+		}
+		kind = "document"
+	}
+	id := store.NewID()
+	dir := paths.Sub("files", "uploads", id)
+	dst := filepath.Join(dir, name)
+	if err := sheets.CopyFile(src, dst); err != nil {
+		os.RemoveAll(dir)
+		return store.File{}, friendlyCopyError(err)
+	}
+	// Read documents right away, so a problem (scanned PDF, damaged file) is
+	// reported now rather than silently later — and replies start faster.
+	if kind == "document" {
+		text, err := docs.ExtractText(dst)
+		if err != nil {
+			os.RemoveAll(dir)
+			return store.File{}, err
+		}
+		if strings.TrimSpace(text) == "" {
+			os.RemoveAll(dir)
+			return store.File{}, errors.New("there's no readable text in this file")
+		}
+		_ = os.WriteFile(docs.TextCachePath(id), []byte(text), 0o644)
+	}
+	f := store.File{ID: id, Name: name, Path: dst, Kind: kind, Size: st.Size(), Created: time.Now(), Origin: "uploaded"}
+	switch kind {
+	case "image":
+		thumb := filepath.Join(paths.Sub("files", "thumbs"), id+".jpg")
+		if docs.Thumbnail(dst, thumb, 480) == nil {
+			f.Preview = "/thumbs/" + id
+		}
+	case "sheet":
+		if grids, err := sheets.Load(dst, 1); err == nil {
+			f.Sheets = len(grids)
+			for _, g := range grids {
+				f.Rows += g.NumRows
+			}
+		} else {
+			os.RemoveAll(dir)
+			return store.File{}, err
+		}
+	}
+	a.store.AddFile(f)
+	return f, nil
+}
+
+// sizeLimit is the largest file of each kind OpenClose accepts.
+func sizeLimit(kind string) (int64, string) {
+	switch kind {
+	case "image":
+		return 40 << 20, "picture"
+	case "sheet":
+		return 60 << 20, "spreadsheet"
+	default:
+		return 150 << 20, "document"
+	}
+}
+
+func humanSize(n int64) string {
+	if n >= 1<<20 {
+		return fmt.Sprintf("%.0f MB", float64(n)/(1<<20))
+	}
+	return fmt.Sprintf("%d KB", n/1024)
+}
+
+// friendlyCopyError explains the usual reasons a file can't be copied.
+func friendlyCopyError(err error) error {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		switch errno {
+		case 32, 33: // sharing / lock violation (Windows)
+			return errors.New("this file is open in another program (like Word or Acrobat). Close it there and try again")
+		case 5: // access denied
+			return errors.New("OpenClose isn't allowed to read this file. Try copying it to your Documents folder first")
+		}
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("the file couldn't be found — it may have been moved or deleted")
+	}
+	if errors.Is(err, os.ErrPermission) {
+		return errors.New("OpenClose isn't allowed to read this file. Try copying it to your Documents folder first")
+	}
+	return fmt.Errorf("the file couldn't be copied (%v)", err)
+}
+
+func (a *App) Library() []store.File { return a.store.Library() }
+
+func (a *App) OpenFile(id string) error {
+	f, ok := a.store.GetFile(id)
+	if !ok {
+		return errors.New("file not found")
+	}
+	return procutil.OpenPath(f.Path)
+}
+
+func (a *App) RevealFile(id string) error {
+	f, ok := a.store.GetFile(id)
+	if !ok {
+		return errors.New("file not found")
+	}
+	return procutil.RevealPath(f.Path)
+}
+
+// SaveFileAs lets the user save a copy anywhere (e.g. their Documents).
+func (a *App) SaveFileAs(id string) (string, error) {
+	f, ok := a.store.GetFile(id)
+	if !ok {
+		return "", errors.New("file not found")
+	}
+	home, _ := os.UserHomeDir()
+	dst, err := wr.SaveFileDialog(a.ctx, wr.SaveDialogOptions{
+		Title: "Save a copy", DefaultFilename: f.Name, DefaultDirectory: filepath.Join(home, "Documents"),
+	})
+	if err != nil || dst == "" {
+		return "", err
+	}
+	return dst, sheets.CopyFile(f.Path, dst)
+}
+
+func (a *App) DeleteFile(id string) error { return a.store.DeleteFile(id) }
+
+// SheetPreview returns the first rows of each sheet with computed values.
+func (a *App) SheetPreview(id string) ([]sheets.Grid, error) {
+	f, ok := a.store.GetFile(id)
+	if !ok {
+		return nil, errors.New("file not found")
+	}
+	return sheets.Preview(f.Path, 60)
+}
+
+// ---------------------------------------------------------------- settings
+
+func (a *App) GetSettings() store.Settings { return a.store.Settings() }
+
+func validateOptions(o store.ModelOptions) error {
+	if o.Context != 0 && (o.Context < 4096 || o.Context > maxContext) {
+		return errors.New("Choose a context length from 4,096 to 1,048,576 or use Auto.")
+	}
+	for _, bits := range []int{o.KeyBits, o.ValueBits} {
+		switch bits {
+		case 0, 4, 8, 16, 32:
+		default:
+			return errors.New("Choose a cache size from the list.")
+		}
+	}
+	return nil
+}
+
+// ContextRange tells the advanced settings dialog how far its context length
+// slider can go for a model, and what Auto would choose on this computer.
+type ContextRange struct {
+	Max  int `json:"max"`
+	Auto int `json:"auto"`
+}
+
+// maxContext is the longest context length the app offers for any model.
+const maxContext = 1048576
+
+func (a *App) ModelContext(id string) ContextRange {
+	r := ContextRange{Max: maxContext, Auto: 8192}
+	m, ok := catalog.Get(id)
+	if !ok {
+		return r
+	}
+	if limit := m.ContextLimit(); limit > 0 {
+		r.Max = min(max(limit, 4096), maxContext)
+	}
+	r.Auto = min(llama.Tune(hardware.Detect(), m.TotalSize(), m.ActiveSize()).CtxSize, r.Max)
+	return r
+}
+
+func (a *App) SaveSettings(s store.Settings) (store.Settings, error) {
+	for _, o := range s.Models {
+		if err := validateOptions(o); err != nil {
+			return a.store.Settings(), err
+		}
+	}
+	if len(s.Memories) > 20 {
+		return a.store.Settings(), errors.New("Remove a preference before adding another.")
+	}
+	for _, v := range s.Memories {
+		if len([]rune(v)) > 200 {
+			return a.store.Settings(), errors.New("Shorten each preference to 200 characters.")
+		}
+	}
+	cur := a.store.Settings()
+	s.OnboardingDone = s.OnboardingDone || cur.OnboardingDone
+	if s.DefaultModel == "" {
+		s.DefaultModel = cur.DefaultModel
+	}
+	if s.WebSearch && !cur.WebSearch {
+		a.search.Warm()
+	}
+	return s, a.store.SaveSettings(s)
+}
+
+// SetWebSearch remembers the web toggle and warms up search when turned on.
+func (a *App) SetWebSearch(on bool) {
+	a.store.UpdateSettings(func(s *store.Settings) { s.WebSearch = on })
+	if on {
+		a.search.Warm()
+	}
+}
+
+// ---------------------------------------------------------------- your data
+
+// DataUsage says how much personal data OpenClose is holding for the user.
+func (a *App) DataUsage() store.Usage { return a.store.Usage() }
+
+// DeleteAllData permanently deletes every chat, file, scheduled message, log
+// and the personal details in Settings. AI models are never touched, and
+// neither are the user's own files: OpenClose works on copies of them, and
+// coding mode's project folders lose only their link and undo history.
+func (a *App) DeleteAllData() error {
+	a.voice.Stop("")
+	a.chats.StopAll()
+	a.sched.Clear()
+	// Stop the engine and search service so their log files can be deleted.
+	a.llm.Stop()
+	a.search.Close()
+	if err := a.store.Wipe(); err != nil {
+		return fmt.Errorf("some of your data couldn't be deleted (%v). Close any program that has these files open and try again", err)
+	}
+	return nil
+}
+
+func (a *App) OpenDataFolder() error { return procutil.OpenPath(paths.DataDir()) }
+
+func (a *App) OpenURL(u string) {
+	if strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
+		wr.BrowserOpenURL(a.ctx, u)
+	}
+}
+
+// ---------------------------------------------------------------- file server
+
+// fileHandler serves library files and thumbnails to the interface at
+// /files/<id> and /thumbs/<id>.
+func (a *App) fileHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.Trim(r.URL.Path, "/")
+		parts := strings.SplitN(p, "/", 2)
+		if len(parts) != 2 || strings.ContainsAny(parts[1], `/\.`) {
+			http.NotFound(w, r)
+			return
+		}
+		var path string
+		switch parts[0] {
+		case "thumbs":
+			path = filepath.Join(paths.FilesDir(), "thumbs", parts[1]+".jpg")
+		case "files":
+			f, ok := a.store.GetFile(parts[1])
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			path = f.Path
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		fh, err := os.Open(path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer fh.Close()
+		w.Header().Set("Cache-Control", "max-age=86400")
+		st, _ := fh.Stat()
+		http.ServeContent(w, r, filepath.Base(path), st.ModTime(), fh)
+	})
+}

@@ -1,0 +1,108 @@
+package chat
+
+import "strings"
+
+// callStarts are how the models' own formats begin a tool call. The engine
+// turns these into real calls when tools are offered. When they aren't (the
+// reply has used all its steps) or the engine can't read one, the call comes
+// through as plain text, and that must never be shown as the answer.
+var callStarts = []string{"<tool_call>", "<tool_calls>", "<function=", "<|tool_call", "[TOOL_CALLS]", "<|python_tag|>"}
+
+// callCut lets a reply's text through as it streams, until a line starts with
+// a tool call. From there on nothing more is shown. A call is only recognized
+// at the start of a line and outside a ``` code block, so an answer that
+// talks about these tags still shows in full.
+type callCut struct {
+	text    string // this round's text so far
+	shown   int    // how much of it has been let through
+	midLine bool   // part of the current line was let through
+	fence   bool   // inside a ``` code block
+	cut     bool   // a call started: nothing more is shown
+}
+
+func startsCall(line string) bool {
+	for _, m := range callStarts {
+		if strings.HasPrefix(line, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// mayStartCall reports whether more text could still make line a call.
+func mayStartCall(line string) bool {
+	for _, m := range callStarts {
+		if len(line) < len(m) && strings.HasPrefix(m, line) {
+			return true
+		}
+	}
+	return false
+}
+
+// feed takes the next piece of text and returns what can be shown now. A
+// line that might be the start of a call is held back until it is clear.
+func (c *callCut) feed(t string) string {
+	if c.cut {
+		return ""
+	}
+	c.text += t
+	from := c.shown
+	for c.shown < len(c.text) {
+		rest := c.text[c.shown:]
+		nl := strings.IndexByte(rest, '\n')
+		line := rest
+		if nl >= 0 {
+			line = rest[:nl+1]
+		}
+		if !c.midLine {
+			lead := strings.TrimLeft(line, " \t")
+			if !c.fence && startsCall(lead) {
+				c.cut = true
+				break
+			}
+			// Wait for the rest of a line that may still turn into a call or
+			// a code block's fence.
+			if nl < 0 && ((!c.fence && mayStartCall(lead)) || strings.HasPrefix("```", lead)) {
+				break
+			}
+			if strings.HasPrefix(lead, "```") {
+				c.fence = !c.fence
+			}
+		}
+		c.shown += len(line)
+		c.midLine = nl < 0
+	}
+	return c.text[from:c.shown]
+}
+
+// flush returns what was held back when the text ends without a call.
+func (c *callCut) flush() string {
+	if c.cut {
+		return ""
+	}
+	out := c.text[c.shown:]
+	c.shown = len(c.text)
+	return out
+}
+
+// finishNote is the last message a coding reply gets once it has used all its
+// steps. Tools are off by then.
+const finishNote = "You have used all the steps this reply can take, so you can't use tools now. Don't write any tool calls. In plain words, tell me what you did, what you found and what is still left to do."
+
+// overranNotes explain under a reply why it stopped before it was done.
+var overranNotes = map[string]string{
+	"limit":  "This reply used all the steps one reply can take before it finished. Send “continue” to let it keep going.",
+	"stuck":  "The AI kept repeating the same step, so this reply stopped there. Send “continue”, or say what it should do next.",
+	"unread": "The AI tried to take a step the app couldn't read, so this reply stopped there. Send “continue” to let it try again.",
+}
+
+// withoutCalls is text with any tool call written into it, and everything
+// after, taken out.
+func withoutCalls(text string) string {
+	c := &callCut{}
+	shown := c.feed(text) + c.flush()
+	if c.cut {
+		return strings.TrimSpace(shown)
+	}
+	return text
+}

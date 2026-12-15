@@ -1,0 +1,58 @@
+{
+  // Ctrl+Shift+B runs the default build task: the full Windows installer.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build Windows installer",
+      "detail": "Engines + icons + tests + app -> dist\OpenClose-Setup-<version>.exe",
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\scripts\build-windows.ps1"],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$go"]
+    },
+    {
+      "label": "Build app only (no installer)",
+      "detail": "Faster: build\bin\OpenClose.exe",
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\scripts\build-windows.ps1", "-NoInstaller"],
+      "group": "build",
+      "problemMatcher": ["$go"]
+    },
+    {
+      "label": "Run app (dev, live reload)",
+      "type": "shell",
+      "command": "wails",
+      "args": ["dev"],
+      // Wails 2.17's dev server rejects its own window's host unless trusted.
+      "options": { "env": { "WAILS_DEV_ALLOWED_HOSTS": "wails.localhost" } },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Fetch bundled engines",
+      "detail": "llama.cpp + private web search into build\deps",
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\scripts\fetch-deps.ps1"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Regenerate icons",
+      "detail": "branding\icon.svg -> app, installer and in-app icons",
+      "type": "shell",
+      "command": "go",
+      "args": ["run", "./tools/iconkit"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Run tests",
+      "type": "shell",
+      "command": "go",
+      "args": ["test", "./internal/..."],
+      "group": "test",
+      "problemMatcher": ["$go"]
+    }
+  ]
+}
