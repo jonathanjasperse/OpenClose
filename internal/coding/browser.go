@@ -94,6 +94,7 @@ const pageWidth, pageHeight, shotScale = 1280, 800, 0.8
 
 type browser struct {
 	dir       string
+	shortTmp  string // on a Mac, the browser's short temporary folder
 	libraries bool // pages may load code libraries from libraryHosts
 	proc      *process
 	conn      *websocket.Conn
@@ -164,8 +165,23 @@ func startBrowser(ctx context.Context, libraries bool) (*browser, error) {
 	args = append(args, "--no-sandbox", "about:blank")
 	cmd := exec.Command(exe, args...)
 	env := newEnv()
+	tmp, writable := filepath.Join(dir, "tmp"), []string{dir}
+	shortTmp := ""
+	if runtime.GOOS == "darwin" {
+		// On a Mac, Chrome keeps the socket that tells it whether it is
+		// already running in MAC_CHROMIUM_TMPDIR, or else in the Mac's own
+		// temporary folder, which the sandbox won't let it change. A socket's
+		// path must also be short, so the folder goes in /tmp, not in the
+		// data folder.
+		if shortTmp, err = os.MkdirTemp("/tmp", "openclose-"); err != nil {
+			removeLater(dir)
+			return nil, errors.New("could not prepare a safe place for the browser")
+		}
+		tmp, writable = shortTmp, append(writable, shortTmp)
+		env.set("MAC_CHROMIUM_TMPDIR", tmp)
+	}
 	for _, k := range []string{"TEMP", "TMP", "TMPDIR"} {
-		env.set(k, filepath.Join(dir, "tmp"))
+		env.set(k, tmp)
 	}
 	if runtime.GOOS != "windows" {
 		env.set("HOME", dir)
@@ -173,12 +189,15 @@ func startBrowser(ctx context.Context, libraries bool) (*browser, error) {
 	cmd.Env = env.list()
 	out := &output{}
 	cmd.Stdout, cmd.Stderr = out, out
-	p, err := startConfined(cmd, []string{dir}, out, libraries)
+	p, err := startConfined(cmd, writable, out, libraries)
 	if err != nil {
 		removeLater(dir)
+		if shortTmp != "" {
+			_ = os.RemoveAll(shortTmp)
+		}
 		return nil, err
 	}
-	b := &browser{dir: dir, libraries: libraries, proc: p, waiting: map[int64]chan cdpReply{}, listeners: map[string][]chan json.RawMessage{},
+	b := &browser{dir: dir, shortTmp: shortTmp, libraries: libraries, proc: p, waiting: map[int64]chan cdpReply{}, listeners: map[string][]chan json.RawMessage{},
 		downloads: map[string]*download{}, closed: make(chan struct{})}
 	if err := b.connect(ctx, profile); err != nil {
 		b.close()
@@ -1041,6 +1060,9 @@ func (b *browser) close() {
 	}
 	b.proc.stop()
 	removeLater(b.dir)
+	if b.shortTmp != "" {
+		removeLater(b.shortTmp)
+	}
 }
 
 // The longest page a whole-page screenshot shows, in pixels.

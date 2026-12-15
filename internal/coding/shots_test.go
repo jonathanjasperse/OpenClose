@@ -68,7 +68,7 @@ func TestScreenshotsAreSentToTheUser(t *testing.T) {
 
 	out, w, h, file := call(map[string]any{"url": srv.URL + "/", "caption": "  The   home page "})
 	if file != "file1" || !strings.Contains(out, `Sent the user a screenshot of the page "Home"`) || !strings.Contains(out, "boom") {
-		t.Errorf("first screenshot: %s (%s)", out, file)
+		t.Fatalf("first screenshot: %s (%s)", out, file)
 	}
 	if got[0].mime != "image/png" || got[0].caption != "The home page" {
 		t.Errorf("first screenshot: %s %q", got[0].mime, got[0].caption)
