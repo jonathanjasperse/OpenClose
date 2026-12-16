@@ -64,7 +64,12 @@ type Request struct {
 	NoThinking  bool
 	Effort      string
 	SerialTools bool
-	Stop        []string
+	// NoTools keeps Tools in the prompt but lets the model call none. The
+	// template writes the tools near the top of the prompt, so leaving them
+	// out would change it from there on and make the engine read the whole
+	// conversation again.
+	NoTools bool
+	Stop    []string
 }
 
 type Delta struct {
@@ -158,6 +163,9 @@ func (s *Server) Stream(ctx context.Context, r Request, onDelta func(Delta)) (Re
 	}
 	if len(r.Tools) > 0 {
 		body["tools"] = r.Tools
+		if r.NoTools {
+			body["tool_choice"] = "none"
+		}
 	}
 	buf, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.BaseURL()+"/v1/chat/completions", bytes.NewReader(buf))

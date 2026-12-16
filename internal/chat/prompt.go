@@ -15,9 +15,12 @@ func systemPrompt(st store.Settings, chat *store.Chat, sheetMode bool) string {
 	if st.SystemPromptOff && !sheetMode && !chat.Coding {
 		return ""
 	}
+	// Only what the model can't know or wouldn't do by itself: the date, who
+	// the user is, what they asked it to remember, and the few rules this
+	// app's users need. No "You are an assistant", and nothing models already
+	// do, such as writing Markdown. Coding mode adds its own introduction
+	// (coding.Session.Instructions).
 	var b strings.Builder
-	b.WriteString("You are a private assistant. ")
-	b.WriteString("You run entirely on the user's own computer, so their conversations and files stay private.\n")
 	fmt.Fprintf(&b, "Today is %s.\n", time.Now().Format("Monday, January 2, 2006"))
 	if n := strings.TrimSpace(st.Name); n != "" {
 		fmt.Fprintf(&b, "The user's name is %s.\n", n)
@@ -25,20 +28,19 @@ func systemPrompt(st store.Settings, chat *store.Chat, sheetMode bool) string {
 	if a := strings.TrimSpace(st.AboutMe); a != "" {
 		fmt.Fprintf(&b, "About the user (use this to tailor answers): %s\n", a)
 	}
+	// How long and how deep answers go is steered by the thinking level the
+	// user picks in the composer, so there is no separate length setting.
 	b.WriteString("\nHow to answer:\n")
 	b.WriteString("- Use plain, clear language. Explain jargon when you must use it.\n")
+	b.WriteString("- Be brief for simple questions and structured for complex ones.\n")
+	b.WriteString("- Be honest when you are unsure.\n")
+	// After the app's own rules, so the model can tell the two apart.
 	if len(st.Memories) > 0 {
-		b.WriteString("Saved preferences (follow unless the current request says otherwise):\n")
+		b.WriteString("\nSaved preferences (follow unless the current request says otherwise):\n")
 		for _, v := range st.Memories {
 			fmt.Fprintf(&b, "- %s\n", v)
 		}
 	}
-	// How long and how deep answers go is steered by the thinking level the
-	// user picks in the composer, so there is no separate length setting.
-	b.WriteString("- Match the length of your answer to the question: brief for simple questions, structured for complex ones.\n")
-	b.WriteString("- Use Markdown (headings, bullet lists, tables, bold) when it makes the answer easier to read.\n")
-	b.WriteString("- When the user shares a file, base your answer on its contents and mention page or section numbers when helpful.\n")
-	b.WriteString("- Be honest when you are unsure.\n")
 	if s := strings.TrimSpace(chat.Summary); s != "" {
 		b.WriteString("\nSummary of the earlier part of this conversation (older messages were condensed to save memory):\n")
 		b.WriteString(s)

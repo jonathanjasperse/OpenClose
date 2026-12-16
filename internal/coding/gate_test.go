@@ -229,10 +229,10 @@ func TestTheAIIsToldWhatCommandsCanDownload(t *testing.T) {
 		t.Error("with downloads off, the AI isn't told that nothing can be installed")
 	}
 	s.Packages = true
-	if got := s.Instructions(); !strings.Contains(got, "JUCE, pluginval") || !strings.Contains(got, "install and build in the same command") {
+	if got := s.Instructions(); !strings.Contains(got, "PyPI") || !strings.Contains(got, "kept for later commands") {
 		t.Errorf("the instructions don't say what can be downloaded:\n%s", got)
 	}
-	if got := describe(s); !strings.Contains(got, "package sites") || !strings.Contains(got, `"minutes"`) {
+	if got := describe(s); !strings.Contains(got, "package sites") || !strings.Contains(got, "install and build in one command") || !strings.Contains(got, `"minutes"`) {
 		t.Errorf("run_command doesn't offer downloads and more time: %s", got)
 	}
 }

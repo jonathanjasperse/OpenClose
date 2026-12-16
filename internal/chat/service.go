@@ -332,6 +332,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		docBudget := int(float64(nCtx) * 0.45 * 3.5) // characters
 		var b strings.Builder
 		b.WriteString(user.Content)
+		readDoc := false
 		for _, a := range user.Attachments {
 			switch a.Kind {
 			case "document":
@@ -348,6 +349,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 					trimmed = append(trimmed, a.Name)
 				}
 				fmt.Fprintf(&b, "\n\n<file name=%q%s>\n%s\n</file>", a.Name, note, fitted)
+				readDoc = true
 			case "sheet":
 				status("Reading " + a.Name + "…")
 				md, _, err := sheets.ToMarkdown(a.Path, docBudget/12)
@@ -361,6 +363,10 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 					fmt.Fprintf(&b, "\n\n[The user attached a picture (%s), but the current model can't see images.]", a.Name)
 				}
 			}
+		}
+		// Said here, only when it applies, rather than in every system prompt.
+		if readDoc {
+			b.WriteString("\n\n[When you use these files, mention page or section numbers where it helps.]")
 		}
 		// Editing a spreadsheet made earlier in this chat: show its current state.
 		if chat.SheetMode && !hasSheet && chat.ActiveSheet != "" {
@@ -480,9 +486,13 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	stuck, overran := false, ""
 	planning := 0 // steps spent only on the model's task list, which don't count
 	for round := 0; ; round++ {
+		// Once the steps are used up it has to answer, so the tools can't be
+		// called any more. In coding mode they stay in the prompt, which a
+		// last note tells it to answer, so the engine can reuse what it has
+		// already read of a long conversation.
 		offer := tools
 		last := round >= maxRounds
-		if last {
+		if last && !chat.Coding {
 			offer = nil // it keeps asking to search: have it answer instead
 		}
 		if chat.Coding {
@@ -527,7 +537,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 			fl.add("content", c)
 		}
 		res, err = s.LLM.Stream(ctx, llama.Request{
-			Messages: send, Tools: offer, Effort: req.Effort, SerialTools: chat.Coding,
+			Messages: send, Tools: offer, NoTools: last, Effort: req.Effort, SerialTools: chat.Coding,
 			MaxTokens: max(nCtx-est-toolTokens-64, 512), Temperature: tempFor(chat.SheetMode),
 		}, func(d llama.Delta) {
 			if d.ToRead > 0 {
@@ -555,7 +565,9 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 			}
 		})
 		show(cutter.flush())
-		if cutter.cut && len(res.ToolCalls) == 0 {
+		// A call on the last step can't be run, whether it came through as
+		// text or the engine read it anyway.
+		if cutter.cut && len(res.ToolCalls) == 0 || last && len(res.ToolCalls) > 0 {
 			switch {
 			case !last:
 				overran = "unread"
@@ -580,7 +592,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		if res.PromptTokens > 0 {
 			emit(Event{Type: "usage", Used: res.PromptTokens + res.CompletionTokens, Max: nCtx})
 		}
-		if err != nil || offer == nil || len(res.ToolCalls) == 0 || res.FinishReason == "length" {
+		if err != nil || last || len(res.ToolCalls) == 0 || res.FinishReason == "length" {
 			break
 		}
 

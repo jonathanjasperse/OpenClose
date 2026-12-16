@@ -44,6 +44,9 @@ func TestStreamToolCalls(t *testing.T) {
 	if tools, _ := got["tools"].([]any); len(tools) != 1 {
 		t.Fatalf("tools not sent: %v", got["tools"])
 	}
+	if _, ok := got["tool_choice"]; ok {
+		t.Fatalf("tool_choice sent when tools may be called: %v", got["tool_choice"])
+	}
 	if len(res.ToolCalls) != 1 {
 		t.Fatalf("want 1 tool call, got %+v", res.ToolCalls)
 	}
@@ -63,5 +66,15 @@ func TestStreamToolCalls(t *testing.T) {
 	want := `[{"role":"assistant","content":"","tool_calls":[{"id":"abc","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"artemis news\"}"}}]},{"role":"tool","content":"results","tool_call_id":"abc"}]`
 	if string(b) != want {
 		t.Fatalf("messages encode as\n%s\nwant\n%s", b, want)
+	}
+
+	// When it must answer, the tools stay in the prompt, so the engine can
+	// reuse what it read, but none can be called.
+	got = nil
+	if _, err := s.Stream(context.Background(), Request{Messages: []Message{{Role: "user", Content: "news?"}}, Tools: []Tool{tool}, NoTools: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if tools, _ := got["tools"].([]any); len(tools) != 1 || got["tool_choice"] != "none" {
+		t.Fatalf("want the tools sent with tool_choice none, got tools %v, tool_choice %v", got["tools"], got["tool_choice"])
 	}
 }
