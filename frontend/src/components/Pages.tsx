@@ -335,7 +335,7 @@ export function SettingsPage({
               {s.systemPromptOff && (
                 <div className="notice" style={{ alignItems: "flex-start", marginTop: 12 }}>
                   <IWarn size={15} style={{ flex: "none", marginTop: 1 }} />
-                  <span><b>Experimental.</b> With the system prompt off the AI gets no date context and no safety constraints — including medical, legal and financial advice. Check anything important.</span>
+                  <span><b>Experimental.</b> With the system prompt off, the AI doesn't know today's date, your name, what you've told it about yourself or your saved memories, and it isn't asked to use plain words or to say when it's unsure.</span>
                 </div>
               )}
             </div>
