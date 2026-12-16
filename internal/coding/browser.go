@@ -95,7 +95,7 @@ const pageWidth, pageHeight, shotScale = 1280, 800, 0.8
 type browser struct {
 	dir       string
 	shortTmp  string // on a Mac, the browser's short temporary folder
-	libraries bool // pages may load code libraries from libraryHosts
+	libraries bool   // pages may load code libraries from libraryHosts
 	proc      *process
 	conn      *websocket.Conn
 	wmu       sync.Mutex // one write at a time
@@ -158,6 +158,11 @@ func startBrowser(ctx context.Context, libraries bool) (*browser, error) {
 		// account by itself. The sandbox refuses that, but it shouldn't try
 		// at all. Chrome ignores the name.
 		"--disable-features=msImplicitSignin",
+		// Before it loads a page, the browser fetches the key it keeps
+		// cookies with from the Mac's keychain or Linux's keyring. With its
+		// own home folder there is none, and it waits for a prompt no one
+		// sees. A throwaway profile needs no protected key.
+		"--use-mock-keychain", "--password-store=basic",
 	}
 	args = append(args, netArgs(libraries)...)
 	// The browser is already inside the app's sandbox, where its own can't
