@@ -512,7 +512,8 @@ func (r *ring) lastError() error {
 		l := r.lines[i]
 		low := strings.ToLower(l)
 		if strings.Contains(low, "out of memory") || strings.Contains(low, "failed to allocate") {
-			return plainError{msg: "There isn't enough memory to load this model. Try a shorter context length or a smaller model."}
+			return plainError{msg: "There isn't enough memory to load this model. Close other apps or choose a smaller model. " +
+				"If you changed its Advanced model settings, choose Reset to Auto there."}
 		}
 		if strings.Contains(l, " E ") || strings.Contains(low, "error") {
 			if len(l) > 200 {
