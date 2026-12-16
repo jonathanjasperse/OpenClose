@@ -70,6 +70,10 @@ export function DownloadModel(arg1) {
   return window['go']['main']['App']['DownloadModel'](arg1);
 }
 
+export function DownloadPictureReader(arg1) {
+  return window['go']['main']['App']['DownloadPictureReader'](arg1);
+}
+
 export function EngineState() {
   return window['go']['main']['App']['EngineState']();
 }

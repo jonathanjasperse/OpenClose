@@ -179,6 +179,9 @@ export interface CatalogModel {
   custom?: boolean;
   /** Where that file is (custom models only). */
   path?: string;
+  /** For a file the user added that can't see pictures: the picture reader of
+   *  the built-in model it is a version of, which OpenClose can download. */
+  pictureReader?: { file: { path: string; size: number }; from: string };
 }
 
 export interface ModelInfo {

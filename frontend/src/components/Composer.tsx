@@ -36,6 +36,8 @@ export interface ComposerProps {
   onSheet: (v: boolean) => void;
   models: ModelInfo[];
   modelId: string;
+  /** Whether the chosen model can see pictures: as loaded, or as its files allow. */
+  seesPictures: boolean;
   onModel: (id: string) => void;
   onManageModels: () => void;
   usage?: { used: number; max: number };
@@ -177,6 +179,14 @@ export function Composer(p: ComposerProps) {
               </div>
             ))}
             {(uploading > 0 || (p.adding ?? 0) > 0) && <div className="file-chip"><span className="spin" style={{ display: "inline-flex" }}>◌</span> Adding…</div>}
+          </div>
+        )}
+        {!p.seesPictures && p.pending.some((f) => f.kind === "image") && (
+          <div className="composer-note">
+            {current?.model.title ?? "This model"} can't see pictures, so it will only know one was added.{" "}
+            {current?.model.pictureReader
+              ? <>To let it see them, download its picture reader under <button onClick={p.onManageModels}>AI models</button>.</>
+              : <>To ask about a picture, choose a model marked Sees pictures under <button onClick={p.onManageModels}>AI models</button>.</>}
           </div>
         )}
         <textarea

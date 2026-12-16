@@ -4,7 +4,7 @@ import type { DataUsage, DownloadProgress, Hardware, LibFile, ModelInfo, Setting
 import { api, errText } from "../lib/api";
 import { gb, memGB, size, when } from "../lib/format";
 import { GlowCard, Tip, Toggle } from "./Glow";
-import { ICheck, IDownload, IExternal, IFolder, ILibrary, IPlus, ISave, ISearch, ITrash, IWarn, fileIcon } from "./Icons";
+import { ICheck, IDownload, IExternal, IEye, IFolder, ILibrary, IPlus, ISave, ISearch, ITrash, IWarn, fileIcon } from "./Icons";
 import { Confirm } from "./Popover";
 import { DownloadBar, Power, hardwareLine } from "./Welcome";
 
@@ -85,13 +85,15 @@ export function LibraryPage({ onImage, onError }: { onImage: (src: string) => vo
 /* ------------------------------------------------------------------ Models */
 
 export function ModelsPage({
-  models, hardware, downloads, defaultId, onDownload, onCancel, onDelete, onDefault, onAddOwn, onLoad,
+  models, hardware, downloads, defaultId, onDownload, onCancel, onDelete, onDefault, onAddOwn, onLoad, onPictureReader,
 }: {
   models: ModelInfo[]; hardware: Hardware; downloads: Record<string, DownloadProgress>; defaultId: string;
   onDownload: (id: string) => void; onCancel: (id: string) => void; onDelete: (id: string) => void; onDefault: (id: string) => void;
   /** Let the user pick a model file that is already on their computer. */
   onAddOwn: () => Promise<void>;
   onLoad: (id: string) => void;
+  /** Download the picture reader offered for a model file the user added. */
+  onPictureReader: (id: string) => void;
 }) {
   const [confirm, setConfirm] = useState<ModelInfo | null>(null);
   const [adding, setAdding] = useState(false);
@@ -165,12 +167,17 @@ export function ModelsPage({
           <span className="label">Your own model files</span>
           {own.map((m) => {
             const isDefault = m.model.id === defaultId;
+            // A file of a built-in model can borrow that model's picture reader.
+            const reader = m.installed ? m.model.pictureReader : undefined;
+            const p = downloads[m.model.id];
+            const fetching = m.downloading || p?.state === "downloading";
             return (
               <GlowCard key={m.model.id} className="model-row">
                 <div>
                   <h3 title={m.model.path}>
                     {m.model.title}
                     <span className="pill">Your file</span>
+                    {m.installed && m.model.vision && <span className="pill"><IEye size={13} /> Sees pictures</span>}
                     {isDefault && m.installed && <span className="pill">Default</span>}
                   </h3>
                   <div className="sub">{m.installed ? `${gb(m.size)} · ${m.fits ? m.speedLabel : "May be too big for this computer"}` : "File not found"}</div>
@@ -180,8 +187,25 @@ export function ModelsPage({
                     </div>
                   )}
                   {m.installed && m.note && <div className="note" style={{ marginTop: 8 }}><IWarn size={14} /> {m.note}</div>}
+                  {reader && (
+                    <div className="desc">
+                      It can't see pictures yet. The picture reader made for {reader.from} works with this file.
+                      It's a {size(reader.file.size)} download, kept in OpenClose's own folder.
+                    </div>
+                  )}
+                  {reader && p?.state === "error" && <div className="note" style={{ marginTop: 8 }}><IWarn size={14} /> {p.error}</div>}
                 </div>
                 <div className="side">
+                  {reader && (fetching ? (
+                    <div style={{ width: 230 }}>
+                      <DownloadBar p={p} />
+                      <button className="btn ghost small" style={{ marginTop: 6 }} onClick={() => onCancel(m.model.id)}>Cancel</button>
+                    </div>
+                  ) : (
+                    <button className="btn small primary" onClick={() => onPictureReader(m.model.id)}>
+                      <IDownload size={14} /> Let it see pictures
+                    </button>
+                  ))}
                   {m.installed && <button className="btn small" onClick={() => onLoad(m.model.id)}>Load with settings…</button>}
                   <div style={{ display: "flex", gap: 8 }}>
                     {m.installed && !isDefault && <button className="btn small" onClick={() => onDefault(m.model.id)}><ICheck size={14} /> Use by default</button>}
@@ -206,7 +230,7 @@ export function ModelsPage({
       </div>
       {confirm && (confirm.model.custom ? (
         <Confirm title={`Stop using ${confirm.model.title}?`}
-          body={<>App will take it off this list. Your file is not deleted — it stays where it is on your computer.</>}
+          body={<>OpenClose will take it off this list. Your file is not deleted — it stays where it is on your computer.</>}
           confirmLabel="Remove from list" onCancel={() => setConfirm(null)}
           onConfirm={() => { onDelete(confirm.model.id); setConfirm(null); }} />
       ) : (

@@ -187,7 +187,7 @@ export default function App() {
       on<EngineState>("engine", (next) => {
         setEngine(next);
         // A known cause is explained by the engine itself; otherwise suggest the usual fixes.
-        if (next.status === "error") toast(next.hint || "The model could not load. Try a shorter context or reset advanced settings to Auto.");
+        if (next.status === "error") toast(next.hint || "The model couldn't start. If you changed its Advanced model settings, choose Reset to Auto there. Otherwise, try another model on the AI models page.");
       }),
       on<string>("notice", (m) => toast(m)),
       on<ScheduledTask[]>("schedules", (l) => setSchedules(l ?? [])),
@@ -246,6 +246,11 @@ export default function App() {
   });
 
   const installed = useMemo(() => models.filter((m) => m.installed), [models]);
+  // The model the message box shows, the chosen one or else the first
+  // installed, and whether it can see pictures: as loaded, or else as its
+  // files say.
+  const shownModel = installed.find((m) => m.model.id === modelId) ?? installed[0];
+  const seesPictures = !shownModel || (engine.modelId === shownModel.model.id && engine.status === "ready" ? engine.vision : shownModel.model.vision);
 
   const openChat = async (id: string) => {
     setView("chat");
@@ -422,6 +427,7 @@ export default function App() {
       onSheet={setSheet}
       models={models}
       modelId={modelId}
+      seesPictures={seesPictures}
       onModel={(id) => { setModelId(id); api.setDefaultModel(id).then(setSettings); api.prepareModel(id); }}
       onManageModels={() => setView("models")}
       usage={{
@@ -470,8 +476,13 @@ export default function App() {
       onDownload={download} onCancel={(id) => api.cancelDownload(id)}
       onDelete={(id) => api.deleteModel(id).catch((e) => toast(errText(e)))}
       onAddOwn={() => api.addCustomModel()
-        .then((m) => { if (m) toast(`Now using “${m.title}”. You can switch models any time from the box where you type.`, "info"); })
+        .then((m) => {
+          if (m) toast(m.pictureReader
+            ? `Now using “${m.title}”. It can't see pictures yet: choose Let it see pictures beside it to download its picture reader.`
+            : `Now using “${m.title}”. You can switch models any time from the box where you type.`, "info");
+        })
         .catch((e) => toast(errText(e)))}
+      onPictureReader={(id) => api.downloadPictureReader(id).catch((e) => toast(errText(e)))}
       onDefault={(id) => { setModelId(id); api.setDefaultModel(id).then((s) => { setSettings(s); refreshModels(); }); }} />;
   } else if (view === "settings") {
     main = <SettingsPage settings={settings} version={boot.version} onSave={saveSettings} onError={toast} />;

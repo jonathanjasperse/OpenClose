@@ -157,14 +157,38 @@ func customModel(e customEntry) Model {
 		Path:        e.Path,
 		Files:       []File{{Role: "model", Path: name, Size: size}},
 	}
-	dir, family := filepath.Dir(e.Path), modelFamily(name)
+	dir, own, family := filepath.Dir(e.Path), HelperDir(e.ID), modelFamily(name)
 	for _, c := range []struct{ role, prefix string }{{"vision", "mmproj"}, {"draft", "mtp"}} {
 		if f, size := companion(dir, family, c.prefix); f != "" {
 			m.Files = append(m.Files, File{Role: c.role, Path: f, Size: size})
-			m.Vision = m.Vision || c.role == "vision"
+		} else if f, size := companion(own, family, c.prefix); f != "" {
+			m.Files = append(m.Files, File{Role: c.role, Path: filepath.Join(own, f), Size: size})
+		} else {
+			continue
 		}
+		m.Vision = m.Vision || c.role == "vision"
+	}
+	if !m.Vision {
+		m.PictureReader = pictureOffer(family)
 	}
 	return m
+}
+
+// pictureOffer finds the picture reader of the built-in model in the same
+// family: a picture reader is made for a model, whichever way its file was
+// compressed, so Qwen3.8-27B-UD-Q4_K_M.gguf can use Qwen 3.8 27B's. Only an
+// exact family matches; a retrained model has a name of its own.
+func pictureOffer(family string) *PictureOffer {
+	if family == "" {
+		return nil
+	}
+	for _, b := range All {
+		v, main := b.File("vision"), b.File("model")
+		if v != nil && main != nil && modelFamily(main.Path) == family {
+			return &PictureOffer{File: *v, From: b.RealName}
+		}
+	}
+	return nil
 }
 
 // splitTag and quantTag are the parts of a model file's name that say how it
@@ -271,7 +295,8 @@ func AddCustom(path string) (Model, error) {
 	return customModel(e), nil
 }
 
-// RemoveCustom forgets a model file. The file itself is never touched.
+// RemoveCustom forgets a model file. The file itself is never touched; what
+// OpenClose downloaded to help it, in its HelperDir, goes too.
 func RemoveCustom(id string) error {
 	customMu.Lock()
 	defer customMu.Unlock()
@@ -282,5 +307,11 @@ func RemoveCustom(id string) error {
 			kept = append(kept, e)
 		}
 	}
-	return writeCustom(kept)
+	if err := writeCustom(kept); err != nil {
+		return err
+	}
+	if strings.HasPrefix(id, "custom-") {
+		_ = os.RemoveAll(HelperDir(id))
+	}
+	return nil
 }

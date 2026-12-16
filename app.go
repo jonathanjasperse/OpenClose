@@ -175,6 +175,38 @@ func (a *App) DownloadModel(id string) error {
 
 func (a *App) CancelDownload(id string) { a.downloads.Cancel(id) }
 
+// DownloadPictureReader lets a model file the user added see pictures: it
+// downloads the picture reader made for the built-in version of that model
+// into OpenClose's own models folder. The user's file and its folder are left
+// alone. Progress is reported under the model's id, like any download.
+func (a *App) DownloadPictureReader(id string) error {
+	m, ok := catalog.Get(id)
+	if !ok || !m.Custom || m.PictureReader == nil {
+		return errors.New("there's no picture reader to download for this model file")
+	}
+	f := m.PictureReader.File
+	if hw := hardware.Detect(); hw.DiskFree > 0 && hw.DiskFree < uint64(f.Size)+512<<20 {
+		return fmt.Errorf("there isn't enough free disk space (this needs %.1f GB)", float64(f.Size)/1e9)
+	}
+	items := []download.Item{{URL: f.URL(), Dest: filepath.Join(catalog.HelperDir(id), filepath.Base(f.Path)), Size: f.Size}}
+	return a.downloads.Start(id, items, func(err error) {
+		if err == nil {
+			hardware.Refresh()
+			// A model that is loaded starts again with its picture reader as
+			// soon as no reply is being written, so none is cut off.
+			go func() {
+				for a.chats.Writing() {
+					time.Sleep(2 * time.Second)
+				}
+				if a.llm.Running() == id {
+					_, _ = a.ensureModel(context.Background(), id)
+				}
+			}()
+		}
+		wr.EventsEmit(a.ctx, "models", a.ListModels())
+	})
+}
+
 func (a *App) DeleteModel(id string) error {
 	m, ok := catalog.Get(id)
 	if !ok {
@@ -185,6 +217,8 @@ func (a *App) DeleteModel(id string) error {
 	}
 	if m.Custom {
 		// A file the user added: only forget it. The file itself is theirs.
+		// A picture reader still downloading for it is no longer wanted.
+		a.downloads.Cancel(id)
 		if err := catalog.RemoveCustom(id); err != nil {
 			return err
 		}

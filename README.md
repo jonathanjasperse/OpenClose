@@ -14,6 +14,8 @@ On a Mac, open the disk image that matches your Mac (Apple Silicon or Intel) and
 
 The first time you open OpenClose it looks at your computer and recommends an AI model. Pick one and press Download. Models are several gigabytes, so give it a few minutes, and know that you only do it once. Each model shows a rough education level, from Middle School up to Ph.D., so you can see what you are getting. Bigger models think better but answer more slowly and need more memory. If replies feel slow, pick a smaller one on the AI models page.
 
+If you already have a model file, choose it under Your own model files on the AI models page. It is used where it is, and nothing is copied. A model can only see pictures with a small helper file called a picture reader. If yours is a version of a model OpenClose offers and it can't see pictures yet, press Let it see pictures to download that model's picture reader.
+
 ## What you can do
 
 Click the microphone beside Send to dictate a prompt in chat or coding mode. Click **Listening** to finish, or press Escape to discard it. Recording stops after two minutes. The text goes into your draft for review. OpenClose transcribes on your computer and does not save the recording.

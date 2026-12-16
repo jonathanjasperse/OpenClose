@@ -43,6 +43,8 @@ export function DeleteSchedule(arg1:string):Promise<void>;
 
 export function DownloadModel(arg1:string):Promise<void>;
 
+export function DownloadPictureReader(arg1:string):Promise<void>;
+
 export function EngineState():Promise<llama.State>;
 
 export function GetChat(arg1:string):Promise<store.Chat>;

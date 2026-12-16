@@ -39,6 +39,16 @@ type Model struct {
 	// used where they are (Path) and never downloaded, copied or deleted.
 	Custom bool   `json:"custom"`
 	Path   string `json:"path,omitempty"`
+	// PictureReader, for a custom model that can't see pictures, is the
+	// picture reader made for the built-in model it is a version of.
+	PictureReader *PictureOffer `json:"pictureReader,omitempty"`
+}
+
+// PictureOffer is a picture reader a model file the user added can download:
+// the one OpenClose downloads for the built-in version of that model.
+type PictureOffer struct {
+	File File   `json:"file"`
+	From string `json:"from"` // the built-in model's real name, e.g. Qwen 3.8 27B
 }
 
 // TotalSize is the download size in bytes.
@@ -96,12 +106,23 @@ func (m Model) ActiveSize() int64 {
 	return int64(float64(m.ModelSize()) * m.ActiveFrac)
 }
 
+// HelperDir is OpenClose's own folder for files that help a model file the
+// user added, such as a picture reader it downloaded. It is in the data
+// folder, so the user's own folders are never written to.
+func HelperDir(id string) string {
+	return filepath.Join(paths.ModelsDir(), id)
+}
+
 // PathOf is where one of this model's files lives on disk. The files that
-// help a custom model sit beside it.
+// help a custom model sit beside it, or in its HelperDir, where its path is
+// kept whole.
 func (m Model) PathOf(f File) string {
 	if m.Custom {
 		if f.Role == "model" {
 			return m.Path
+		}
+		if filepath.IsAbs(f.Path) {
+			return f.Path
 		}
 		return filepath.Join(filepath.Dir(m.Path), filepath.Base(f.Path))
 	}

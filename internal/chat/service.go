@@ -107,6 +107,13 @@ func (s *Service) Busy(chatID string) bool {
 	return ok
 }
 
+// Writing says whether a reply is being written in any chat.
+func (s *Service) Writing() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.running) > 0
+}
+
 // Stop interrupts the reply being written in a chat.
 func (s *Service) Stop(chatID string) {
 	s.mu.Lock()

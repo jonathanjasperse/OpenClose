@@ -144,8 +144,8 @@ a { color: var(--accent); text-decoration: none; }
 /* The IDE button keeps one grey, the same as the code card's, and grows a
    little on hover instead of changing colour. */
 .tb-btn.tb-ide {
-  display: inline-flex; align-items: center; gap: 6px; flex: none; width: auto; height: 26px; padding: 0 9px;
-  border: 0; background: #565656; color: #fff; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 7px; flex: none; width: auto; height: 32px; padding: 0 13px;
+  border: 0; background: #565656; color: #fff; font-size: 13.5px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap;
   transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .tb-btn.tb-ide:hover, .tb-btn.tb-ide[aria-expanded="true"] { background: #565656; color: #fff; transform: scale(1.06); }
@@ -649,6 +649,10 @@ a { color: var(--accent); text-decoration: none; }
 .composer textarea::placeholder { color: var(--text-4); }
 .composer-atts { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px 0; }
 .composer-att { position: relative; }
+/* A plain warning under attachments, e.g. a picture the model can't see. */
+.composer-note { padding: 8px 16px 0; font-size: 12.5px; line-height: 1.5; color: var(--text-3); }
+.composer-note button { padding: 0; border: 0; background: none; color: var(--text-2); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.composer-note button:hover { color: var(--text); }
 .composer-att img { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); display: block; }
 .composer-att .x {
   position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%;
@@ -1183,6 +1187,10 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.5; }
    A window of its own (editor.go): a project's files on the left, the open
    file on the right. File icons take their colours from the code palette. */
 .editor-app .titlebar:not(.mac) { padding-left: 148px; } /* balances the window buttons so the title sits in the middle */
+/* The sidebar and the open file's column are separate windows. The thin line
+   that divides them runs up to the tab row, matching the title bar's and
+   status bar's borders; the strip's padding hides the extra pixel, so the
+   layout doesn't move. */
 .ed-body { display: grid; min-height: 0; }
 .ed-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-side); }
 .ed-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 8px 4px 16px; }
@@ -1226,8 +1234,10 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.5; }
 /* The row of open files. The open one is a card that joins the code below
    it; the others sit on the row, split by thin lines. A thin scrollbar runs
    over the top of the row when there are more tabs than fit. */
-.ed-tabbar { position: relative; flex: none; background: var(--bg-side); }
-.ed-tabs { display: flex; align-items: flex-end; overflow-x: auto; overflow-y: hidden; padding: 6px 6px 0; user-select: none; scrollbar-width: none; }
+/* The line lives on the bar, not the scrolling strip, so it always spans the
+   full width — even when the strip is scrolled sideways. */
+.ed-tabbar { position: relative; flex: none; background: var(--bg-side); border-bottom: 1px solid var(--border-soft); }
+.ed-tabs { display: flex; align-items: flex-end; overflow-x: auto; overflow-y: hidden; padding: 6px 6px 0; margin-bottom: -1px; user-select: none; scrollbar-width: none; }
 .ed-tabs::-webkit-scrollbar { display: none; }
 .ed-tabs.dragging, .ed-tabs.dragging * { cursor: grabbing; }
 .ed-tabbar-thumb { position: absolute; top: 0; height: 4px; border-radius: 0 0 3px 3px; background: #5a5a5c; opacity: 0; transition: opacity 0.2s; cursor: default; }

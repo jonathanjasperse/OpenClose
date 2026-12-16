@@ -155,6 +155,59 @@ func TestCustomModelFindsItsHelpers(t *testing.T) {
 	}
 }
 
+// A file of a built-in model, compressed another way, is offered that
+// model's picture reader. Once it is in OpenClose's own folder for the file,
+// the model sees pictures, and forgetting the file removes that folder but
+// never the user's file.
+func TestCustomModelIsOfferedAPictureReader(t *testing.T) {
+	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
+	dir := t.TempDir()
+	path := writeFile(t, dir, "Qwen3.8-27B-UD-Q4_K_M.gguf", "GGUF"+strings.Repeat("x", 100))
+	writeFile(t, dir, "mtp-Qwen3.8-27B-Q4_0.gguf", "GGUF")
+	m, err := AddCustom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Vision || m.PictureReader == nil || m.PictureReader.From != "Qwen 3.8 27B" ||
+		m.PictureReader.File.Path != "mmproj-Qwen3.8-27B-Q8_0.gguf" || m.PictureReader.File.Size == 0 {
+		t.Fatalf("offer: %+v", m.PictureReader)
+	}
+
+	own := HelperDir(m.ID)
+	if err := os.MkdirAll(own, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, own, "mmproj-Qwen3.8-27B-Q8_0.gguf.part", "GGUF")
+	if got, _ := Get(m.ID); got.Vision {
+		t.Fatal("a half-downloaded picture reader was used")
+	}
+	reader := writeFile(t, own, "mmproj-Qwen3.8-27B-Q8_0.gguf", "GGUF")
+	got, _ := Get(m.ID)
+	if !got.Vision || got.PictureReader != nil || got.LocalPath("vision") != reader || got.LocalPath("draft") != filepath.Join(dir, "mtp-Qwen3.8-27B-Q4_0.gguf") {
+		t.Fatalf("after download: vision %v, offer %+v, %q", got.Vision, got.PictureReader, got.LocalPath("vision"))
+	}
+
+	if err := RemoveCustom(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(own); !os.IsNotExist(err) {
+		t.Fatal("the downloaded picture reader stayed after the file was forgotten")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("the user's file was deleted")
+	}
+
+	// A retrained model has a name of its own and gets no offer, nor does
+	// one that already has a picture reader beside it.
+	other, _ := AddCustom(writeFile(t, dir, "Qwen3.8-27B-Abliterated-Q4_K_M.gguf", "GGUF"+strings.Repeat("x", 100)))
+	gemma := t.TempDir()
+	writeFile(t, gemma, "mmproj-gemma-4-E4B-it-Q8_0.gguf", "GGUF")
+	seeing, _ := AddCustom(writeFile(t, gemma, "gemma-4-E4B-it-Q4_K_M.gguf", "GGUF"+strings.Repeat("x", 100)))
+	if other.PictureReader != nil || seeing.PictureReader != nil || !seeing.Vision {
+		t.Fatalf("offers: %+v, %+v", other.PictureReader, seeing.PictureReader)
+	}
+}
+
 func TestModelFamily(t *testing.T) {
 	for name, want := range map[string]string{
 		"Qwen3.8-27B-UD-Q3_K_XL.gguf":                   "qwen3.8-27b",
