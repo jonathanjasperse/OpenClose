@@ -165,6 +165,10 @@ func startBrowser(ctx context.Context, libraries bool) (*browser, error) {
 	args = append(args, "--no-sandbox", "about:blank")
 	cmd := exec.Command(exe, args...)
 	env := newEnv()
+	// Windows hands an app's compatibility settings down to what it starts.
+	// Edge then starts itself again without them and the first copy quits,
+	// which looks like a browser that closed as it started.
+	env.unset("__COMPAT_LAYER")
 	tmp, writable := filepath.Join(dir, "tmp"), []string{dir}
 	shortTmp := ""
 	if runtime.GOOS == "darwin" {
