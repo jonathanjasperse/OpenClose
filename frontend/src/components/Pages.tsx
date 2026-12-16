@@ -4,7 +4,7 @@ import type { DataUsage, DownloadProgress, Hardware, LibFile, ModelInfo, Setting
 import { api, errText } from "../lib/api";
 import { gb, memGB, size, when } from "../lib/format";
 import { GlowCard, Tip, Toggle } from "./Glow";
-import { ICheck, IDownload, IExternal, IEye, IFolder, ILibrary, IPlus, ISave, ISearch, ITrash, IWarn, fileIcon } from "./Icons";
+import { IBrain, ICheck, IDownload, IExternal, IEye, IFolder, ILibrary, IPlus, ISave, ISearch, ITrash, IWarn, fileIcon } from "./Icons";
 import { Confirm } from "./Popover";
 import { DownloadBar, Power, hardwareLine } from "./Welcome";
 
@@ -84,6 +84,25 @@ export function LibraryPage({ onImage, onError }: { onImage: (src: string) => vo
 
 /* ------------------------------------------------------------------ Models */
 
+/** Badges that are only an icon, with their meaning shown on hover. */
+function Thinks() {
+  return <Tip tip="Thinks step by step"><span className="pill icon" aria-label="Thinks step by step"><IBrain size={14} /></span></Tip>;
+}
+
+/** Opens the page the model is downloaded from, on Hugging Face. */
+function HuggingFace({ repo }: { repo: string }) {
+  const tip = "Open its page on Hugging Face";
+  return <Tip tip={tip}><button className="pill icon link" aria-label={tip} onClick={() => api.openURL(`https://huggingface.co/${repo}`)}><IExternal size={14} /></button></Tip>;
+}
+
+function SeesPictures() {
+  return <Tip tip="Sees pictures"><span className="pill icon" aria-label="Sees pictures"><IEye size={14} /></span></Tip>;
+}
+
+function Caution({ text }: { text: string }) {
+  return <Tip tip={text}><span className="pill icon caution" aria-label={text}><IWarn size={14} /></span></Tip>;
+}
+
 export function ModelsPage({
   models, hardware, downloads, defaultId, onDownload, onCancel, onDelete, onDefault, onAddOwn, onLoad, onHelper,
 }: {
@@ -120,23 +139,27 @@ export function ModelsPage({
           <div className="fact"><div className="k">Graphics</div><div className="v">{hardware.unifiedMemory ? "Built-in (shared memory)" : g ? `${g.name} · ${memGB(g.vram)}` : "Uses the processor"}</div></div>
           <div className="fact"><div className="k">Free space</div><div className="v">{hardware.diskFree ? gb(hardware.diskFree) : "—"}</div></div>
         </GlowCard>
-        {/* Square tiles that fill each row from left to right. */}
-        <div className="model-grid">
+        {/* Tiles that fill each row from left to right. */}
+        <div className="tile-grid">
           {ready.map((m) => {
             const p = downloads[m.model.id];
             const downloading = m.downloading || p?.state === "downloading";
             const isDefault = m.model.id === defaultId;
+            const repo = m.model.files?.find((f) => f.role === "model")?.repo;
             return (
               <GlowCard key={m.model.id} className="model-tile">
                 <div className="tile-head">
                   <h3>{m.model.title}</h3>
                   <div className="sub">By {m.model.maker} · {gb(m.size)} · {m.fits ? m.speedLabel : "Too big for this computer"}</div>
                   <div className="pills">
+                    {m.model.thinks && <Thinks />}
+                    {m.model.vision && <SeesPictures />}
+                    {m.note && !m.installed && <Caution text={m.note} />}
+                    {repo && <HuggingFace repo={repo} />}
                     {m.recommended && <span className="pill accent">Recommended</span>}
                     {m.installed && <span className="pill green">Installed</span>}
                     {isDefault && m.installed && <span className="pill">Default</span>}
                   </div>
-                  {m.note && !m.installed && <div className="note"><IWarn size={14} /> {m.note}</div>}
                   {p?.state === "error" && <div className="note"><IWarn size={14} /> {p.error}</div>}
                 </div>
                 <div className="tile-foot">
@@ -167,7 +190,7 @@ export function ModelsPage({
 
         <div className="section" style={{ marginTop: 30 }}>
           <span className="label">Your own model files</span>
-          <div className="model-grid">
+          <div className="tile-grid">
             {own.map((m) => {
               const isDefault = m.model.id === defaultId;
               // A file of a built-in model can borrow that model's picture
@@ -182,12 +205,12 @@ export function ModelsPage({
                     <h3 className="file-name" title={m.model.path}>{m.model.title}</h3>
                     <div className="sub">{m.installed ? `${gb(m.size)} · ${m.fits ? m.speedLabel : "May be too big for this computer"}` : "File not found"}</div>
                     <div className="pills">
-                      <span className="pill">Your file</span>
-                      {m.installed && m.model.vision && <span className="pill"><IEye size={13} /> Sees pictures</span>}
+                      {m.installed && m.model.thinks && <Thinks />}
+                      {m.installed && m.model.vision && <SeesPictures />}
+                      {!m.installed && <Caution text="Can't find this file any more — it may have been moved or deleted." />}
+                      {m.installed && m.note && <Caution text={m.note} />}
                       {isDefault && m.installed && <span className="pill">Default</span>}
                     </div>
-                    {!m.installed && <div className="note"><IWarn size={14} /> Can't find this file any more — it may have been moved or deleted.</div>}
-                    {m.installed && m.note && <div className="note"><IWarn size={14} /> {m.note}</div>}
                     {(reader || speedUp) && p?.state === "error" && <div className="note"><IWarn size={14} /> {p.error}</div>}
                   </div>
                   <div className="tile-foot">

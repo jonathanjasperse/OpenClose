@@ -326,6 +326,12 @@ a { color: var(--accent); text-decoration: none; }
   padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
   background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border);
 }
+/* A badge that is only an icon, its meaning in its tooltip. A caution is a
+   yellow triangle in the same grey box. */
+.pill.icon { padding-left: 7px; padding-right: 7px; }
+.pill.caution { color: var(--amber); }
+.pill.link { font: inherit; font-size: 11.5px; cursor: pointer; }
+.pill.link:hover { color: var(--text); border-color: var(--border-strong); }
 .pill.accent { background: var(--accent-soft); color: #f6f5f2; border-color: rgba(255, 255, 255, 0.28); }
 .pill.green { background: rgba(74, 222, 128, 0.12); color: #86efac; border-color: rgba(74, 222, 128, 0.3); }
 .pill.amber { background: rgba(251, 191, 36, 0.12); color: #fcd34d; border-color: rgba(251, 191, 36, 0.3); }
@@ -764,22 +770,26 @@ a { color: var(--accent); text-decoration: none; }
 /* ---------------------------------------------------------- models + settings */
 .hw-card { padding: 18px 20px; display: flex; gap: 28px; flex-wrap: wrap; margin-bottom: 26px; }
 .hw-card .fact .v { font-size: 14.5px; }
-/* AI models: square tiles that fill each row from left to right. A tile
-   grows taller when its buttons need the room. */
-.model-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
-.model-tile { aspect-ratio: 1; width: 100%; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 18px; }
-.model-tile h3 { margin: 0; font-size: 16px; }
-.model-tile h3.file-name { font-size: 14.5px; overflow-wrap: anywhere; }
-.model-tile .sub { color: var(--text-3); font-size: 12.5px; margin-top: 4px; }
-.model-tile .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+/* AI models: tiles that fill each row from left to right, as tall as the
+   tallest in their row, with their buttons at the bottom. */
+.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.model-tile { width: 100%; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 14px; border-radius: 14px; }
+.model-tile h3 { margin: 0; font-size: 14px; }
+.model-tile h3.file-name { font-size: 13px; overflow-wrap: anywhere; }
+.model-tile .sub { color: var(--text-3); font-size: 11.5px; margin-top: 3px; }
+.model-tile .pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .model-tile .pills:empty { display: none; }
-.model-tile .note { margin-top: 10px; }
-.tile-foot { display: flex; flex-direction: column; gap: 8px; }
-.tile-foot .power { margin-bottom: 4px; }
+.model-tile .pill { padding: 2px 7px; font-size: 10.5px; }
+.model-tile .pill.icon { padding-left: 5px; padding-right: 5px; }
+.model-tile .note { margin-top: 8px; font-size: 11.5px; }
+.tile-foot { display: flex; flex-direction: column; gap: 6px; }
+.tile-foot .power { margin-bottom: 2px; gap: 3px; }
+.tile-foot .power i { width: 12px; height: 4px; }
+.tile-foot .btn.small { height: 26px; padding: 0 8px; font-size: 11.5px; gap: 5px; border-radius: 7px; }
 .tile-foot > .btn, .tile-pair > .btn { justify-content: center; }
-.tile-pair { display: flex; gap: 8px; }
+.tile-pair { display: flex; gap: 6px; }
 .tile-pair > .btn { flex: 1; }
-.tile-offer { color: var(--text-3); font-size: 12.5px; }
+.tile-offer { color: var(--text-3); font-size: 11.5px; }
 .section { margin-bottom: 30px; }
 .section > .label { display: block; margin-bottom: 10px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }

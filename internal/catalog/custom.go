@@ -168,6 +168,9 @@ func customModel(e customEntry) Model {
 		}
 		m.Vision = m.Vision || c.role == "vision"
 	}
+	if b, ok := builtIn(family); ok {
+		m.Thinks = b.Thinks
+	}
 	if !m.Vision {
 		m.PictureReader = helperOffer(family, "vision")
 	}
@@ -184,16 +187,24 @@ func customModel(e customEntry) Model {
 // name of its own. If a speed-up file doesn't suit a file after all, the
 // engine starts again without it.
 func helperOffer(family, role string) *HelperOffer {
-	if family == "" {
-		return nil
-	}
-	for _, b := range All {
-		h, main := b.File(role), b.File("model")
-		if h != nil && main != nil && modelFamily(main.Path) == family {
-			return &HelperOffer{File: *h, From: b.RealName}
-		}
+	b, ok := builtIn(family)
+	if h := b.File(role); ok && h != nil {
+		return &HelperOffer{File: *h, From: b.RealName}
 	}
 	return nil
+}
+
+// builtIn is the built-in model whose file is in the same family, if any.
+func builtIn(family string) (Model, bool) {
+	if family == "" {
+		return Model{}, false
+	}
+	for _, b := range All {
+		if main := b.File("model"); main != nil && modelFamily(main.Path) == family {
+			return b, true
+		}
+	}
+	return Model{}, false
 }
 
 // splitTag and quantTag are the parts of a model file's name that say how it

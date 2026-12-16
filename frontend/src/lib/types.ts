@@ -173,6 +173,10 @@ export interface CatalogModel {
   vision: boolean;
   thinks: boolean;
   license: string;
+  /** What is downloaded: the model ("model", in pieces if it is big), its
+   *  picture reader ("vision") and speed-up file ("draft"), each from a
+   *  Hugging Face repo. A model file the user added has no repo. */
+  files: { role: string; repo: string; path: string; size: number }[];
   /** A model file the user added from their own computer. */
   custom?: boolean;
   /** Where that file is (custom models only). */

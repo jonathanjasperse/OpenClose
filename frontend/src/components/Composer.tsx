@@ -186,7 +186,7 @@ export function Composer(p: ComposerProps) {
             {current?.model.title ?? "This model"} can't see pictures, so it will only know one was added.{" "}
             {current?.model.pictureReader
               ? <>To let it see them, download its picture reader under <button onClick={p.onManageModels}>AI models</button>.</>
-              : <>To ask about a picture, choose a model marked Sees pictures under <button onClick={p.onManageModels}>AI models</button>.</>}
+              : <>To ask about a picture, choose a model marked with an eye under <button onClick={p.onManageModels}>AI models</button>.</>}
           </div>
         )}
         <textarea

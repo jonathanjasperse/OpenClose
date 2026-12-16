@@ -175,6 +175,9 @@ func TestCustomModelIsOfferedHelperFiles(t *testing.T) {
 	if m.SpeedUp != nil {
 		t.Fatalf("a speed-up file was offered though one is beside the file: %+v", m.SpeedUp)
 	}
+	if !m.Thinks {
+		t.Fatal("a file of Qwen 3.8 27B should think like it")
+	}
 
 	own := HelperDir(m.ID)
 	if err := os.MkdirAll(own, 0o755); err != nil {
@@ -206,6 +209,9 @@ func TestCustomModelIsOfferedHelperFiles(t *testing.T) {
 	gemma := t.TempDir()
 	writeFile(t, gemma, "mmproj-gemma-4-E4B-it-Q8_0.gguf", "GGUF")
 	seeing, _ := AddCustom(writeFile(t, gemma, "gemma-4-E4B-it-Q4_K_M.gguf", "GGUF"+strings.Repeat("x", 100)))
+	if other.Thinks || seeing.Thinks {
+		t.Fatal("only files of a model that thinks are marked as thinking")
+	}
 	if other.PictureReader != nil || seeing.PictureReader != nil || !seeing.Vision {
 		t.Fatalf("offers: %+v, %+v", other.PictureReader, seeing.PictureReader)
 	}
