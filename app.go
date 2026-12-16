@@ -175,16 +175,18 @@ func (a *App) DownloadModel(id string) error {
 
 func (a *App) CancelDownload(id string) { a.downloads.Cancel(id) }
 
-// DownloadPictureReader lets a model file the user added see pictures: it
-// downloads the picture reader made for the built-in version of that model
-// into OpenClose's own models folder. The user's file and its folder are left
-// alone. Progress is reported under the model's id, like any download.
-func (a *App) DownloadPictureReader(id string) error {
+// DownloadHelper downloads a file that helps a model file the user added:
+// the picture reader ("vision") that lets it see pictures, or the speed-up
+// file ("draft") that lets it write faster, as made for the built-in version
+// of that model. It goes into OpenClose's own models folder; the user's file
+// and its folder are left alone. Progress is reported under the model's id,
+// like any download.
+func (a *App) DownloadHelper(id, role string) error {
 	m, ok := catalog.Get(id)
-	if !ok || !m.Custom || m.PictureReader == nil {
-		return errors.New("there's no picture reader to download for this model file")
+	if !ok || !m.Custom || m.Offer(role) == nil {
+		return errors.New("there's nothing to download for this model file")
 	}
-	f := m.PictureReader.File
+	f := m.Offer(role).File
 	if hw := hardware.Detect(); hw.DiskFree > 0 && hw.DiskFree < uint64(f.Size)+512<<20 {
 		return fmt.Errorf("there isn't enough free disk space (this needs %.1f GB)", float64(f.Size)/1e9)
 	}
@@ -192,8 +194,8 @@ func (a *App) DownloadPictureReader(id string) error {
 	return a.downloads.Start(id, items, func(err error) {
 		if err == nil {
 			hardware.Refresh()
-			// A model that is loaded starts again with its picture reader as
-			// soon as no reply is being written, so none is cut off.
+			// A model that is loaded starts again with the new file as soon
+			// as no reply is being written, so none is cut off.
 			go func() {
 				for a.chats.Writing() {
 					time.Sleep(2 * time.Second)

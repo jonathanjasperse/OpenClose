@@ -52,7 +52,7 @@ func TestSplitModelNeedsEveryShard(t *testing.T) {
 func TestPowerAssistantIsQwenFour(t *testing.T) {
 	m, ok := Get("qwen4-35b-a3b")
 	if !ok {
-		t.Fatal("Power Assistant (Qwen 4) is missing from the catalog")
+		t.Fatal("Qwen 4 35B is missing from the catalog")
 	}
 	if m.RealName != "Qwen 4 35B" || len(m.FilesWithRole("model")) != 3 {
 		t.Fatalf("unexpected model: %+v", m)

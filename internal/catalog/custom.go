@@ -169,23 +169,28 @@ func customModel(e customEntry) Model {
 		m.Vision = m.Vision || c.role == "vision"
 	}
 	if !m.Vision {
-		m.PictureReader = pictureOffer(family)
+		m.PictureReader = helperOffer(family, "vision")
+	}
+	if m.File("draft") == nil {
+		m.SpeedUp = helperOffer(family, "draft")
 	}
 	return m
 }
 
-// pictureOffer finds the picture reader of the built-in model in the same
-// family: a picture reader is made for a model, whichever way its file was
-// compressed, so Qwen3.8-27B-UD-Q4_K_M.gguf can use Qwen 3.8 27B's. Only an
-// exact family matches; a retrained model has a name of its own.
-func pictureOffer(family string) *PictureOffer {
+// helperOffer finds the helper file of a role that the built-in model in the
+// same family has. Picture readers and speed-up files are made for a model,
+// whichever way its file was compressed, so Qwen3.8-27B-UD-Q4_K_M.gguf can
+// use Qwen 3.8 27B's. Only an exact family matches; a retrained model has a
+// name of its own. If a speed-up file doesn't suit a file after all, the
+// engine starts again without it.
+func helperOffer(family, role string) *HelperOffer {
 	if family == "" {
 		return nil
 	}
 	for _, b := range All {
-		v, main := b.File("vision"), b.File("model")
-		if v != nil && main != nil && modelFamily(main.Path) == family {
-			return &PictureOffer{File: *v, From: b.RealName}
+		h, main := b.File(role), b.File("model")
+		if h != nil && main != nil && modelFamily(main.Path) == family {
+			return &HelperOffer{File: *h, From: b.RealName}
 		}
 	}
 	return nil

@@ -170,8 +170,6 @@ export interface CatalogModel {
   maker: string;
   description: string;
   tier: number;
-  /** Rough education level the model works at, e.g. "College Level" (built-in models only). */
-  level?: string;
   vision: boolean;
   thinks: boolean;
   license: string;
@@ -179,9 +177,11 @@ export interface CatalogModel {
   custom?: boolean;
   /** Where that file is (custom models only). */
   path?: string;
-  /** For a file the user added that can't see pictures: the picture reader of
-   *  the built-in model it is a version of, which OpenClose can download. */
-  pictureReader?: { file: { path: string; size: number }; from: string };
+  /** For a file the user added without them: the picture reader and the
+   *  speed-up file of the built-in model it is a version of, which OpenClose
+   *  can download. */
+  pictureReader?: HelperOffer;
+  speedUp?: HelperOffer;
 }
 
 export interface ModelInfo {
@@ -324,3 +324,6 @@ export interface DataUsage {
   files: number;
   bytes: number;
 }
+
+/** A helper file a model file the user added can download. */
+export interface HelperOffer { file: { path: string; size: number }; from: string }

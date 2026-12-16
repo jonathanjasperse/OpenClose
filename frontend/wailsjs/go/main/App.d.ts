@@ -41,9 +41,9 @@ export function DeleteModel(arg1:string):Promise<void>;
 
 export function DeleteSchedule(arg1:string):Promise<void>;
 
-export function DownloadModel(arg1:string):Promise<void>;
+export function DownloadHelper(arg1:string,arg2:string):Promise<void>;
 
-export function DownloadPictureReader(arg1:string):Promise<void>;
+export function DownloadModel(arg1:string):Promise<void>;
 
 export function EngineState():Promise<llama.State>;
 

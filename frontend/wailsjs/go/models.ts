@@ -18,12 +18,12 @@ export namespace catalog {
 	        this.size = source["size"];
 	    }
 	}
-	export class PictureOffer {
+	export class HelperOffer {
 	    file: File;
 	    from: string;
 	
 	    static createFrom(source: any = {}) {
-	        return new PictureOffer(source);
+	        return new HelperOffer(source);
 	    }
 	
 	    constructor(source: any = {}) {
@@ -57,14 +57,14 @@ export namespace catalog {
 	    maker: string;
 	    description: string;
 	    tier: number;
-	    level?: string;
 	    vision: boolean;
 	    thinks: boolean;
 	    license: string;
 	    files: File[];
 	    custom: boolean;
 	    path?: string;
-	    pictureReader?: PictureOffer;
+	    pictureReader?: HelperOffer;
+	    speedUp?: HelperOffer;
 	
 	    static createFrom(source: any = {}) {
 	        return new Model(source);
@@ -78,14 +78,14 @@ export namespace catalog {
 	        this.maker = source["maker"];
 	        this.description = source["description"];
 	        this.tier = source["tier"];
-	        this.level = source["level"];
 	        this.vision = source["vision"];
 	        this.thinks = source["thinks"];
 	        this.license = source["license"];
 	        this.files = this.convertValues(source["files"], File);
 	        this.custom = source["custom"];
 	        this.path = source["path"];
-	        this.pictureReader = this.convertValues(source["pictureReader"], PictureOffer);
+	        this.pictureReader = this.convertValues(source["pictureReader"], HelperOffer);
+	        this.speedUp = this.convertValues(source["speedUp"], HelperOffer);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

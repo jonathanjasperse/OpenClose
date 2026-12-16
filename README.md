@@ -12,9 +12,9 @@ On a Mac, open the disk image that matches your Mac (Apple Silicon or Intel) and
 
 ## Your first chat
 
-The first time you open OpenClose it looks at your computer and recommends an AI model. Pick one and press Download. Models are several gigabytes, so give it a few minutes, and know that you only do it once. Each model shows a rough education level, from Middle School up to Ph.D., so you can see what you are getting. Bigger models think better but answer more slowly and need more memory. If replies feel slow, pick a smaller one on the AI models page.
+The first time you open OpenClose it looks at your computer and recommends an AI model. Pick one and press Download. Models are several gigabytes, so give it a few minutes, and know that you only do it once. Bigger models think better but answer more slowly and need more memory. If replies feel slow, pick a smaller one on the AI models page.
 
-If you already have a model file, choose it under Your own model files on the AI models page. It is used where it is, and nothing is copied. A model can only see pictures with a small helper file called a picture reader. If yours is a version of a model OpenClose offers and it can't see pictures yet, press Let it see pictures to download that model's picture reader.
+If you already have a model file, choose it under Your own model files on the AI models page. It is used where it is, and nothing is copied. If yours is a version of a model OpenClose offers, OpenClose can download the small helper files that model uses. Press Let it see pictures for the picture reader, which lets it read photos, or Make it faster for the speed-up file, which lets it write several words at a time.
 
 ## What you can do
 

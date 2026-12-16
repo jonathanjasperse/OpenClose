@@ -24,12 +24,11 @@ func (f File) URL() string {
 
 type Model struct {
 	ID          string  `json:"id"`
-	Title       string  `json:"title"`    // friendly name shown big
+	Title       string  `json:"title"`    // name shown big: the model's real name, or a file's name
 	RealName    string  `json:"realName"` // the model's actual name
 	Maker       string  `json:"maker"`
 	Description string  `json:"description"`
 	Tier        int     `json:"tier"`            // 1 = lightest … 8 = most capable
-	Level       string  `json:"level,omitempty"` // estimated education level, e.g. "College Level"; empty for custom models
 	ActiveFrac  float64 `json:"-"`               // share of weights read per word (MoE models read few)
 	Vision      bool    `json:"vision"`
 	Thinks      bool    `json:"thinks"`
@@ -39,16 +38,30 @@ type Model struct {
 	// used where they are (Path) and never downloaded, copied or deleted.
 	Custom bool   `json:"custom"`
 	Path   string `json:"path,omitempty"`
-	// PictureReader, for a custom model that can't see pictures, is the
-	// picture reader made for the built-in model it is a version of.
-	PictureReader *PictureOffer `json:"pictureReader,omitempty"`
+	// For a custom model without them, the picture reader and the speed-up
+	// file made for the built-in model it is a version of.
+	PictureReader *HelperOffer `json:"pictureReader,omitempty"`
+	SpeedUp       *HelperOffer `json:"speedUp,omitempty"`
 }
 
-// PictureOffer is a picture reader a model file the user added can download:
-// the one OpenClose downloads for the built-in version of that model.
-type PictureOffer struct {
+// HelperOffer is a file that helps a model, which a model file the user added
+// can download: the one OpenClose downloads for the built-in version of that
+// model.
+type HelperOffer struct {
 	File File   `json:"file"`
 	From string `json:"from"` // the built-in model's real name, e.g. Qwen 3.8 27B
+}
+
+// Offer is the helper file of a role ("vision" or "draft") this custom model
+// can download, or nil.
+func (m Model) Offer(role string) *HelperOffer {
+	switch role {
+	case "vision":
+		return m.PictureReader
+	case "draft":
+		return m.SpeedUp
+	}
+	return nil
 }
 
 // TotalSize is the download size in bytes.
@@ -164,7 +177,7 @@ const apache = "Apache 2.0"
 // images and ships a small "draft" helper that speeds up writing.
 var All = []Model{
 	{
-		ID: "gemma-4-e2b", Title: "Quick & Light", RealName: "Gemma 4 E2B", Maker: "Google", Tier: 1, ActiveFrac: 0.55, Level: "Middle School Level",
+		ID: "gemma-4-e2b", Title: "Gemma 4 E2B", RealName: "Gemma 4 E2B", Maker: "Google", Tier: 1, ActiveFrac: 0.55,
 		Description: "Fast answers for everyday questions. Runs on almost any computer.",
 		Vision:      true, License: apache,
 		Files: []File{
@@ -174,7 +187,7 @@ var All = []Model{
 		},
 	},
 	{
-		ID: "qwen3.5-4b", Title: "Small & Smart", RealName: "Qwen 3.5 4B", Maker: "Alibaba", Tier: 2, ActiveFrac: 1, Level: "High School Level",
+		ID: "qwen3.5-4b", Title: "Qwen 3.5 4B", RealName: "Qwen 3.5 4B", Maker: "Alibaba", Tier: 2, ActiveFrac: 1,
 		Description: "Thinks problems through step by step while staying light on memory.",
 		Vision:      true, Thinks: true, License: apache,
 		Files: []File{
@@ -184,7 +197,7 @@ var All = []Model{
 		},
 	},
 	{
-		ID: "gemma-4-e4b", Title: "Everyday Helper", RealName: "Gemma 4 E4B", Maker: "Google", Tier: 3, ActiveFrac: 0.6, Level: "High School Level",
+		ID: "gemma-4-e4b", Title: "Gemma 4 E4B", RealName: "Gemma 4 E4B", Maker: "Google", Tier: 3, ActiveFrac: 0.6,
 		Description: "A great all-rounder for writing, summaries, emails and questions.",
 		Vision:      true, License: apache,
 		Files: []File{
@@ -194,7 +207,7 @@ var All = []Model{
 		},
 	},
 	{
-		ID: "qwen3.5-9b", Title: "Careful Thinker", RealName: "Qwen 3.5 9B", Maker: "Alibaba", Tier: 4, ActiveFrac: 1, Level: "College Level",
+		ID: "qwen3.5-9b", Title: "Qwen 3.5 9B", RealName: "Qwen 3.5 9B", Maker: "Alibaba", Tier: 4, ActiveFrac: 1,
 		Description: "Stronger reasoning for detailed documents, planning and math.",
 		Vision:      true, Thinks: true, License: apache,
 		Files: []File{
@@ -203,7 +216,7 @@ var All = []Model{
 		},
 	},
 	{
-		ID: "gemma-4-12b", Title: "Skilled Writer", RealName: "Gemma 4 12B", Maker: "Google", Tier: 5, ActiveFrac: 1, Level: "College Level",
+		ID: "gemma-4-12b", Title: "Gemma 4 12B", RealName: "Gemma 4 12B", Maker: "Google", Tier: 5, ActiveFrac: 1,
 		Description: "Clear, polished writing and careful reading of long documents.",
 		Vision:      true, License: apache,
 		Files: []File{
@@ -213,7 +226,7 @@ var All = []Model{
 		},
 	},
 	{
-		ID: "gemma-4-26b-a4b", Title: "Fast Expert", RealName: "Gemma 4 26B", Maker: "Google", Tier: 6, ActiveFrac: 0.2, Level: "Master's Level",
+		ID: "gemma-4-26b-a4b", Title: "Gemma 4 26B", RealName: "Gemma 4 26B", Maker: "Google", Tier: 6, ActiveFrac: 0.2,
 		Description: "Expert-level answers that stay quick on computers with plenty of memory.",
 		Vision:      true, License: apache,
 		Files: []File{
@@ -223,7 +236,7 @@ var All = []Model{
 		},
 	},
 	{
-		ID: "qwen4-35b-a3b", Title: "Power Assistant", RealName: "Qwen 4 35B", Maker: "Alibaba", Tier: 7, ActiveFrac: 0.12, Level: "Ph.D. Level",
+		ID: "qwen4-35b-a3b", Title: "Qwen 4 35B", RealName: "Qwen 4 35B", Maker: "Alibaba", Tier: 7, ActiveFrac: 0.12,
 		Description: "Very capable with research, long documents and spreadsheets — and still fast.",
 		Vision:      true, Thinks: true, License: apache,
 		Files: []File{
@@ -235,7 +248,7 @@ var All = []Model{
 		},
 	},
 	{
-		ID: "qwen3.8-27b", Title: "Deep Thinker", RealName: "Qwen 3.8 27B", Maker: "Alibaba", Tier: 8, ActiveFrac: 1, Level: "Ph.D. Level",
+		ID: "qwen3.8-27b", Title: "Qwen 3.8 27B", RealName: "Qwen 3.8 27B", Maker: "Alibaba", Tier: 8, ActiveFrac: 1,
 		Description: "The most capable model here. Best on high-end computers with a strong graphics card.",
 		Vision:      true, Thinks: true, License: apache,
 		Files: []File{

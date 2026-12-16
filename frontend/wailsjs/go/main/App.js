@@ -66,12 +66,12 @@ export function DeleteSchedule(arg1) {
   return window['go']['main']['App']['DeleteSchedule'](arg1);
 }
 
-export function DownloadModel(arg1) {
-  return window['go']['main']['App']['DownloadModel'](arg1);
+export function DownloadHelper(arg1, arg2) {
+  return window['go']['main']['App']['DownloadHelper'](arg1, arg2);
 }
 
-export function DownloadPictureReader(arg1) {
-  return window['go']['main']['App']['DownloadPictureReader'](arg1);
+export function DownloadModel(arg1) {
+  return window['go']['main']['App']['DownloadModel'](arg1);
 }
 
 export function EngineState() {

@@ -50,9 +50,8 @@ export function ModelCard({
       <div>
         <h3 style={big ? undefined : { fontSize: 18 }}>
           {m.model.title}
-          {m.model.level && <span className="level">({m.model.level})</span>}
         </h3>
-        <div className="real">{m.model.realName} by {m.model.maker}</div>
+        <div className="real">By {m.model.maker}</div>
       </div>
       <div className="desc">{m.model.description}</div>
       <div className="facts">

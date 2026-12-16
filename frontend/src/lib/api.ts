@@ -13,8 +13,9 @@ export const api = {
   listModels: () => cast<ModelInfo[]>(Go.ListModels()),
   recommendation: () => cast<ModelInfo[]>(Go.Recommendation()),
   download: (id: string) => Go.DownloadModel(id),
-  /** Downloads the picture reader offered for a model file the user added. */
-  downloadPictureReader: (id: string) => Go.DownloadPictureReader(id),
+  /** Downloads a helper file offered for a model file the user added:
+   *  "vision" for its picture reader, "draft" for its speed-up file. */
+  downloadHelper: (id: string, role: "vision" | "draft") => Go.DownloadHelper(id, role),
   cancelDownload: (id: string) => Go.CancelDownload(id),
   deleteModel: (id: string) => Go.DeleteModel(id),
   /** Opens a file picker; resolves to null if the user cancels. */

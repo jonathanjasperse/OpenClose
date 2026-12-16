@@ -294,8 +294,8 @@ export function Composer(p: ComposerProps) {
           {installed.map((m) => (
             <button key={m.model.id} onClick={() => { p.onModel(m.model.id); setModelMenu(null); }}>
               <span style={{ flex: 1 }}>
-                <div>{m.model.title}{m.model.level && <span className="level">({m.model.level})</span>}</div>
-                <div className="muted" style={{ fontSize: 12 }}>{m.model.realName} · {m.speedLabel}</div>
+                <div>{m.model.title}</div>
+                <div className="muted" style={{ fontSize: 12 }}>{m.model.custom ? "Your file" : m.model.maker} · {m.speedLabel}</div>
               </span>
               {m.model.id === current?.model.id && <ICheck size={16} />}
             </button>

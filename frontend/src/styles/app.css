@@ -764,12 +764,22 @@ a { color: var(--accent); text-decoration: none; }
 /* ---------------------------------------------------------- models + settings */
 .hw-card { padding: 18px 20px; display: flex; gap: 28px; flex-wrap: wrap; margin-bottom: 26px; }
 .hw-card .fact .v { font-size: 14.5px; }
-.model-row { display: grid; grid-template-columns: 1fr auto; gap: 18px; align-items: center; padding: 18px 20px; margin-bottom: 12px; }
-.model-row h3 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.model-row .sub { color: var(--text-3); font-size: 12.5px; margin-top: 3px; }
-.level { margin-left: 6px; font-weight: 400; font-size: 0.8em; color: var(--text-3); white-space: nowrap; }
-.model-row .desc { color: var(--text-2); font-size: 13.5px; margin-top: 8px; }
-.model-row .side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 210px; }
+/* AI models: square tiles that fill each row from left to right. A tile
+   grows taller when its buttons need the room. */
+.model-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.model-tile { aspect-ratio: 1; width: 100%; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 18px; }
+.model-tile h3 { margin: 0; font-size: 16px; }
+.model-tile h3.file-name { font-size: 14.5px; overflow-wrap: anywhere; }
+.model-tile .sub { color: var(--text-3); font-size: 12.5px; margin-top: 4px; }
+.model-tile .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.model-tile .pills:empty { display: none; }
+.model-tile .note { margin-top: 10px; }
+.tile-foot { display: flex; flex-direction: column; gap: 8px; }
+.tile-foot .power { margin-bottom: 4px; }
+.tile-foot > .btn, .tile-pair > .btn { justify-content: center; }
+.tile-pair { display: flex; gap: 8px; }
+.tile-pair > .btn { flex: 1; }
+.tile-offer { color: var(--text-3); font-size: 12.5px; }
 .section { margin-bottom: 30px; }
 .section > .label { display: block; margin-bottom: 10px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }

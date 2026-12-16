@@ -477,12 +477,12 @@ export default function App() {
       onDelete={(id) => api.deleteModel(id).catch((e) => toast(errText(e)))}
       onAddOwn={() => api.addCustomModel()
         .then((m) => {
-          if (m) toast(m.pictureReader
-            ? `Now using “${m.title}”. It can't see pictures yet: choose Let it see pictures beside it to download its picture reader.`
+          if (m) toast(m.pictureReader || m.speedUp
+            ? `Now using “${m.title}”. Beside it on this page you can download files that ${m.pictureReader ? "let it see pictures" : ""}${m.pictureReader && m.speedUp ? " and " : ""}${m.speedUp ? "make it faster" : ""}.`
             : `Now using “${m.title}”. You can switch models any time from the box where you type.`, "info");
         })
         .catch((e) => toast(errText(e)))}
-      onPictureReader={(id) => api.downloadPictureReader(id).catch((e) => toast(errText(e)))}
+      onHelper={(id, role) => api.downloadHelper(id, role).catch((e) => toast(errText(e)))}
       onDefault={(id) => { setModelId(id); api.setDefaultModel(id).then((s) => { setSettings(s); refreshModels(); }); }} />;
   } else if (view === "settings") {
     main = <SettingsPage settings={settings} version={boot.version} onSave={saveSettings} onError={toast} />;

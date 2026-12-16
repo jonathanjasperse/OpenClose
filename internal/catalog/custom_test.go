@@ -156,10 +156,10 @@ func TestCustomModelFindsItsHelpers(t *testing.T) {
 }
 
 // A file of a built-in model, compressed another way, is offered that
-// model's picture reader. Once it is in OpenClose's own folder for the file,
+// model's picture reader and speed-up file. Once it is in OpenClose's own folder for the file,
 // the model sees pictures, and forgetting the file removes that folder but
 // never the user's file.
-func TestCustomModelIsOfferedAPictureReader(t *testing.T) {
+func TestCustomModelIsOfferedHelperFiles(t *testing.T) {
 	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
 	dir := t.TempDir()
 	path := writeFile(t, dir, "Qwen3.8-27B-UD-Q4_K_M.gguf", "GGUF"+strings.Repeat("x", 100))
@@ -171,6 +171,9 @@ func TestCustomModelIsOfferedAPictureReader(t *testing.T) {
 	if m.Vision || m.PictureReader == nil || m.PictureReader.From != "Qwen 3.8 27B" ||
 		m.PictureReader.File.Path != "mmproj-Qwen3.8-27B-Q8_0.gguf" || m.PictureReader.File.Size == 0 {
 		t.Fatalf("offer: %+v", m.PictureReader)
+	}
+	if m.SpeedUp != nil {
+		t.Fatalf("a speed-up file was offered though one is beside the file: %+v", m.SpeedUp)
 	}
 
 	own := HelperDir(m.ID)
@@ -205,6 +208,27 @@ func TestCustomModelIsOfferedAPictureReader(t *testing.T) {
 	seeing, _ := AddCustom(writeFile(t, gemma, "gemma-4-E4B-it-Q4_K_M.gguf", "GGUF"+strings.Repeat("x", 100)))
 	if other.PictureReader != nil || seeing.PictureReader != nil || !seeing.Vision {
 		t.Fatalf("offers: %+v, %+v", other.PictureReader, seeing.PictureReader)
+	}
+
+	// A split file with no speed-up file beside it is offered its model's,
+	// and once that is in OpenClose's folder it is used.
+	split := t.TempDir()
+	first := writeFile(t, split, "Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf", "GGUF"+strings.Repeat("x", 100))
+	writeFile(t, split, "Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf", "GGUF"+strings.Repeat("x", 100))
+	q, err := AddCustom(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.SpeedUp == nil || q.SpeedUp.File.Path != "mtp-Qwen4-35B-A3B-Q4_0.gguf" || q.SpeedUp.From != "Qwen 4 35B" ||
+		q.PictureReader == nil || q.Offer("draft") != q.SpeedUp || q.Offer("vision") != q.PictureReader {
+		t.Fatalf("offers: %+v, %+v", q.SpeedUp, q.PictureReader)
+	}
+	if err := os.MkdirAll(HelperDir(q.ID), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mtp := writeFile(t, HelperDir(q.ID), "mtp-Qwen4-35B-A3B-Q4_0.gguf", "GGUF")
+	if got, _ := Get(q.ID); got.SpeedUp != nil || got.LocalPath("draft") != mtp || got.PictureReader == nil {
+		t.Fatalf("after download: %+v, %q", got.SpeedUp, got.LocalPath("draft"))
 	}
 }
 

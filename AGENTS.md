@@ -54,7 +54,7 @@ Several files use Windows line endings. Keep each file's existing endings so dif
 
 ## Common changes
 
-To add a model, add an entry to All in internal/catalog/catalog.go with its files, size in bytes, tier, ActiveFrac and a plain-language title, description and education level. Check recommend_test.go still passes.
+To add a model, add an entry to All in internal/catalog/catalog.go with its files, size in bytes, tier, ActiveFrac and its real name and a plain-language description. Check recommend_test.go still passes.
 
 To add a screen, add a name to View in components/Sidebar.tsx, a nav button there, a page component in components/Pages.tsx, and a branch in the view chain in App.tsx.
 

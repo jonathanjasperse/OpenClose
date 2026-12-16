@@ -85,15 +85,16 @@ export function LibraryPage({ onImage, onError }: { onImage: (src: string) => vo
 /* ------------------------------------------------------------------ Models */
 
 export function ModelsPage({
-  models, hardware, downloads, defaultId, onDownload, onCancel, onDelete, onDefault, onAddOwn, onLoad, onPictureReader,
+  models, hardware, downloads, defaultId, onDownload, onCancel, onDelete, onDefault, onAddOwn, onLoad, onHelper,
 }: {
   models: ModelInfo[]; hardware: Hardware; downloads: Record<string, DownloadProgress>; defaultId: string;
   onDownload: (id: string) => void; onCancel: (id: string) => void; onDelete: (id: string) => void; onDefault: (id: string) => void;
   /** Let the user pick a model file that is already on their computer. */
   onAddOwn: () => Promise<void>;
   onLoad: (id: string) => void;
-  /** Download the picture reader offered for a model file the user added. */
-  onPictureReader: (id: string) => void;
+  /** Download a helper file offered for a model file the user added:
+   *  "vision" for its picture reader, "draft" for its speed-up file. */
+  onHelper: (id: string, role: "vision" | "draft") => void;
 }) {
   const [confirm, setConfirm] = useState<ModelInfo | null>(null);
   const [adding, setAdding] = useState(false);
@@ -119,113 +120,108 @@ export function ModelsPage({
           <div className="fact"><div className="k">Graphics</div><div className="v">{hardware.unifiedMemory ? "Built-in (shared memory)" : g ? `${g.name} · ${memGB(g.vram)}` : "Uses the processor"}</div></div>
           <div className="fact"><div className="k">Free space</div><div className="v">{hardware.diskFree ? gb(hardware.diskFree) : "—"}</div></div>
         </GlowCard>
-        {ready.map((m) => {
-          const p = downloads[m.model.id];
-          const downloading = m.downloading || p?.state === "downloading";
-          const isDefault = m.model.id === defaultId;
-          return (
-            <GlowCard key={m.model.id} className="model-row">
-              <div>
-                <h3>
-                  <span>
-                    {m.model.title}
-                    {m.model.level && <span className="level">({m.model.level})</span>}
-                  </span>
-                  {m.recommended &&<span className="pill accent">Recommended</span>}
-                  {m.installed && <span className="pill green">Installed</span>}
-                  {isDefault && m.installed && <span className="pill">Default</span>}
-                </h3>
-                <div className="sub">{m.model.realName} by {m.model.maker} · {gb(m.size)} · {m.fits ? m.speedLabel : "Too big for this computer"}</div>
-                <div className="desc">{m.model.description}</div>
-                {m.note && !m.installed && <div className="note" style={{ marginTop: 8 }}><IWarn size={14} /> {m.note}</div>}
-                {p?.state === "error" && <div className="note" style={{ marginTop: 8 }}><IWarn size={14} /> {p.error}</div>}
-              </div>
-              <div className="side">
-                <Power tier={m.model.tier} />
-                {m.installed && <button className="btn small" onClick={() => onLoad(m.model.id)}>Load with settings…</button>}
-                {m.installed ? (
-                  <div style={{ display: "flex", gap: 8 }}>
-                    {!isDefault && <button className="btn small" onClick={() => onDefault(m.model.id)}><ICheck size={14} /> Use by default</button>}
-                    <button className="btn small ghost" onClick={() => setConfirm(m)}><ITrash size={14} /> Remove</button>
-                  </div>
-                ) : downloading ? (
-                  <div style={{ width: 230 }}>
-                    <DownloadBar p={p} />
-                    <button className="btn ghost small" style={{ marginTop: 6 }} onClick={() => onCancel(m.model.id)}>Cancel</button>
-                  </div>
-                ) : (
-                  <button className={`btn small ${m.recommended ? "primary" : ""}`} disabled={!m.enoughDisk} onClick={() => onDownload(m.model.id)}>
-                    <IDownload size={14} /> Download
-                  </button>
-                )}
-              </div>
-            </GlowCard>
-          );
-        })}
-
-        <div className="section" style={{ marginTop: 30 }}>
-          <span className="label">Your own model files</span>
-          {own.map((m) => {
-            const isDefault = m.model.id === defaultId;
-            // A file of a built-in model can borrow that model's picture reader.
-            const reader = m.installed ? m.model.pictureReader : undefined;
+        {/* Square tiles that fill each row from left to right. */}
+        <div className="model-grid">
+          {ready.map((m) => {
             const p = downloads[m.model.id];
-            const fetching = m.downloading || p?.state === "downloading";
+            const downloading = m.downloading || p?.state === "downloading";
+            const isDefault = m.model.id === defaultId;
             return (
-              <GlowCard key={m.model.id} className="model-row">
-                <div>
-                  <h3 title={m.model.path}>
-                    {m.model.title}
-                    <span className="pill">Your file</span>
-                    {m.installed && m.model.vision && <span className="pill"><IEye size={13} /> Sees pictures</span>}
+              <GlowCard key={m.model.id} className="model-tile">
+                <div className="tile-head">
+                  <h3>{m.model.title}</h3>
+                  <div className="sub">By {m.model.maker} · {gb(m.size)} · {m.fits ? m.speedLabel : "Too big for this computer"}</div>
+                  <div className="pills">
+                    {m.recommended && <span className="pill accent">Recommended</span>}
+                    {m.installed && <span className="pill green">Installed</span>}
                     {isDefault && m.installed && <span className="pill">Default</span>}
-                  </h3>
-                  <div className="sub">{m.installed ? `${gb(m.size)} · ${m.fits ? m.speedLabel : "May be too big for this computer"}` : "File not found"}</div>
-                  {!m.installed && (
-                    <div className="note" style={{ marginTop: 8 }}>
-                      <IWarn size={14} /> Can't find this file any more — it may have been moved or deleted.
-                    </div>
-                  )}
-                  {m.installed && m.note && <div className="note" style={{ marginTop: 8 }}><IWarn size={14} /> {m.note}</div>}
-                  {reader && (
-                    <div className="desc">
-                      It can't see pictures yet. The picture reader made for {reader.from} works with this file.
-                      It's a {size(reader.file.size)} download, kept in OpenClose's own folder.
-                    </div>
-                  )}
-                  {reader && p?.state === "error" && <div className="note" style={{ marginTop: 8 }}><IWarn size={14} /> {p.error}</div>}
+                  </div>
+                  {m.note && !m.installed && <div className="note"><IWarn size={14} /> {m.note}</div>}
+                  {p?.state === "error" && <div className="note"><IWarn size={14} /> {p.error}</div>}
                 </div>
-                <div className="side">
-                  {reader && (fetching ? (
-                    <div style={{ width: 230 }}>
+                <div className="tile-foot">
+                  <Power tier={m.model.tier} />
+                  {m.installed ? (
+                    <>
+                      <button className="btn small" onClick={() => onLoad(m.model.id)}>Load with settings…</button>
+                      <div className="tile-pair">
+                        {!isDefault && <button className="btn small" onClick={() => onDefault(m.model.id)}><ICheck size={14} /> Use by default</button>}
+                        <button className="btn small ghost" onClick={() => setConfirm(m)}><ITrash size={14} /> Remove</button>
+                      </div>
+                    </>
+                  ) : downloading ? (
+                    <div>
                       <DownloadBar p={p} />
                       <button className="btn ghost small" style={{ marginTop: 6 }} onClick={() => onCancel(m.model.id)}>Cancel</button>
                     </div>
                   ) : (
-                    <button className="btn small primary" onClick={() => onPictureReader(m.model.id)}>
-                      <IDownload size={14} /> Let it see pictures
+                    <button className={`btn small ${m.recommended ? "primary" : ""}`} disabled={!m.enoughDisk} onClick={() => onDownload(m.model.id)}>
+                      <IDownload size={14} /> Download
                     </button>
-                  ))}
-                  {m.installed && <button className="btn small" onClick={() => onLoad(m.model.id)}>Load with settings…</button>}
-                  <div style={{ display: "flex", gap: 8 }}>
-                    {m.installed && !isDefault && <button className="btn small" onClick={() => onDefault(m.model.id)}><ICheck size={14} /> Use by default</button>}
-                    <button className="btn small ghost" onClick={() => setConfirm(m)}><ITrash size={14} /> Remove from list</button>
-                  </div>
+                  )}
                 </div>
               </GlowCard>
             );
           })}
-          <GlowCard className="model-row">
-            <div>
-              <h3>Use a model file from your computer</h3>
-              <div className="desc">
-                Already have an AI model file? Choose it and run it — nothing is copied or uploaded.
+        </div>
+
+        <div className="section" style={{ marginTop: 30 }}>
+          <span className="label">Your own model files</span>
+          <div className="model-grid">
+            {own.map((m) => {
+              const isDefault = m.model.id === defaultId;
+              // A file of a built-in model can borrow that model's picture
+              // reader and speed-up file.
+              const reader = m.installed ? m.model.pictureReader : undefined;
+              const speedUp = m.installed ? m.model.speedUp : undefined;
+              const p = downloads[m.model.id];
+              const fetching = m.downloading || p?.state === "downloading";
+              return (
+                <GlowCard key={m.model.id} className="model-tile">
+                  <div className="tile-head">
+                    <h3 className="file-name" title={m.model.path}>{m.model.title}</h3>
+                    <div className="sub">{m.installed ? `${gb(m.size)} · ${m.fits ? m.speedLabel : "May be too big for this computer"}` : "File not found"}</div>
+                    <div className="pills">
+                      <span className="pill">Your file</span>
+                      {m.installed && m.model.vision && <span className="pill"><IEye size={13} /> Sees pictures</span>}
+                      {isDefault && m.installed && <span className="pill">Default</span>}
+                    </div>
+                    {!m.installed && <div className="note"><IWarn size={14} /> Can't find this file any more — it may have been moved or deleted.</div>}
+                    {m.installed && m.note && <div className="note"><IWarn size={14} /> {m.note}</div>}
+                    {(reader || speedUp) && p?.state === "error" && <div className="note"><IWarn size={14} /> {p.error}</div>}
+                  </div>
+                  <div className="tile-foot">
+                    {(reader || speedUp) && (fetching ? (
+                      <div>
+                        <DownloadBar p={p} />
+                        <button className="btn ghost small" style={{ marginTop: 6 }} onClick={() => onCancel(m.model.id)}>Cancel</button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="tile-offer">Files made for {(reader ?? speedUp)!.from}:</div>
+                        {reader && <button className="btn small primary" onClick={() => onHelper(m.model.id, "vision")}><IDownload size={14} /> Let it see pictures · {size(reader.file.size)}</button>}
+                        {speedUp && <button className="btn small primary" onClick={() => onHelper(m.model.id, "draft")}><IDownload size={14} /> Make it faster · {size(speedUp.file.size)}</button>}
+                      </>
+                    ))}
+                    {m.installed && <button className="btn small" onClick={() => onLoad(m.model.id)}>Load with settings…</button>}
+                    <div className="tile-pair">
+                      {m.installed && !isDefault && <button className="btn small" onClick={() => onDefault(m.model.id)}><ICheck size={14} /> Use by default</button>}
+                      <button className="btn small ghost" onClick={() => setConfirm(m)}><ITrash size={14} /> Remove</button>
+                    </div>
+                  </div>
+                </GlowCard>
+              );
+            })}
+            <GlowCard className="model-tile">
+              <div className="tile-head">
+                <h3>Use a model file from your computer</h3>
+                <div className="sub">Already have an AI model file? Choose it and run it — nothing is copied or uploaded.</div>
               </div>
-            </div>
-            <div className="side">
-              <button className="btn small" disabled={adding} onClick={addOwn}><IPlus size={14} /> {adding ? "Choosing…" : "Choose a file…"}</button>
-            </div>
-          </GlowCard>
+              <div className="tile-foot">
+                <button className="btn small" disabled={adding} onClick={addOwn}><IPlus size={14} /> {adding ? "Choosing…" : "Choose a file…"}</button>
+              </div>
+            </GlowCard>
+          </div>
         </div>
       </div>
       {confirm && (confirm.model.custom ? (
