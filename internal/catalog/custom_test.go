@@ -156,7 +156,7 @@ func TestCustomModelFindsItsHelpers(t *testing.T) {
 }
 
 // A file of a built-in model, compressed another way, is offered that
-// model's picture reader and speed-up file. Once it is in OpenClose's own folder for the file,
+// model's picture reader and MTP file. Once it is in OpenClose's own folder for the file,
 // the model sees pictures, and forgetting the file removes that folder but
 // never the user's file.
 func TestCustomModelIsOfferedHelperFiles(t *testing.T) {
@@ -173,7 +173,7 @@ func TestCustomModelIsOfferedHelperFiles(t *testing.T) {
 		t.Fatalf("offer: %+v", m.PictureReader)
 	}
 	if m.SpeedUp != nil {
-		t.Fatalf("a speed-up file was offered though one is beside the file: %+v", m.SpeedUp)
+		t.Fatalf("an MTP file was offered though one is beside the file: %+v", m.SpeedUp)
 	}
 	if !m.Thinks {
 		t.Fatal("a file of Qwen 3.8 27B should think like it")
@@ -216,7 +216,7 @@ func TestCustomModelIsOfferedHelperFiles(t *testing.T) {
 		t.Fatalf("offers: %+v, %+v", other.PictureReader, seeing.PictureReader)
 	}
 
-	// A split file with no speed-up file beside it is offered its model's,
+	// A split file with no MTP file beside it is offered its model's,
 	// and once that is in OpenClose's folder it is used.
 	split := t.TempDir()
 	first := writeFile(t, split, "Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf", "GGUF"+strings.Repeat("x", 100))

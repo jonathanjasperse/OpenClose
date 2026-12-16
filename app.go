@@ -176,7 +176,7 @@ func (a *App) DownloadModel(id string) error {
 func (a *App) CancelDownload(id string) { a.downloads.Cancel(id) }
 
 // DownloadHelper downloads a file that helps a model file the user added:
-// the picture reader ("vision") that lets it see pictures, or the speed-up
+// the picture reader ("vision") that lets it see pictures, or the MTP
 // file ("draft") that lets it write faster, as made for the built-in version
 // of that model. It goes into OpenClose's own models folder; the user's file
 // and its folder are left alone. Progress is reported under the model's id,

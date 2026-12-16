@@ -8,7 +8,7 @@ OpenClose is a desktop app, built with Go and Wails with a React and TypeScript 
 
 OpenClose uses the internet to download models, for the web searches the user switches on, and in coding mode for the code libraries pages load while the AI tests a web project and for the packages and tools its commands download from package sites, both of which the user can switch off. Ask the maintainer before adding a new kind of network use. When one is added, tell the user in the interface and describe it in EULA.txt.
 
-The interface hides every technical detail. No words like tokens, context size, quantization, GGUF, GPU layers or temperature in anything the user can see. Tuning is automatic and lives in internal/llama. If you are tempted to add a setting, ask whether the app can decide it instead.
+Tuning is automatic and lives in internal/llama. If you are tempted to add a setting, ask whether the app can decide it instead.
 
 Error messages are written for someone who has never seen a terminal. Say what happened and what to do next, in plain words.
 

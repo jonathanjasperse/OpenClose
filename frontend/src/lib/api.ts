@@ -3,7 +3,7 @@ import * as Go from "../../wailsjs/go/main/App";
 import * as Ed from "../../wailsjs/go/main/Editor";
 import * as RT from "../../wailsjs/runtime/runtime";
 import type {
-  Mode, Project, HistoryEntry, UndoOutcome, Bootstrap, CatalogModel, Chat, ChatFolder, ChatSummary, ContextRange, DataUsage, EngineState, Grid, LibFile, ModelInfo, ScheduledTask, Settings, EditorInfo, FileView, ProjectTree, SaveResult,
+  AppDocs, Mode, Project, HistoryEntry, UndoOutcome, Bootstrap, CatalogModel, Chat, ChatFolder, ChatSummary, ContextRange, DataUsage, EngineState, Grid, LibFile, ModelInfo, ScheduledTask, Settings, EditorInfo, FileView, ProjectTree, SaveResult,
 } from "./types";
 
 const cast = <T,>(p: Promise<unknown>) => p as Promise<T>;
@@ -14,7 +14,7 @@ export const api = {
   recommendation: () => cast<ModelInfo[]>(Go.Recommendation()),
   download: (id: string) => Go.DownloadModel(id),
   /** Downloads a helper file offered for a model file the user added:
-   *  "vision" for its picture reader, "draft" for its speed-up file. */
+   *  "vision" for its picture reader, "draft" for its MTP file. */
   downloadHelper: (id: string, role: "vision" | "draft") => Go.DownloadHelper(id, role),
   cancelDownload: (id: string) => Go.CancelDownload(id),
   deleteModel: (id: string) => Go.DeleteModel(id),
@@ -75,6 +75,8 @@ export const api = {
   runScheduleNow: (id: string) => Go.RunScheduleNow(id),
 
   getSettings: () => cast<Settings>(Go.GetSettings()),
+  /** The tools the models use and the instructions written for them. */
+  getDocs: () => cast<AppDocs>(Go.GetDocs()),
   saveSettings: (s: Settings) => cast<Settings>(Go.SaveSettings(s as any)),
   setWebSearch: (on: boolean) => Go.SetWebSearch(on),
   openDataFolder: () => Go.OpenDataFolder(),

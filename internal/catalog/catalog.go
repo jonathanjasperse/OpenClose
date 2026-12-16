@@ -38,7 +38,7 @@ type Model struct {
 	// used where they are (Path) and never downloaded, copied or deleted.
 	Custom bool   `json:"custom"`
 	Path   string `json:"path,omitempty"`
-	// For a custom model without them, the picture reader and the speed-up
+	// For a custom model without them, the picture reader and the MTP
 	// file made for the built-in model it is a version of.
 	PictureReader *HelperOffer `json:"pictureReader,omitempty"`
 	SpeedUp       *HelperOffer `json:"speedUp,omitempty"`

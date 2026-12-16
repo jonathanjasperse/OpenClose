@@ -118,7 +118,7 @@ func checkCustomFile(path string) (int64, error) {
 		return 0, errors.New("that file only helps a model read pictures. Choose the main model file instead")
 	}
 	if strings.HasPrefix(strings.ToLower(name), "mtp") {
-		return 0, errors.New("that file only helps a model write faster. Choose the main model file instead")
+		return 0, errors.New("that is an MTP file, which only helps a model write faster. Choose the main model file instead")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -181,10 +181,10 @@ func customModel(e customEntry) Model {
 }
 
 // helperOffer finds the helper file of a role that the built-in model in the
-// same family has. Picture readers and speed-up files are made for a model,
+// same family has. Picture readers and MTP files are made for a model,
 // whichever way its file was compressed, so Qwen3.8-27B-UD-Q4_K_M.gguf can
 // use Qwen 3.8 27B's. Only an exact family matches; a retrained model has a
-// name of its own. If a speed-up file doesn't suit a file after all, the
+// name of its own. If an MTP file doesn't suit a file after all, the
 // engine starts again without it.
 func helperOffer(family, role string) *HelperOffer {
 	b, ok := builtIn(family)

@@ -795,6 +795,29 @@ a { color: var(--accent); text-decoration: none; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 16px 20px; border-bottom: 1px solid var(--border-soft); }
 .setting:last-child { border-bottom: 0; }
+/* The Docs section in Settings: explanations that open on a click. */
+.docs .doc { border-bottom: 1px solid var(--border-soft); }
+.docs .doc:last-child { border-bottom: 0; }
+.docs .doc > summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 16px 20px; cursor: pointer; list-style: none; }
+.docs .doc > summary::-webkit-details-marker { display: none; }
+.docs .doc > summary .t { font-weight: 600; }
+.docs .doc > summary .d { color: var(--text-3); font-size: 12.5px; margin-top: 2px; }
+.docs .doc > summary .chev { flex: none; color: var(--text-3); transition: transform .15s; }
+.docs .doc[open] > summary .chev { transform: rotate(180deg); }
+.docs .doc-body { padding: 0 20px 18px; color: var(--text-2); font-size: 13px; line-height: 1.6; user-select: text; }
+.docs .doc-body p { margin: 0 0 10px; }
+.docs .doc-body ul { margin: 0 0 10px; padding-left: 18px; }
+.docs .doc-body li + li { margin-top: 4px; }
+.docs .doc-body b { color: var(--text); font-weight: 600; }
+.docs .doc-body h4 { margin: 18px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+.docs .doc-tool { padding: 12px 0; border-top: 1px solid var(--border-soft); }
+.docs .doc-tool p { margin: 4px 0; }
+.docs .doc-tool-name { font-family: var(--code-mono); font-size: 12.5px; color: var(--text); font-weight: 600; }
+.docs .doc-when { color: var(--text-3); font-size: 12px; }
+.docs .doc-exact { margin: 6px 0 4px; }
+.docs .doc-exact > summary { cursor: pointer; color: var(--text-3); font-size: 12px; width: fit-content; }
+.docs .doc-exact > summary:hover { color: var(--text-2); }
+.docs .doc-exact pre { margin: 6px 0 8px; padding: 12px 14px; max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: var(--code-mono); font-size: 12px; line-height: 1.5; color: var(--text-2); background: var(--bg-side); border: 1px solid var(--border-soft); border-radius: 8px; }
 .setting .t { font-weight: 600; }
 .setting .d { color: var(--text-3); font-size: 12.5px; margin-top: 2px; max-width: 520px; }
 .field { width: 100%; background: #131313; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; outline: none; user-select: text; }

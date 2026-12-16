@@ -366,7 +366,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		}
 		// Said here, only when it applies, rather than in every system prompt.
 		if readDoc {
-			b.WriteString("\n\n[When you use these files, mention page or section numbers where it helps.]")
+			b.WriteString("\n\n" + attachmentNote)
 		}
 		// Editing a spreadsheet made earlier in this chat: show its current state.
 		if chat.SheetMode && !hasSheet && chat.ActiveSheet != "" {
@@ -475,7 +475,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 			return
 		}
 		tools = session.Tools()
-		maxRounds = 40
+		maxRounds = maxCodingSteps
 	}
 	var toolLog []llama.Message
 	var res llama.Result

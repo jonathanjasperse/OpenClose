@@ -106,3 +106,10 @@ func withoutCalls(text string) string {
 	}
 	return text
 }
+
+// attachmentNote follows files attached to a message, said only then
+// rather than in every system prompt.
+const attachmentNote = "[When you use these files, mention page or section numbers where it helps.]"
+
+// maxCodingSteps is how many steps a coding reply may take.
+const maxCodingSteps = 40

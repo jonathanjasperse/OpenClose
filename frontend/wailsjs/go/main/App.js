@@ -82,6 +82,10 @@ export function GetChat(arg1) {
   return window['go']['main']['App']['GetChat'](arg1);
 }
 
+export function GetDocs() {
+  return window['go']['main']['App']['GetDocs']();
+}
+
 export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
 }

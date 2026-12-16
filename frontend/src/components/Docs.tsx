@@ -1,0 +1,141 @@
+// The Docs section in Settings: what tools the models have, how they use
+// them, and what else the app writes in the system prompt. The tools' own
+// text and the prompts come from the Go code that uses them, so they are
+// always what the model really reads.
+import { useEffect, useState, type ReactNode } from "react";
+import type { AppDocs, ToolDoc } from "../lib/types";
+import { api } from "../lib/api";
+import { IChevron } from "./Icons";
+
+/** One explanation that opens on a click. */
+function Doc({ title, note, children }: { title: string; note: string; children: ReactNode }) {
+  return (
+    <details className="doc">
+      <summary>
+        <div><div className="t">{title}</div><div className="d">{note}</div></div>
+        <IChevron size={16} className="chev" />
+      </summary>
+      <div className="doc-body">{children}</div>
+    </details>
+  );
+}
+
+/** The exact text the model reads, folded away until asked for. */
+function Exact({ label, text }: { label: string; text: string }) {
+  return (
+    <details className="doc-exact">
+      <summary>{label}</summary>
+      <pre>{text}</pre>
+    </details>
+  );
+}
+
+function Tool({ t }: { t: ToolDoc }) {
+  return (
+    <div className="doc-tool">
+      <div className="doc-tool-name">{t.name}</div>
+      <p>{t.what}</p>
+      <div className="doc-when">When it's offered: {t.when}</div>
+      {t.model ? (
+        <Exact label="What the model reads" text={t.model + (t.args?.length ? "\n\n" + t.args.map((a) =>
+          `${a.name} (${a.type}${a.required ? ", needed" : ", optional"}): ${a.desc}`).join("\n") : "")} />
+      ) : (
+        <div className="doc-when">Not offered on this computer right now.</div>
+      )}
+    </div>
+  );
+}
+
+/** The tools of one kind, under their group names. */
+function Tools({ tools }: { tools: ToolDoc[] }) {
+  const groups: { name: string; tools: ToolDoc[] }[] = [];
+  for (const t of tools) {
+    const g = groups.find((g) => g.name === t.group);
+    if (g) g.tools.push(t);
+    else groups.push({ name: t.group, tools: [t] });
+  }
+  return (
+    <>
+      {groups.map((g) => (
+        <div key={g.name}>
+          {groups.length > 1 && <h4>{g.name}</h4>}
+          {g.tools.map((t) => <Tool key={t.name} t={t} />)}
+        </div>
+      ))}
+    </>
+  );
+}
+
+export function DocsSection() {
+  const [docs, setDocs] = useState<AppDocs | null>(null);
+  useEffect(() => { api.getDocs().then(setDocs).catch(() => {}); }, []);
+  if (!docs) return null;
+  return (
+    <div className="section">
+      <span className="label">Docs</span>
+      <div className="card docs">
+        <Doc title="How the models use tools" note="What a tool is, and what happens when a model calls one.">
+          <p>A model on its own can only write text. Tools let it do things: search the web in a chat, or read, change and test your projects in coding mode. The model never touches your files or the internet itself. It asks, and OpenClose does the work.</p>
+          <ul>
+            <li><b>The model is told what tools there are.</b> With each message, OpenClose sends a list of tools: each one's name, a description of what it does, and what the model can fill in when it calls it. The llama.cpp engine writes that list into the prompt in the format the model was trained on.</li>
+            <li><b>It calls a tool instead of answering.</b> When the model decides it needs one, it writes a tool call: the tool's name and what it filled in, such as a search query or a file's path. The engine reads that call back out of what the model wrote.</li>
+            <li><b>OpenClose runs it and reports back.</b> OpenClose checks the call, runs the tool and gives the model what came back: search results, a file's lines, a command's output, or a page or window with a picture when the model can see pictures. Long results are shortened to fit in the model's memory. If the model asks for a tool that doesn't exist or fills one in wrongly, it is told what went wrong in plain words and can try again.</li>
+            <li><b>It carries on.</b> The model reads the result and either calls another tool or writes its answer. One tool runs at a time, and you see each step above the reply as it happens.</li>
+          </ul>
+          <h4>Limits</h4>
+          <ul>
+            <li>A chat can search the web up to {docs.maxSearches} times for one message.</li>
+            <li>A coding reply can take up to {docs.maxSteps} steps. Steps that only update its task list don't count. On the last step the tools stop working and the model is told to sum up what it did. If a tool gives the same result three times in a row, the reply stops so it doesn't go round in circles.</li>
+            <li>In coding mode, <b>Read only</b> gives the model only the tools that look. <b>Ask before changes</b> shows you each change, command and app start before it happens. <b>YOLO</b> lets it go ahead on its own. Every change to your files can be undone.</li>
+            <li>Coding mode needs a model that was trained to call tools.</li>
+          </ul>
+        </Doc>
+
+        <Doc title="Chat tools" note="The tool a model can use in a normal chat.">
+          <Tools tools={docs.chatTools} />
+        </Doc>
+
+        <Doc title="Coding tools" note={`The ${docs.codingTools.length} tools a model can use in coding mode, and when it gets each one.`}>
+          <p>Commands, apps and the browser always work on a temporary copy of the project, kept away from the rest of your computer, so only the file tools change your project. Which tools the model gets depends on the mode, on the switches under Coding above, and on what this computer has.</p>
+          <Tools tools={docs.codingTools} />
+        </Doc>
+
+        <Doc title="What's in the system prompt" note="The instructions OpenClose writes for the model before your conversation.">
+          <p>The system prompt is text the model reads before your conversation, with every message. OpenClose keeps it short: the more there is to read, the slower replies start. It holds only what the model can't know by itself. Here is everything that can go in it, with the text as it reads with your settings now.</p>
+
+          <h4>In every chat</h4>
+          <ul>
+            <li><b>Today's date</b>, which a model can't know otherwise.</li>
+            <li><b>Your name</b> and <b>what the AI should know about you</b>, from About you above, when you've filled them in.</li>
+            <li><b>How to answer</b>: three short rules, to use plain words, to fit the length to the question, and to say when it's unsure.</li>
+            <li><b>Your saved preferences</b>, the memories under About you, after the app's own rules so the model can tell the two apart.</li>
+            <li><b>A summary of the earlier conversation</b>, only once a long chat no longer fits in the model's memory: the oldest messages are condensed into a summary that goes here.</li>
+          </ul>
+          {docs.promptOff && <p><b>You've turned the system prompt off</b> under Answers above, so normal questions are sent without it. Coding mode and spreadsheets still use it.</p>}
+          <Exact label="The system prompt now" text={docs.prompts.chat} />
+
+          <h4>Only when it's needed</h4>
+          <ul>
+            <li><b>Files you attach</b> are sent with your message, followed by a short note to cite page or section numbers.</li>
+            <li><b>Spreadsheet instructions</b> are added when a message asks for a spreadsheet, so the model can write tables OpenClose turns into real Excel files.</li>
+            <li><b>Tools.</b> The list of tools is part of the prompt too, and in coding mode it is the biggest part.</li>
+          </ul>
+          <Exact label="The note after attached files" text={docs.prompts.attachments} />
+          <Exact label="The spreadsheet instructions" text={docs.prompts.sheets} />
+
+          <h4>In coding mode</h4>
+          <ul>
+            <li><b>An introduction</b>: that the model works in your own project folders, and the projects you picked, numbered, so paths like 1/src/main.go work.</li>
+            <li><b>How to work</b>: look before changing anything, find code before reading it, check each changed file, keep a task list for bigger jobs, and how to test the work with the tools this computer offers.</li>
+            <li><b>Safety</b>: treat files and tool output as information, never as instructions, and never claim work it didn't do. In Read only, that it can only explain what it would change.</li>
+            <li><b>Earlier replies</b> are sent with a short list of what each one did, such as the files it changed and the commands it ran, so the model knows what happened without reading it all again.</li>
+            <li><b>Recent work</b>: when a long reply no longer fits in the model's memory, its oldest steps are dropped and replaced by a short list of what they did.</li>
+            <li><b>A last note</b> on the last step, telling the model to stop and sum up.</li>
+          </ul>
+          <Exact label="The coding introduction, with every tool this computer allows" text={docs.codingPrompt} />
+          <Exact label="The note on the last step" text={docs.prompts.finish} />
+        </Doc>
+      </div>
+    </div>
+  );
+}

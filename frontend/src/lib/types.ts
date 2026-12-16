@@ -174,7 +174,7 @@ export interface CatalogModel {
   thinks: boolean;
   license: string;
   /** What is downloaded: the model ("model", in pieces if it is big), its
-   *  picture reader ("vision") and speed-up file ("draft"), each from a
+   *  picture reader ("vision") and MTP file ("draft"), each from a
    *  Hugging Face repo. A model file the user added has no repo. */
   files: { role: string; repo: string; path: string; size: number }[];
   /** A model file the user added from their own computer. */
@@ -182,7 +182,7 @@ export interface CatalogModel {
   /** Where that file is (custom models only). */
   path?: string;
   /** For a file the user added without them: the picture reader and the
-   *  speed-up file of the built-in model it is a version of, which OpenClose
+   *  MTP file of the built-in model it is a version of, which OpenClose
    *  can download. */
   pictureReader?: HelperOffer;
   speedUp?: HelperOffer;
@@ -331,3 +331,22 @@ export interface DataUsage {
 
 /** A helper file a model file the user added can download. */
 export interface HelperOffer { file: { path: string; size: number }; from: string }
+
+/** One thing a model can fill in when it calls a tool. */
+export interface ArgDoc { name: string; type: string; desc: string; required: boolean }
+
+/** A tool the models can use, explained for the Docs section in Settings.
+ *  model and args are what the model reads, empty when this computer can't
+ *  offer the tool. */
+export interface ToolDoc { name: string; group: string; what: string; when: string; model: string; args: ArgDoc[] | null }
+
+/** What the Docs section in Settings shows, read from the code that uses it. */
+export interface AppDocs {
+  chatTools: ToolDoc[];
+  codingTools: ToolDoc[];
+  prompts: { chat: string; sheets: string; finish: string; attachments: string };
+  codingPrompt: string;
+  promptOff: boolean;
+  maxSearches: number;
+  maxSteps: number;
+}

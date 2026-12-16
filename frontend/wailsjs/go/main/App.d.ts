@@ -49,6 +49,8 @@ export function EngineState():Promise<llama.State>;
 
 export function GetChat(arg1:string):Promise<store.Chat>;
 
+export function GetDocs():Promise<main.AppDocs>;
+
 export function GetSettings():Promise<store.Settings>;
 
 export function ImportData(arg1:string,arg2:string):Promise<store.File>;

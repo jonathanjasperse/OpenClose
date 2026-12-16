@@ -1,4 +1,5 @@
 import { Preferences } from "./Coding";
+import { DocsSection } from "./Docs";
 import { useEffect, useMemo, useState } from "react";
 import type { DataUsage, DownloadProgress, Hardware, LibFile, ModelInfo, Settings } from "../lib/types";
 import { api, errText } from "../lib/api";
@@ -112,7 +113,7 @@ export function ModelsPage({
   onAddOwn: () => Promise<void>;
   onLoad: (id: string) => void;
   /** Download a helper file offered for a model file the user added:
-   *  "vision" for its picture reader, "draft" for its speed-up file. */
+   *  "vision" for its picture reader, "draft" for its MTP file. */
   onHelper: (id: string, role: "vision" | "draft") => void;
 }) {
   const [confirm, setConfirm] = useState<ModelInfo | null>(null);
@@ -194,7 +195,7 @@ export function ModelsPage({
             {own.map((m) => {
               const isDefault = m.model.id === defaultId;
               // A file of a built-in model can borrow that model's picture
-              // reader and speed-up file.
+              // reader and MTP file.
               const reader = m.installed ? m.model.pictureReader : undefined;
               const speedUp = m.installed ? m.model.speedUp : undefined;
               const p = downloads[m.model.id];
@@ -223,7 +224,7 @@ export function ModelsPage({
                       <>
                         <div className="tile-offer">Files made for {(reader ?? speedUp)!.from}:</div>
                         {reader && <button className="btn small primary" onClick={() => onHelper(m.model.id, "vision")}><IDownload size={14} /> Let it see pictures · {size(reader.file.size)}</button>}
-                        {speedUp && <button className="btn small primary" onClick={() => onHelper(m.model.id, "draft")}><IDownload size={14} /> Make it faster · {size(speedUp.file.size)}</button>}
+                        {speedUp && <button className="btn small primary" title="Multi-token prediction: lets the model write several words at a time, so replies come faster" onClick={() => onHelper(m.model.id, "draft")}><IDownload size={14} /> MTP file · {size(speedUp.file.size)}</button>}
                       </>
                     ))}
                     {m.installed && <button className="btn small" onClick={() => onLoad(m.model.id)}>Load with settings…</button>}
@@ -360,6 +361,8 @@ export function SettingsPage({
             )}
           </div>
         </div>
+
+        <DocsSection />
 
         <div className="section">
           <span className="label">Storage</span>
