@@ -50,11 +50,27 @@ export function Shine({ children }: { children: React.ReactNode }) {
   return <span className="shine">{children}</span>;
 }
 
-export function ThinkingLine({ text = "Thinking" }: { text?: string }) {
+/**
+ * Minutes since the message was sent, to one decimal place, so a long reply
+ * shows it is still going. It counts the whole reply, not just one step.
+ */
+export function Elapsed({ since }: { since?: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!since) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [since]);
+  if (!since) return null;
+  return <span className="elapsed">{(Math.max(0, now - since) / 60000).toFixed(1)} min</span>;
+}
+
+export function ThinkingLine({ text = "Thinking", since }: { text?: string; since?: number }) {
   return (
     <div className="status-line fade-in">
       <OrbitDots />
       <Shine>{text}</Shine>
+      <Elapsed since={since} />
     </div>
   );
 }
@@ -65,8 +81,8 @@ export function ThinkingLine({ text = "Thinking" }: { text?: string }) {
  * Click to expand and read everything.
  */
 export function ThoughtCard({
-  text, active, secondsTaken, defaultOpen = false, coding = false, status,
-}: { text: string; active: boolean; secondsTaken?: number; defaultOpen?: boolean; coding?: boolean; status?: string }) {
+  text, active, secondsTaken, defaultOpen = false, coding = false, status, since,
+}: { text: string; active: boolean; secondsTaken?: number; defaultOpen?: boolean; coding?: boolean; status?: string; since?: number }) {
   const [open, setOpen] = useState(defaultOpen);
   const { ref: body, keepUp, handlers } = useFollow<HTMLDivElement>();
   const [elapsed, setElapsed] = useState(0);
@@ -101,7 +117,7 @@ export function ThoughtCard({
       <>
         <button type="button" className="status-line working-toggle" aria-expanded={open}
           onClick={() => setOpen((v) => !v)}>
-          {active ? <><OrbitDots /><Shine>{status || "Working"}</Shine></>
+          {active ? <><OrbitDots /><Shine>{status || "Working"}</Shine><Elapsed since={since} /></>
             : <span>{secondsTaken ? `Worked for ${seconds(secondsTaken)}` : "Worked"}</span>}
           <IChevron size={15} />
         </button>
@@ -119,7 +135,7 @@ export function ThoughtCard({
   return (
     <div className={`thought ${open ? "open" : ""}`}>
       <button className="thought-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {active ? (<><OrbitDots /><Shine>Thinking</Shine></>) : <span>{label}</span>}
+        {active ? (<><OrbitDots /><Shine>Thinking</Shine><Elapsed since={since} /></>) : <span>{label}</span>}
         <span className="chev"><IChevron size={16} /></span>
       </button>
       <div className="thought-body" ref={body} {...handlers} />

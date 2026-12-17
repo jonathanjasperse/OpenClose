@@ -160,7 +160,7 @@ export default function App() {
         }
         if (e.type === "error") return; // shown inside the reply
         setLive((l) => {
-          const cur: Live = l[e.chatId] ?? { chatId: e.chatId, assistantId: e.messageId, status: "", thinking: "", content: "", sources: [] };
+          const cur: Live = l[e.chatId] ?? { chatId: e.chatId, assistantId: e.messageId, status: "", thinking: "", content: "", sources: [], started: Date.now() };
           const n = { ...cur };
           switch (e.type) {
             case "approval": n.approval = e; n.status = "Waiting for your review"; break;
@@ -275,6 +275,7 @@ export default function App() {
   }
 
   const sendTo = async (o: SendOpts) => {
+    const sent = Date.now();
     try {
       const res = await api.send({
         chatId: o.chatId ?? "", text: o.text, attachmentIds: o.attachments.map((f) => f.id), webSearch: o.web,
@@ -284,8 +285,12 @@ export default function App() {
       // among the unfiled chats first.
       if (res.isNew && o.folder) await api.moveChatToFolder(res.chatId, o.folder).catch((e) => toast(errText(e)));
       if (!finished.current.has(res.assistantId)) {
-        setLive((l) => l[res.chatId] ? l : {
-          ...l, [res.chatId]: { chatId: res.chatId, assistantId: res.assistantId, status: "", thinking: "", content: "", sources: [] },
+        // Count from the moment it was sent, even if the reply's first
+        // event got here before this answer did.
+        setLive((l) => {
+          const cur = l[res.chatId];
+          if (cur) return { ...l, [res.chatId]: { ...cur, started: Math.min(cur.started ?? sent, sent) } };
+          return { ...l, [res.chatId]: { chatId: res.chatId, assistantId: res.assistantId, status: "", thinking: "", content: "", sources: [], started: sent } };
         });
       }
       const viewing = chatIdRef.current;

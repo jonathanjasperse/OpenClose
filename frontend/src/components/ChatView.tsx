@@ -76,21 +76,21 @@ function LiveReply({ live, coding, showThinking, onImage, onMarkup }: {
       <Activity actions={live.actions} approval={live.approval} onImage={onImage} onMarkup={onMarkup} />
       {live.compacted && <div className="compact-note">{live.compacted}</div>}
       {!coding && live.thinking && (showThinking ? (
-        <ThoughtCard text={live.thinking} active={thinkingNow} defaultOpen={false}
+        <ThoughtCard text={live.thinking} active={thinkingNow} defaultOpen={false} since={live.started}
           secondsTaken={live.thinkStart && live.thinkEnd ? (live.thinkEnd - live.thinkStart) / 1000 : undefined} />
-      ) : thinkingNow && !live.status ? <ThinkingLine text="Thinking" /> : null)}
+      ) : thinkingNow && !live.status ? <ThinkingLine text="Thinking" since={live.started} /> : null)}
       {live.content && <Markdown text={live.content} sources={live.sources} stream />}
       {live.sources.length > 0 && <SourcesRow sources={live.sources} />}
       {/* The working line stays below what has been written so far, so a long
           reply still shows at its end that the AI is busy. */}
       {coding ? (
         showThinking && live.thinking
-          ? <ThoughtCard coding active status={live.status} text={live.thinking} />
-          : <ThinkingLine text={live.status || "Working"} />
+          ? <ThoughtCard coding active status={live.status} text={live.thinking} since={live.started} />
+          : <ThinkingLine text={live.status || "Working"} since={live.started} />
       ) : live.status ? (
-        <ThinkingLine text={live.status} />
+        <ThinkingLine text={live.status} since={live.started} />
       ) : waiting ? (
-        <ThinkingLine text="Thinking" />
+        <ThinkingLine text="Thinking" since={live.started} />
       ) : null}
     </div>
   );

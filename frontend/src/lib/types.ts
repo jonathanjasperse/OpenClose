@@ -290,6 +290,8 @@ export interface Live {
   thinkStart?: number;
   thinkEnd?: number;
   compacted?: string;
+  /** When the message was sent, for the counter beside the working line. */
+  started?: number;
 }
 
 export type Repeat = "once" | "daily" | "weekdays" | "weekly";
