@@ -34,7 +34,7 @@ func TestAppsRunAndPickUpChanges(t *testing.T) {
 	s.Live = NewLive()
 	defer s.Live.Close()
 	out := callTool(t, s, "start_app", `{"path":"1","command":"node server.js"}`)
-	if !strings.Contains(out, "It is running at http://localhost:") || !strings.Contains(out, "Listening on") {
+	if !strings.Contains(out, "It is running at http://localhost:") || !strings.Contains(out, closedNote) || !strings.Contains(out, "Listening on") {
 		t.Fatal(out)
 	}
 	if browserPath() == "" {

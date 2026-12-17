@@ -96,6 +96,10 @@ func (l *Live) TakeShot() string {
 	return s
 }
 
+// closedNote follows the news that an app is running. Without it a model ends
+// its reply saying the app is running at an address that is already gone.
+const closedNote = "The app is closed when your reply ends, so don't tell the user it is running or give them its address to open. Tell them how to start it themselves."
+
 // appWait is how long start_app waits for an app to show its address.
 const appWait = 60 * time.Second
 
@@ -168,7 +172,7 @@ func (l *Live) start(ctx context.Context, project, dir, sub, command string, bud
 	default:
 	}
 	if window != "" {
-		return fmt.Sprintf("It is running in a copy of the project until your reply ends, and opened window %s, out of the user's sight. Look at it with look_at_window. File changes you make reach the copy straight away, but the app may need starting again to use them.\nOutput so far:\n%s", window, text), nil
+		return fmt.Sprintf("It is running in a copy of the project until your reply ends, and opened window %s, out of the user's sight. Look at it with look_at_window. File changes you make reach the copy straight away, but the app may need starting again to use them. %s\nOutput so far:\n%s", window, closedNote, text), nil
 	}
 	if a.url == "" {
 		if desktopApps() {
@@ -176,7 +180,7 @@ func (l *Live) start(ctx context.Context, project, dir, sub, command string, bud
 		}
 		return "It is running, but after a minute it still hasn't answered at a web address. If it is a web app, look at the output for what went wrong; if it isn't, use run_command instead.\nOutput so far:\n" + text, nil
 	}
-	return fmt.Sprintf("It is running at %s in a copy of the project, until your reply ends. File changes you make reach it straight away. Look at it with open_page.\nOutput so far:\n%s", a.url, text), nil
+	return fmt.Sprintf("It is running at %s in a copy of the project, until your reply ends. File changes you make reach it straight away. Look at it with open_page. %s\nOutput so far:\n%s", a.url, closedNote, text), nil
 }
 
 var (

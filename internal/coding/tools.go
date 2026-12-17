@@ -178,9 +178,9 @@ func (s Session) Tools() []llama.Tool {
 				may("minutes", "integer", fmt.Sprintf("How long it may take, up to %d. Leave it out for 3. Give more only for a big build or a first download.", int(longestCommand.Minutes())))))
 		}
 		if s.canStart() {
-			startDesc := "Start an app that keeps running, such as a web app's development server, in your copy of a project on this computer, where run_command runs too. Shows the address it answers at and what it printed. It runs until your reply ends, and file changes you make reach it straight away. Starting it again restarts it."
+			startDesc := "Start an app that keeps running, such as a web app's development server, in your copy of a project on this computer, where run_command runs too. Shows the address it answers at and what it printed. It is closed when your reply ends, so the user can't use it afterwards. Until then, file changes you make reach it straight away. Starting it again restarts it."
 			if desktopApps() {
-				startDesc = "Start an app that keeps running, such as a web app's development server or a program with windows, in your copy of a project on this computer, where run_command runs too, out of the user's sight. Shows the address it answers at or the window it opens, and what it printed. It runs until your reply ends, and file changes you make reach it straight away. Starting it again restarts it."
+				startDesc = "Start an app that keeps running, such as a web app's development server or a program with windows, in your copy of a project on this computer, where run_command runs too, out of the user's sight. Shows the address it answers at or the window it opens, and what it printed. It is closed when your reply ends, so the user can't use it afterwards. Until then, file changes you make reach it straight away. Starting it again restarts it."
 			}
 			tools = append(tools, tool("start_app", startDesc,
 				path("The project number, e.g. 1, or a folder in it, e.g. 1/frontend."),
