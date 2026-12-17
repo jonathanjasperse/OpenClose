@@ -63,9 +63,11 @@ var toolDocs = []ToolDoc{
 	{Name: "delete_file", Group: "Changing files", When: changing,
 		What: "Deletes one file. Like every change, it is saved to the undo history first, so it can be brought back."},
 	{Name: "run_command", Group: "Running and testing", When: running,
-		What: "Runs a command such as the tests or a build, and shows the model what it prints. It runs in a temporary copy of the project, kept away from the rest of your computer, so it can't change your files. Commands can download packages from package sites if that switch is on above, and stop after 3 minutes unless the model asks for more. With a test environment set above, commands run in that Docker image instead. In Ask before changes, you approve each command first."},
+		What: "Runs a command such as the tests or a build, and shows the model what it prints. It runs in a temporary copy of the project, kept away from the rest of your computer, so it can't change your files. The copy lasts until the reply ends, so what one command builds or installs is there for the next, and the model is told what is only in the copy. Commands can download packages from package sites if that switch is on above, and stop after 3 minutes unless the model asks for more. With a test environment set above, commands run in that Docker image instead. In Ask before changes, you approve each command first."},
 	{Name: "start_app", Group: "Running and testing", When: running,
-		What: "Starts an app that keeps running, such as a website's development server or a program with windows, in a copy of the project and out of your sight. The model sees the address it answers at or the window it opens. File changes reach the running app straight away, and it stops when the reply ends. In Ask before changes, you approve it first."},
+		What: "Starts an app that keeps running, such as a website's development server or a program with windows, in the same copy of the project and out of your sight. The model sees the address it answers at or the window it opens. File changes reach the running app straight away, and it stops when the reply ends. In Ask before changes, you approve it first."},
+	{Name: "save_to_project", Group: "Running and testing", When: running,
+		What: "Saves files that commands or apps made or changed in the copy into your project, such as a built program or an updated lockfile. Like every change, each is written to the undo history first, and in Ask before changes you approve it. A file you changed after the command ran is left alone. One save can hold up to 200 files and 256 MB."},
 	{Name: "look_at_window", Group: "App windows", When: running + " Windows only.",
 		What: "Looks at a window of an app the model started: a picture of it when the model can see pictures, and its buttons and fields, numbered so the model can point at them."},
 	{Name: "click_window", Group: "App windows", When: running + " Windows only.",
@@ -86,6 +88,15 @@ var toolDocs = []ToolDoc{
 		What: "Builds an audio plugin, loads it in a hidden copy of REAPER and tests it: its parameters, what it does to test sounds at several sample rates, whether its saved settings come back, its window and its speed. The model gets a report of what it found. In Ask before changes, you approve it first."},
 	{Name: "reaper_script", Group: "Audio plugins", When: running + " Only with Audio plugin testing on and REAPER installed.",
 		What: "Runs a short Lua script in the REAPER that test_plugin started, to check more about the plugin, such as reading or setting its parameters."},
+}
+
+// ToolNames lists every tool's name.
+func ToolNames() []string {
+	names := make([]string, len(toolDocs))
+	for i, d := range toolDocs {
+		names[i] = d.Name
+	}
+	return names
 }
 
 // ToolDocs explains every tool. The model's own text is read from a reply

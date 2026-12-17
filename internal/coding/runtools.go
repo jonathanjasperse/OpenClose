@@ -4,17 +4,19 @@ package coding
 // open_page, click_page, type_page, choose_file and send_screenshot.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"strconv"
 	"time"
 
 	"openclose/internal/store"
 )
 
-// runCommand runs a command (run_command) or starts an app (start_app) in a
-// copy of the project, once the user allows it in Ask mode. sub is the
+// runCommand runs a command (run_command) or starts an app (start_app) in the
+// reply's copy of the project, once the user allows it in Ask mode. sub is the
 // folder in the project to run it from.
 func (s Session) runCommand(ctx context.Context, name, dir, sub string, index int, a arguments) (string, *store.Change, error) {
 	command := a.Command
@@ -58,7 +60,7 @@ func (s Session) runCommand(ctx context.Context, name, dir, sub string, index in
 	case docker:
 		out, err = run(ctx, dir, s.Image, command)
 	case name == "run_command":
-		out, err = runHere(ctx, dir, sub, command, s.budget(), limit, s.Packages)
+		out, err = runHere(ctx, s.Live, s.Folders[index-1], dir, sub, command, s.budget(), limit, s.Packages)
 	default:
 		out, err = s.Live.start(ctx, s.Folders[index-1], dir, sub, command, s.budget(), s.Packages)
 	}
@@ -75,9 +77,8 @@ func (s Session) projectName(index int) string {
 	return "project " + strconv.Itoa(index)
 }
 
-// page runs open_page, click_page, type_page and choose_file.
-// sendShot takes a screenshot of a page and saves it for the user, who sees
-// it in the reply.
+// sendShot takes a screenshot of a page or window and saves it for the user,
+// who sees it in the reply.
 func (s Session) sendShot(ctx context.Context, a arguments) (*store.Shot, string, error) {
 	if !s.canStart() || (browserPath() == "" && !desktopApps()) || s.SendShot == nil {
 		return nil, "", errors.New("screenshots can't be sent in this chat")
@@ -90,12 +91,7 @@ func (s Session) sendShot(ctx context.Context, a arguments) (*store.Shot, string
 		if err != nil {
 			return nil, "", err
 		}
-		id, err := s.SendShot(pic.Data, pic.Mime, a.Text)
-		if err != nil {
-			return nil, "", fmt.Errorf("the screenshot couldn't be saved: %v", err)
-		}
-		return &store.Shot{File: id, Caption: a.Text, Width: pic.Width, Height: pic.Height},
-			"Sent the user a screenshot of " + about + ".\nIt appears in your reply, so don't describe it at length.", nil
+		return s.deliver(pic, about+".")
 	}
 	address := ""
 	if a.URL != "" || !s.Live.hasPage() {
@@ -112,14 +108,39 @@ func (s Session) sendShot(ctx context.Context, a arguments) (*store.Shot, string
 	if err != nil {
 		return nil, "", err
 	}
-	id, err := s.SendShot(pic.Data, pic.Mime, a.Text)
+	return s.deliver(pic, "the "+about)
+}
+
+// deliver saves a screenshot for the user and words the result for the model.
+//
+// A model that can see pictures gets the same one back, so that what it says
+// about it comes from the picture. It doesn't write a caption: that was
+// written before the picture existed, so it was a guess shown to the user as
+// fact. The caption is the page's or window's own title.
+func (s Session) deliver(pic picture, about string) (*store.Shot, string, error) {
+	id, err := s.SendShot(pic.Data, pic.Mime, pic.Title)
 	if err != nil {
 		return nil, "", fmt.Errorf("the screenshot couldn't be saved: %v", err)
 	}
-	return &store.Shot{File: id, Caption: a.Text, Width: pic.Width, Height: pic.Height},
-		"Sent the user a screenshot of the " + about + "\nIt appears in your reply, so don't describe it at length.", nil
+	seen := ""
+	if s.Vision {
+		if img, _, err := image.Decode(bytes.NewReader(pic.Data)); err == nil {
+			seen, _ = modelPicture(img)
+		}
+	}
+	out := "Sent the user a screenshot of " + about + "\nIt is in your reply. "
+	if seen != "" {
+		s.Live.mu.Lock()
+		s.Live.shot = seen
+		s.Live.mu.Unlock()
+		out += "The same picture is attached here: look at it before you write anything about it. Say only what you can see in it, and if it doesn't show what the user asked for, say that, or fix it and send another."
+	} else {
+		out += "You can't see it, so don't say what it shows."
+	}
+	return &store.Shot{File: id, Caption: pic.Title, Width: pic.Width, Height: pic.Height}, out, nil
 }
 
+// page runs open_page, click_page, type_page and choose_file.
 func (s Session) page(ctx context.Context, name string, a arguments) (string, error) {
 	if !s.canStart() || browserPath() == "" {
 		return "", errors.New("pages can't be looked at in this chat")

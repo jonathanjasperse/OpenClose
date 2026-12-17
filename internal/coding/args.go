@@ -98,7 +98,6 @@ func decodeArgs(tool, raw string) (arguments, error) {
 	case "send_screenshot":
 		a.URL = strings.TrimSpace(text(pick("url", "page", "address", "link", "href", "path")))
 		a.Window = strings.TrimSpace(text(pick("window", "window_title", "app_window")))
-		a.Text = strings.Join(strings.Fields(text(pick("caption", "description", "title", "note", "text", "message"))), " ")
 		a.Whole = truthy(pick("whole_page", "full_page", "whole", "full", "entire_page", "fullpage"))
 	case "click_page":
 		a.Element = strings.TrimSpace(text(pick("element", "target", "ref", "number", "index", "selector", "text", "button", "link", "label")))
@@ -109,6 +108,12 @@ func decodeArgs(tool, raw string) (arguments, error) {
 	case "choose_file":
 		a.Element = strings.TrimSpace(text(pick("element", "target", "ref", "number", "index", "selector", "button", "field", "input", "label")))
 		for _, p := range list(pick("path", "paths", "file", "files", "file_path", "filepath", "filename")) {
+			if p = cleanPath(p); p != "" {
+				a.Paths = append(a.Paths, p)
+			}
+		}
+	case "save_to_project":
+		for _, p := range list(pick("paths", "files", "file_paths", "path", "file")) {
 			if p = cleanPath(p); p != "" {
 				a.Paths = append(a.Paths, p)
 			}

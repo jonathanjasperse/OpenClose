@@ -232,7 +232,7 @@ func TestTheAIIsToldWhatCommandsCanDownload(t *testing.T) {
 	if got := s.Instructions(); !strings.Contains(got, "PyPI") || !strings.Contains(got, "kept for later commands") {
 		t.Errorf("the instructions don't say what can be downloaded:\n%s", got)
 	}
-	if got := describe(s); !strings.Contains(got, "package sites") || !strings.Contains(got, "install and build in one command") || !strings.Contains(got, `"minutes"`) {
+	if got := describe(s); !strings.Contains(got, "package sites") || !strings.Contains(got, "builds or installs is there for the next") || !strings.Contains(got, `"minutes"`) {
 		t.Errorf("run_command doesn't offer downloads and more time: %s", got)
 	}
 }

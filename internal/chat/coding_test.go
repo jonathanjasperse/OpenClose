@@ -142,9 +142,14 @@ func TestPastStepsAreRealCalls(t *testing.T) {
 	if r := fmt.Sprint(msgs[len(msgs)-3].Content); len(r) > 420 {
 		t.Fatalf("result not cut short: %d", len(r))
 	}
-	// The older steps stay as notes after the reply's text.
-	text := fmt.Sprint(msgs[len(msgs)-2].Content)
-	if !strings.HasPrefix(text, "Fixed it.") || !strings.Contains(text, "read_file 1/index.html") || strings.Contains(text, "edit_file") {
+	// The older steps are noted in the user's turn, so the reply holds only
+	// the model's own words.
+	asked := fmt.Sprint(msgs[len(msgs)-9].Content)
+	if !strings.HasPrefix(asked, "Fix the notes") || !strings.Contains(asked, stepsNote) ||
+		!strings.Contains(asked, "read_file 1/index.html → <svg>") || strings.Contains(asked, "edit_file") {
+		t.Fatalf("user's turn %q", asked)
+	}
+	if text := fmt.Sprint(msgs[len(msgs)-2].Content); text != "Fixed it." {
 		t.Fatalf("reply text %q", text)
 	}
 

@@ -508,7 +508,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 			send = append(send, llama.Message{Role: "user", Content: finishNote})
 		}
 		tagParser := &thinkTags{}
-		cutter := &callCut{}
+		cutter := &callCut{steps: chat.Coding}
 		// A generation that falls into a loop is stopped, and its text cut
 		// back to one pass through the loop.
 		roundCtx, endRound := context.WithCancel(ctx)
@@ -585,8 +585,10 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		}
 		endRound()
 		// A call on the last step can't be run, whether it came through as
-		// text or the engine read it anyway.
-		if !looped && (cutter.cut && len(res.ToolCalls) == 0 || last && len(res.ToolCalls) > 0) {
+		// text or the engine read it anyway. Step notes copied after a real
+		// answer are just left out.
+		unread := cutter.cut && !(cutter.copied && content.Len() > roundStart)
+		if !looped && (unread && len(res.ToolCalls) == 0 || last && len(res.ToolCalls) > 0) {
 			switch {
 			case !last:
 				overran = "unread"
@@ -855,17 +857,27 @@ func (s *Service) buildMessages(chat store.Chat, userIdx int, current string, st
 			// tools. Shown only as prose, it goes on to narrate steps it never
 			// takes. Older steps stay short notes.
 			older := m.Actions
+			said := withoutCalls(m.Content)
 			if chat.Coding {
 				var calls []llama.Message
 				calls, older = pastCalls(i, m.Actions)
+				// The older steps are noted in the user's turn, as the app's
+				// record. Written into the reply, they looked like its own
+				// words, and the model went on to write more of them.
+				if notes := actionNotes(older, 1400); notes != "" {
+					note := stepsNote + notes
+					add("user", note, estimateTokens(note))
+				}
+				older = nil
 				for _, c := range calls {
 					msgs = append(msgs, c)
 					est += toolMsgTokens(c)
 				}
+				said = withoutSteps(m.Content)
 			}
 			// Replies saved before calls written as text were hidden may
 			// still hold one. Don't show the model that as an example.
-			text := withoutCalls(m.Content) + actionNotes(older, 1400) + undoneNote(m)
+			text := said + actionNotes(older, 1400) + undoneNote(m)
 			if len(m.Files) > 0 {
 				text = sheetBlockRe.ReplaceAllString(text, "[Spreadsheet saved as "+m.Files[0].Name+"]")
 			}

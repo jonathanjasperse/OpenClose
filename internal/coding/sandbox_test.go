@@ -75,6 +75,10 @@ func TestRunCommandWorksOnACopy(t *testing.T) {
 	if !strings.HasPrefix(out, "Passed (exit code 0)") || !strings.Contains(out, "hello") {
 		t.Fatal(out)
 	}
+	// It says what the command made is not in the project.
+	if !strings.Contains(out, "this made c.txt.") || !strings.Contains(out, "The user's project doesn't have it") {
+		t.Fatal(out)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "a.txt")); err != nil {
 		t.Fatal("the command deleted a file in the project itself")
 	}
@@ -115,7 +119,7 @@ func TestRunCommandCantChangeOtherFiles(t *testing.T) {
 
 func TestRunCommandStopsWhenTheReplyDoes(t *testing.T) {
 	needSandbox(t)
-	_, dir := project(t, map[string]string{"a.txt": "a\n"})
+	s, dir := project(t, map[string]string{"a.txt": "a\n"})
 	cmd := "sleep 30"
 	if runtime.GOOS == "windows" {
 		cmd = "ping -n 30 127.0.0.1 >nul"
@@ -123,7 +127,7 @@ func TestRunCommandStopsWhenTheReplyDoes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := runHere(ctx, dir, ".", cmd, 12000, 0, false); err == nil {
+	if _, err := runHere(ctx, nil, s.Folders[0], dir, ".", cmd, 12000, 0, false); err == nil {
 		t.Fatal("a stopped command reported success")
 	}
 	if d := time.Since(start); d > 10*time.Second {

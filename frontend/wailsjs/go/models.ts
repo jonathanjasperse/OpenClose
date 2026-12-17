@@ -837,6 +837,7 @@ export namespace store {
 	    removed: number;
 	    diff?: string;
 	    clipped?: boolean;
+	    size?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Change(source);
@@ -851,10 +852,12 @@ export namespace store {
 	        this.removed = source["removed"];
 	        this.diff = source["diff"];
 	        this.clipped = source["clipped"];
+	        this.size = source["size"];
 	    }
 	}
 	export class Action {
 	    change?: Change;
+	    changes?: Change[];
 	    detail?: string;
 	    label: string;
 	    result: string;
@@ -869,6 +872,7 @@ export namespace store {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.change = this.convertValues(source["change"], Change);
+	        this.changes = this.convertValues(source["changes"], Change);
 	        this.detail = source["detail"];
 	        this.label = source["label"];
 	        this.result = source["result"];

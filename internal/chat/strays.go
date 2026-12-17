@@ -1,6 +1,10 @@
 package chat
 
-import "strings"
+import (
+	"strings"
+
+	"openclose/internal/coding"
+)
 
 // callStarts are how the models' own formats begin a tool call. The engine
 // turns these into real calls when tools are offered. When they aren't (the
@@ -12,12 +16,48 @@ var callStarts = []string{"<tool_call>", "<tool_calls>", "<function=", "<|tool_c
 // a tool call. From there on nothing more is shown. A call is only recognized
 // at the start of a line and outside a ``` code block, so an answer that
 // talks about these tags still shows in full.
+//
+// With steps, as in coding mode, it also stops at a line copied from the app's
+// notes of earlier steps, such as "open_page → Page …": a small model that has
+// read them may write them instead of answering, or after its answer.
 type callCut struct {
 	text    string // this round's text so far
 	shown   int    // how much of it has been let through
 	midLine bool   // part of the current line was let through
 	fence   bool   // inside a ``` code block
 	cut     bool   // a call started: nothing more is shown
+	steps   bool   // stop at copied step notes too
+	copied  bool   // what was cut is a copied note, not a call
+}
+
+// toolLines are how a line of the app's step notes begins.
+var toolLines = func() []string {
+	var out []string
+	for _, name := range coding.ToolNames() {
+		out = append(out, name+" ")
+	}
+	return out
+}()
+
+// startsStep reports whether line is a copy of a step note: a tool's name,
+// what it was used on, and an arrow before the result.
+func startsStep(line string) bool {
+	for _, m := range toolLines {
+		if strings.HasPrefix(line, m) {
+			return strings.Contains(line[len(m)-1:], " → ")
+		}
+	}
+	return false
+}
+
+// mayStartStep reports whether more text could still make line a step note.
+func mayStartStep(line string) bool {
+	for _, m := range toolLines {
+		if strings.HasPrefix(line, m) || strings.HasPrefix(m, line) {
+			return true
+		}
+	}
+	return false
 }
 
 func startsCall(line string) bool {
@@ -60,9 +100,13 @@ func (c *callCut) feed(t string) string {
 				c.cut = true
 				break
 			}
-			// Wait for the rest of a line that may still turn into a call or
-			// a code block's fence.
-			if nl < 0 && ((!c.fence && mayStartCall(lead)) || strings.HasPrefix("```", lead)) {
+			if c.steps && !c.fence && startsStep(lead) {
+				c.cut, c.copied = true, true
+				break
+			}
+			// Wait for the rest of a line that may still turn into a call, a
+			// step note or a code block's fence.
+			if nl < 0 && ((!c.fence && (mayStartCall(lead) || c.steps && mayStartStep(lead))) || strings.HasPrefix("```", lead)) {
 				break
 			}
 			if strings.HasPrefix(lead, "```") {
@@ -99,8 +143,12 @@ var overranNotes = map[string]string{
 
 // withoutCalls is text with any tool call written into it, and everything
 // after, taken out.
-func withoutCalls(text string) string {
-	c := &callCut{}
+func withoutCalls(text string) string { return cutText(&callCut{}, text) }
+
+// withoutSteps is withoutCalls for a coding reply: copied step notes go too.
+func withoutSteps(text string) string { return cutText(&callCut{steps: true}, text) }
+
+func cutText(c *callCut, text string) string {
 	shown := c.feed(text) + c.flush()
 	if c.cut {
 		return strings.TrimSpace(shown)

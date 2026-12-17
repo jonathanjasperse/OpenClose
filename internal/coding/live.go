@@ -1,9 +1,9 @@
 package coding
 
-// Live is what runs while one reply is written: apps the AI started with
-// start_app, each in its own copy of a project, and the browser it looks at
-// them with. The chat closes it when the reply ends, which stops them all
-// and deletes the copies.
+// Live is what lasts while one reply is written: the copies of projects that
+// commands run in, apps the AI started with start_app from them, and the
+// browser it looks at them with. The chat closes it when the reply ends, which
+// stops them all and deletes the copies.
 
 import (
 	"context"
@@ -22,6 +22,7 @@ import (
 
 type Live struct {
 	mu      sync.Mutex
+	copies  map[string]*box // by project ID, see copies.go
 	apps    map[string]*app // by project ID
 	last    *app            // the one started most recently
 	browser *browser
@@ -45,7 +46,7 @@ type Live struct {
 	Libraries bool
 }
 
-func NewLive() *Live { return &Live{apps: map[string]*app{}} }
+func NewLive() *Live { return &Live{copies: map[string]*box{}, apps: map[string]*app{}} }
 
 type app struct {
 	project string
@@ -56,14 +57,14 @@ type app struct {
 	seen    int64 // how much of its output the model has seen
 }
 
-// Close stops every app, REAPER and the browser, and deletes their copies.
+// Close stops every app, REAPER and the browser, and deletes the copies.
 func (l *Live) Close() {
 	if l == nil {
 		return
 	}
 	l.mu.Lock()
-	apps, br, rp, d := l.apps, l.browser, l.reaper, l.desk
-	l.apps, l.browser, l.last, l.reaper, l.desk, l.closed = map[string]*app{}, nil, nil, nil, nil, true
+	copies, apps, br, rp, d := l.copies, l.apps, l.browser, l.reaper, l.desk
+	l.copies, l.apps, l.browser, l.last, l.reaper, l.desk, l.closed = map[string]*box{}, map[string]*app{}, nil, nil, nil, nil, true
 	l.mu.Unlock()
 	if br != nil {
 		br.close()
@@ -75,12 +76,13 @@ func (l *Live) Close() {
 		a.stop()
 	}
 	d.close()
+	for _, b := range copies {
+		b.remove()
+	}
 }
 
-func (a *app) stop() {
-	a.proc.stop()
-	a.box.remove()
-}
+// stop ends the app's programs. Its copy stays for the reply.
+func (a *app) stop() { a.proc.stop() }
 
 // TakeShot gives the newest screenshot as a data URL, once.
 func (l *Live) TakeShot() string {
@@ -94,43 +96,10 @@ func (l *Live) TakeShot() string {
 	return s
 }
 
-// mirror copies a change the AI saved in a project into the copy its app
-// runs from, so the app picks it up as it would in the real folder. A nil
-// content removes the file.
-func (l *Live) mirror(project, rel string, content *string) {
-	if l == nil {
-		return
-	}
-	l.mu.Lock()
-	a := l.apps[project]
-	l.mu.Unlock()
-	if a == nil {
-		return
-	}
-	l.mu.Lock()
-	l.stale = true
-	l.mu.Unlock()
-	// The app can change its copy, links included, so the change goes in
-	// through a root that refuses any path leading out of the copy. The
-	// root is the run's own folder, which the app can't replace.
-	root, err := os.OpenRoot(a.box.root)
-	if err != nil {
-		return
-	}
-	defer root.Close()
-	name := filepath.Join("project", filepath.FromSlash(rel))
-	if content == nil {
-		_ = root.Remove(name)
-		return
-	}
-	_ = root.MkdirAll(filepath.Dir(name), 0o700)
-	_ = root.WriteFile(name, []byte(*content), 0o600)
-}
-
 // appWait is how long start_app waits for an app to show its address.
 const appWait = 60 * time.Second
 
-// start runs command in a fresh copy of the project dir (folder sub of it),
+// start runs command in the reply's copy of the project dir (folder sub of it),
 // replacing the app already running from that project, and waits until it
 // answers at a web address, stops, or a minute has passed.
 func (l *Live) start(ctx context.Context, project, dir, sub, command string, budget int, packages bool) (string, error) {
@@ -148,19 +117,17 @@ func (l *Live) start(ctx context.Context, project, dir, sub, command string, bud
 	if old != nil {
 		old.stop()
 	}
-	b, err := newBox(dir, packages)
+	b, err := l.copyFor(project, dir, packages)
 	if err != nil {
 		return "", err
 	}
 	work := filepath.Join(b.work, filepath.FromSlash(sub))
 	if info, err := os.Stat(work); err != nil || !info.IsDir() {
-		b.remove()
 		return "", errors.New("that folder isn't in the project. Give the project number, e.g. 1, or a folder in it, e.g. 1/frontend")
 	}
 	port := freePort()
 	p, err := l.startApp(b, work, command, commandEnv(b, false, port))
 	if err != nil {
-		b.remove()
 		return "", err
 	}
 	a := &app{project: project, box: b, proc: p, command: command}
@@ -193,7 +160,7 @@ func (l *Live) start(ctx context.Context, project, dir, sub, command string, bud
 		l.mu.Unlock()
 		missing := "If something it needs isn't installed, tell the user what to install: nothing can be installed from here."
 		if packages {
-			missing = "If a package it needs is missing, install it in the same command, e.g. npm install && npm run dev, since each start uses a fresh copy. If a program must be installed on the computer itself, tell the user."
+			missing = "If a package it needs is missing, install it first, e.g. with run_command npm install, and start it again: what commands install stays in your copy until your reply ends. If a program must be installed on the computer itself, tell the user."
 		}
 		text += refusedNote(b)
 		a.stop()
@@ -604,6 +571,7 @@ func (l *Live) snap(ctx context.Context, address string, whole bool) (picture, s
 	if err != nil {
 		return picture{}, "", err
 	}
+	pic.Title = v.Title
 	title := v.Title
 	if title == "" {
 		title = "untitled"

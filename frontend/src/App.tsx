@@ -153,7 +153,7 @@ export default function App() {
             api.getChat(e.chatId).then((c) => { if (chatIdRef.current === c.id) setChat(c); }).catch(() => {});
           }
           api.listChats("").then((l) => setChats(l ?? []));
-          if (e.message?.actions?.some((a) => a.change)) refreshHistory();
+          if (e.message?.actions?.some((a) => a.change || a.changes)) refreshHistory();
           // Send the next waiting message for this chat, if any.
           setTimeout(() => flushRef.current(e.chatId), 30);
           return;

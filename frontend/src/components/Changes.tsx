@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { Action, Change } from "../lib/types";
 import { diffRows, groupChanges, plural, summarizeChanges } from "../lib/changes";
+import { size } from "../lib/format";
 import { IChevron, IEdit, IMove, IPlus, ITrash } from "./Icons";
 import { UndoButtons, useUndo } from "./History";
 import { highlight, languageOfPath } from "../lib/highlight";
@@ -60,7 +61,7 @@ export function Changes({ actions, reply }: { actions?: Action[]; reply?: string
           <FilePath path={f.path} />
           {back ? <span className="change-tag">Undone</span>
             : f.kind !== "edit" && <span className="change-tag">{tags[f.kind]}</span>}
-          <Counts added={f.added} removed={f.removed} />
+          {f.size ? <span className="counts">{size(f.size)}</span> : <Counts added={f.added} removed={f.removed} />}
           <IChevron size={15} className="chev" />
         </button>
         {shown && f.changes.map((c, i) => <div key={i}>
@@ -93,6 +94,7 @@ export function DiffView({ change }: { change: Change }) {
         </div>)}
     </div></div>
     {change.clipped && <div className="diff-note">This change is long, so only its first part is shown.</div>}
-    {!rows.length && <div className="diff-note">{change.kind === "move" ? `Moved here from ${change.from ?? "another place"}, unchanged.` : "This file is empty."}</div>}
+    {!rows.length && <div className="diff-note">{change.kind === "move" ? `Moved here from ${change.from ?? "another place"}, unchanged.`
+      : change.size ? `${size(change.size)}, not shown line by line.` : "This file is empty."}</div>}
   </div>;
 }

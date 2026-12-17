@@ -38,7 +38,7 @@ func TestScreenshotsAreSentToTheUser(t *testing.T) {
 	var got []sent
 	l := NewLive()
 	defer l.Close()
-	s := Session{Permission: "yolo", Live: l, SendShot: func(data []byte, mime, caption string) (string, error) {
+	s := Session{Permission: "yolo", Live: l, Vision: true, SendShot: func(data []byte, mime, caption string) (string, error) {
 		got = append(got, sent{data, mime, caption})
 		return "file" + string(rune('0'+len(got))), nil
 	}}
@@ -66,12 +66,18 @@ func TestScreenshotsAreSentToTheUser(t *testing.T) {
 		t.Errorf("sent a screenshot of nothing: %s", out)
 	}
 
-	out, w, h, file := call(map[string]any{"url": srv.URL + "/", "caption": "  The   home page "})
+	out, w, h, file := call(map[string]any{"url": srv.URL + "/", "caption": "A page with a large red planet"})
 	if file != "file1" || !strings.Contains(out, `Sent the user a screenshot of the page "Home"`) || !strings.Contains(out, "boom") {
 		t.Fatalf("first screenshot: %s (%s)", out, file)
 	}
-	if got[0].mime != "image/png" || got[0].caption != "The home page" {
+	// The caption is the page's own title, not words written before the
+	// picture existed.
+	if got[0].mime != "image/png" || got[0].caption != "Home" {
 		t.Errorf("first screenshot: %s %q", got[0].mime, got[0].caption)
+	}
+	// The model is shown the picture it sent, and told to go by it.
+	if seen := l.TakeShot(); !strings.HasPrefix(seen, "data:image/jpeg;base64,") || !strings.Contains(out, "look at it before you write anything about it") {
+		t.Errorf("the model wasn't shown the picture: %.40q, %s", seen, out)
 	}
 	// What fits on screen, drawn sharper than the page's own size.
 	if w != pageWidth*3/2 || h != pageHeight*3/2 {
@@ -95,6 +101,12 @@ func TestScreenshotsAreSentToTheUser(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(names, " "), "send_screenshot") || !strings.Contains(s.testing(), "send_screenshot") {
 		t.Errorf("not offered: %v", names)
+	}
+	// A model that can't see pictures is told not to say what it shows.
+	s.Vision = false
+	l.TakeShot()
+	if out, _, _, _ := call(map[string]any{}); l.TakeShot() != "" || !strings.Contains(out, "don't say what it shows") {
+		t.Errorf("without vision: %s", out)
 	}
 	s.SendShot = nil
 	for _, tl := range s.Tools() {

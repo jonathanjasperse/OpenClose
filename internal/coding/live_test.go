@@ -171,7 +171,7 @@ func TestMirrorStaysInTheCopy(t *testing.T) {
 		t.Skip("can't make links here:", err)
 	}
 	l := NewLive()
-	l.apps["p"] = &app{box: &box{root: root, work: work}}
+	l.copies["p"] = &box{root: root, work: work, have: map[string]fileStamp{}}
 	text := "changed"
 	l.mirror("p", "out/x.txt", &text)
 	l.mirror("p", "src/y.txt", &text)

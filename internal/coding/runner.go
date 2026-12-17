@@ -83,8 +83,9 @@ func run(ctx context.Context, project, image, command string) (string, error) {
 		_ = docker(stop, "rm", "-f", name).Run()
 		return "", errors.New("command stopped or reached the 90 second limit")
 	}
+	const gone = "[This ran in a copy of the project that is now deleted: the user's project has nothing it made or changed, and your next command starts without it.]\n"
 	if err != nil {
-		return "Command failed (" + err.Error() + ")\n" + out.String(), nil
+		return "Command failed (" + err.Error() + ")\n" + gone + out.String(), nil
 	}
-	return "Command passed\n" + out.String(), nil
+	return "Command passed\n" + gone + out.String(), nil
 }

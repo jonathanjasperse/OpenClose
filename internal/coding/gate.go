@@ -116,6 +116,13 @@ func (g *gate) close() {
 	}
 }
 
+// forget clears the sites refused so far, so the next run reports its own.
+func (g *gate) forget() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refused = nil
+}
+
 // refusedSites are the sites the gate refused, each once.
 func (g *gate) refusedSites() []string {
 	g.mu.Lock()

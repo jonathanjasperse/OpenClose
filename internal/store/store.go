@@ -64,15 +64,20 @@ type Change struct {
 	Added   int    `json:"added"`
 	Removed int    `json:"removed"`
 	Diff    string `json:"diff,omitempty"`
-	Clipped bool   `json:"clipped,omitempty"` // Diff stops early; the counts still cover everything
+	Clipped bool   `json:"clipped,omitempty"`
+	// Size is set for a file shown by its size, not line by line, such as a
+	// built program.
+	Size int64 `json:"size,omitempty"` // Diff stops early; the counts still cover everything
 }
 
 type Action struct {
 	Change *Change `json:"change,omitempty"`
-	Detail string  `json:"detail,omitempty"`
-	Label  string  `json:"label"`
-	Result string  `json:"result"`
-	Shot   *Shot   `json:"shot,omitempty"`
+	// Changes are the files one call saved into the project.
+	Changes []Change `json:"changes,omitempty"`
+	Detail  string   `json:"detail,omitempty"`
+	Label   string   `json:"label"`
+	Result  string   `json:"result"`
+	Shot    *Shot    `json:"shot,omitempty"`
 	// Tool and Args are the call the AI made, with long text in the
 	// arguments shortened, so later replies can be shown it as a real call.
 	Tool string `json:"tool,omitempty"`

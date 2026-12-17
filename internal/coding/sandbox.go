@@ -1,7 +1,7 @@
 package coding
 
-// Commands the AI runs, and apps it starts, run on this computer in a fresh
-// copy of the project made for them, never in the folder itself. Each
+// Commands the AI runs, and apps it starts, run on this computer in a copy of
+// the project made for the reply (see copies.go), never in the folder itself. Each
 // platform's sandbox file keeps them from changing anything outside that copy
 // and a cache folder: a low-integrity process in a job on Windows, a sandbox
 // profile on macOS and bubblewrap on Linux. Their tools are set not to
@@ -35,7 +35,7 @@ import (
 // more, up to longestCommand, for a big build or a first download.
 const commandLimit, longestCommand = 3 * time.Minute, 30 * time.Minute
 
-// runsDir holds the copies, which are deleted after each run, and the
+// runsDir holds the copies, which are deleted when their reply ends, and the
 // caches that tools keep between runs.
 func runsDir() string { return paths.RunsDir() }
 
@@ -45,6 +45,10 @@ type box struct {
 	work  string   // the copy of the project
 	links []string // links to the project's dependency folders
 	gate  *gate    // where its downloads go, when it may download packages
+	// have is the project's files as the copy has them, by slash path, and
+	// synced when they were last brought up to date.
+	have   map[string]fileStamp
+	synced time.Time
 }
 
 var sweep sync.Once
@@ -57,7 +61,7 @@ func newBox(project string, packages bool) (*box, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &box{root: root, work: filepath.Join(root, "project")}
+	b := &box{root: root, work: filepath.Join(root, "project"), have: map[string]fileStamp{}, synced: time.Now()}
 	if packages {
 		if b.gate, err = openGate(); err != nil {
 			b.remove()
@@ -70,9 +74,9 @@ func newBox(project string, packages bool) (*box, error) {
 			return nil, errors.New("could not prepare a copy of the project. The computer may be out of space")
 		}
 	}
-	if err := copyProject(project, b.work, &b.links); err != nil {
+	if err := copyProject(project, b.work, &b.links, func(rel string, info fs.FileInfo) { b.have[rel] = stampOf(info) }); err != nil {
 		b.remove()
-		return nil, errors.New("could not copy the project to run it. It needs to be under 512 MB with fewer than 30,000 files, not counting dependency folders")
+		return nil, errCopy
 	}
 	// Only now, with the copy complete, may sandboxed programs change it, so
 	// none can slip a link into it while it is being filled.
@@ -166,7 +170,7 @@ func cacheDir() string {
 // copyProject copies a project for a run. Dependency folders such as
 // node_modules are linked rather than copied: they are often huge, and the
 // sandbox only lets the run read them.
-func copyProject(source, dst string, links *[]string) error {
+func copyProject(source, dst string, links *[]string, copied func(rel string, info fs.FileInfo)) error {
 	return snapshotWith(source, dst, func(rel string) {
 		real := filepath.Join(source, filepath.FromSlash(rel))
 		into := filepath.Join(dst, filepath.FromSlash(rel))
@@ -181,7 +185,7 @@ func copyProject(source, dst string, links *[]string) error {
 				*links = append(*links, into)
 			}
 		}
-	})
+	}, copied)
 }
 
 // dependencyDir says whether a folder the copy leaves out should be linked
@@ -324,22 +328,40 @@ type exitError int
 func (e exitError) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 func (e exitError) ExitCode() int { return int(e) }
 
-// runHere runs a command in a fresh copy of a project, in folder sub of it,
+// runHere runs a command in the reply's copy of a project, in folder sub of it,
 // and says how it went with what it printed. It may take limit, and with
 // packages it may download from package sites.
-func runHere(ctx context.Context, project, sub, command string, budget int, limit time.Duration, packages bool) (string, error) {
+func runHere(ctx context.Context, live *Live, project, dir, sub, command string, budget int, limit time.Duration, packages bool) (string, error) {
 	limit = min(max(limit, commandLimit), longestCommand)
-	b, err := newBox(project, packages)
+	if live == nil { // no reply to keep the copy for, as in tests
+		live = NewLive()
+		defer live.Close()
+	}
+	b, err := live.copyFor(project, dir, packages)
 	if err != nil {
 		return "", err
 	}
-	defer b.remove()
-	dir := filepath.Join(b.work, filepath.FromSlash(sub))
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+	folder := filepath.Join(b.work, filepath.FromSlash(sub))
+	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
 		return "", errors.New("that folder isn't in the project. Give the project number, e.g. 1, or a folder in it, e.g. 1/frontend")
 	}
-	text, _, err := runIn(ctx, b, dir, command, budget, limit)
-	return text, err
+	before := stamps(b.work)
+	// The room left is for the notes about what the run leaves behind.
+	text, passed, err := runIn(ctx, b, folder, command, budget-800, limit)
+	if err != nil {
+		return "", err
+	}
+	// They go right after the first line, so they are still there when the
+	// result is cut short for later replies.
+	note := leftBehind(b.work, dir, before)
+	if !passed && live.running(project) {
+		note = strings.TrimPrefix(note+"\n[The app you started from this copy is still running. If the command couldn't replace its files, start it again with the build in the same command, which stops the old one first.]", "\n")
+	}
+	if note != "" {
+		head, rest, _ := strings.Cut(text, "\n")
+		text = head + "\n" + note + "\n" + rest
+	}
+	return text, nil
 }
 
 // runIn runs a command in dir, a folder of the box's copy, and says how it

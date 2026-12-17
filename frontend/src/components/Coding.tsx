@@ -95,7 +95,7 @@ export function Projects({ p }: { p: ComposerProps }) {
       onPick={(v) => v === "yolo" ? setConfirm(true) : onMode({ ...mode, permission: v as Permission })} />
     {history && <HistoryList projects={projects} close={() => setHistory(false)} />}
     {confirm && <Dialog title="Allow automatic changes?" close={() => setConfirm(false)}>
-      <p>YOLO lets the AI create, edit and delete files in the chosen folders without asking. It can also run the project's tests and start the project to try it in a browser, using a temporary copy on this computer that can't change your files or install anything on your computer. You can undo its changes afterwards. It resets when you open another conversation or change folders.</p>
+      <p>YOLO lets the AI create, edit and delete files in the chosen folders without asking. It can also run the project's tests and start the project to try it in a browser, using a temporary copy on this computer that can't change your files or install anything on your computer, and save files it builds there into your project. You can undo its changes afterwards. It resets when you open another conversation or change folders.</p>
       <div className="modal-actions">
         <button className="btn" onClick={() => setConfirm(false)}>Cancel</button>
         <button className="btn primary" onClick={() => { onMode({ ...mode, permission: "yolo" }); setConfirm(false); }}>Enable YOLO</button>

@@ -1123,6 +1123,7 @@ type picture struct {
 	Data          []byte
 	Mime          string
 	Width, Height int
+	Title         string // the page's or window's own title, shown under it
 }
 
 // picture captures the page for the user, sharper than the screenshots the

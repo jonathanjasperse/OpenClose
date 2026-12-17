@@ -83,6 +83,9 @@ func actionNotes(actions []store.Action, limit int) string {
 	return out.String()
 }
 
+// stepsNote comes before the notes of an earlier reply's older steps.
+const stepsNote = "[Kept by the app, not written by the user: earlier steps you took for this request.]"
+
 // pastSteps is how many of an earlier reply's last steps are shown to the
 // model again as real calls.
 const pastSteps = 3

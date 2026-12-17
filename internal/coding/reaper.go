@@ -921,12 +921,12 @@ func (s Session) testPlugin(ctx context.Context, dir, sub string, index int, a a
 	var fsys fs.FS
 	var plugin foundPlugin
 	var err error
+	project := s.Folders[index-1]
 	if a.Command != "" {
-		b, err := newBox(dir, s.Packages)
+		b, err := s.Live.copyFor(project, dir, s.Packages)
 		if err != nil {
 			return "", err
 		}
-		defer b.remove()
 		work := filepath.Join(b.work, filepath.FromSlash(sub))
 		if info, err := os.Stat(work); err != nil || !info.IsDir() {
 			return "", errors.New("that folder isn't in the project. Give the project number, e.g. 1, or a folder in it, e.g. 1/plugin")
@@ -943,26 +943,39 @@ func (s Session) testPlugin(ctx context.Context, dir, sub string, index int, a a
 		if !ok {
 			return "The build didn't succeed, so the plugin wasn't tested.\n" + text, nil
 		}
-		fsys = os.DirFS(b.work)
+		root, err := os.OpenRoot(b.work)
+		if err != nil {
+			return "", errCopy
+		}
+		defer root.Close()
+		fsys = root.FS()
 		found := findPlugins(fsys)
 		if plugin, err = choosePlugin(found, a.Plugin); err != nil {
 			return "The build succeeded, but " + err.Error() + " in what it made. Check where the build puts the VST3 or CLAP plugin.\nBuild output:\n" + text, nil
 		}
 		fmt.Fprintf(&report, "Built in %s.", seconds(time.Since(started)))
 		if plugin.when.Before(started) {
-			report.WriteString(" The build didn't make a new plugin, so this tests the one already in the project.")
+			report.WriteString(" The build didn't make a new plugin, so this tests the one that was there already.")
 		}
 		report.WriteString("\n")
 	} else {
-		root, err := os.OpenRoot(dir)
-		if err != nil {
-			return "", missing
+		// What a command built earlier in this reply first, then the project.
+		places := []string{dir}
+		if b := s.Live.madeCopy(project); b != nil {
+			places = []string{b.work, dir}
 		}
-		defer root.Close()
-		fsys = root.FS()
-		found := findPlugins(fsys)
-		if plugin, err = choosePlugin(found, a.Plugin); err != nil {
-			return "", fmt.Errorf("%v in the project. Give the build command as build to build it first", err)
+		for _, place := range places {
+			root, err := os.OpenRoot(place)
+			if err != nil {
+				return "", missing
+			}
+			defer root.Close()
+			fsys = root.FS()
+			if plugin, err = choosePlugin(findPlugins(fsys), a.Plugin); err == nil {
+				break
+			} else if place == dir {
+				return "", fmt.Errorf("%v in the project. Give the build command as build to build it first", err)
+			}
 		}
 	}
 	modelRel := modelPath(index, plugin.rel)

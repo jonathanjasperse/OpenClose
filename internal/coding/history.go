@@ -28,6 +28,18 @@ import (
 // variable so a test can lower it.)
 var keep = 200
 
+// Saving built files can make the history big. Over historyLimit, the oldest
+// replies holding more than bigReply are forgotten too. (Variables so a test
+// can lower them.)
+var (
+	historyLimit int64 = 2 << 30
+	bigReply     int64 = 16 << 20
+)
+
+// maxUndo is the biggest file undo handles. Everything the AI writes is
+// smaller, so a bigger file has been changed by someone else.
+const maxUndo = 256 << 20
+
 func historyDir() string { return paths.Sub("files", "history") }
 
 // Step is one file change.
@@ -107,11 +119,30 @@ func loadAll() []*batch {
 	return out
 }
 
-// prune forgets the oldest replies beyond keep.
-func prune() {
+// prune forgets the oldest replies beyond keep, then, while the history is
+// over historyLimit, the oldest ones holding big files. The reply current is
+// never forgotten.
+func prune(current string) {
 	all := loadAll()
-	for i := 0; i < len(all)-keep; i++ {
-		_ = os.RemoveAll(filepath.Join(historyDir(), all[i].ID))
+	for ; len(all) > keep; all = all[1:] {
+		_ = os.RemoveAll(filepath.Join(historyDir(), all[0].ID))
+	}
+	sizes := make([]int64, len(all))
+	var total int64
+	for i, b := range all {
+		items, _ := os.ReadDir(filepath.Join(historyDir(), b.ID))
+		for _, item := range items {
+			if info, err := item.Info(); err == nil {
+				sizes[i] += info.Size()
+			}
+		}
+		total += sizes[i]
+	}
+	for i := 0; i < len(all) && total > historyLimit; i++ {
+		if sizes[i] > bigReply && all[i].ID != current {
+			_ = os.RemoveAll(filepath.Join(historyDir(), all[i].ID))
+			total -= sizes[i]
+		}
 	}
 }
 
@@ -169,50 +200,89 @@ func tidy(dir string, steps []Step) {
 // file (nil for no file). Call with changeMu held. The returned drop takes
 // the step back out if the change then fails.
 func record(reply, chat string, st Step, before, after *string) (drop func(), err error) {
+	text := func(t *string) io.Reader {
+		if t == nil {
+			return nil
+		}
+		return strings.NewReader(*t)
+	}
+	_, drop, err = recordFrom(reply, chat, st, text(before), text(after))
+	return drop, err
+}
+
+// recordFrom is record for versions read from files, however big. It also
+// returns the step as written down, whose After names the stored new version.
+func recordFrom(reply, chat string, st Step, before, after io.Reader) (Step, func(), error) {
 	if !validID.MatchString(reply) {
-		return nil, errors.New("missing reply")
+		return st, nil, errors.New("missing reply")
 	}
 	b, err := loadBatch(reply)
 	if errors.Is(err, fs.ErrNotExist) {
 		if err := os.MkdirAll(filepath.Join(historyDir(), reply), 0o700); err != nil {
-			return nil, err
+			return st, nil, err
 		}
 		b = &batch{ID: reply, Chat: chat, Time: time.Now()}
-		defer prune()
+		defer prune(reply)
 	} else if err != nil {
-		return nil, err
+		return st, nil, err
 	}
-	for _, text := range []*string{before, after} {
-		if text == nil {
+	dir := filepath.Join(historyDir(), reply)
+	// clean removes versions no step uses, which may be big.
+	clean := func(steps []Step) {
+		if len(steps) == 0 {
+			_ = os.RemoveAll(dir)
+		} else {
+			tidy(dir, steps)
+		}
+	}
+	kept := b.Steps
+	for _, v := range []struct {
+		from io.Reader
+		hash *string
+	}{{before, &st.Before}, {after, &st.After}} {
+		if v.from == nil {
 			continue
 		}
-		blob := filepath.Join(historyDir(), reply, hashOf(*text))
-		if _, err := os.Stat(blob); err == nil {
-			continue
+		if *v.hash, err = keepVersion(dir, v.from); err != nil {
+			clean(kept)
+			return st, nil, err
 		}
-		if err := os.WriteFile(blob, []byte(*text), 0o600); err != nil {
-			return nil, err
-		}
-	}
-	if before != nil {
-		st.Before = hashOf(*before)
-	}
-	if after != nil {
-		st.After = hashOf(*after)
 	}
 	st.Seq = nextSeq()
 	b.Steps = append(b.Steps, st)
 	if err := b.save(); err != nil {
-		return nil, err
+		clean(kept)
+		return st, nil, err
 	}
 	n := len(b.Steps)
-	return func() {
-		if b.Steps = b.Steps[:n-1]; len(b.Steps) == 0 {
-			_ = os.RemoveAll(filepath.Join(historyDir(), reply))
-		} else {
+	return st, func() {
+		if b.Steps = b.Steps[:n-1]; len(b.Steps) > 0 {
 			_ = b.save()
 		}
+		clean(b.Steps)
 	}, nil
+}
+
+// keepVersion copies one version of a file into a reply's folder, named by
+// its hash, and returns the hash.
+func keepVersion(dir string, from io.Reader) (string, error) {
+	tmp := filepath.Join(dir, store.NewID()+".tmp")
+	file, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp)
+	h := sha256.New()
+	_, err = io.Copy(io.MultiWriter(file, h), from)
+	if err := errors.Join(err, file.Close()); err != nil {
+		return "", err
+	}
+	name := hex.EncodeToString(h.Sum(nil))
+	blob := filepath.Join(dir, name)
+	if _, err := os.Stat(blob); err == nil {
+		return name, nil
+	}
+	return name, os.Rename(tmp, blob)
 }
 
 // Outcome says what an undo or redo did.
@@ -363,11 +433,8 @@ func apply(reply string, st *Step, redo bool) bool {
 					_ = root.Remove(filepath.FromSlash(st.Dirs[i]))
 				}
 			}
-		} else {
-			text, err := os.ReadFile(filepath.Join(historyDir(), reply, to))
-			if err != nil || hashOf(string(text)) != to || save(root, path, string(text), fs.FileMode(st.Mode)) != nil {
-				return false
-			}
+		} else if restore(root, path, reply, to, fs.FileMode(st.Mode)) != nil {
+			return false
 		}
 	}
 	st.Undone = !redo
@@ -384,7 +451,7 @@ func current(root *os.Root, path string) (string, bool) {
 	if err != nil || !info.Mode().IsRegular() {
 		return "", false
 	}
-	if info.Size() > 64<<20 {
+	if info.Size() > maxUndo {
 		return "changed", true
 	}
 	file, err := root.Open(path)
@@ -402,6 +469,22 @@ func current(root *os.Root, path string) (string, bool) {
 // save writes a whole file through a temporary file beside it, so a failure
 // never leaves half a file. Missing folders are made.
 func save(root *os.Root, path, text string, mode fs.FileMode) error {
+	return saveFrom(root, path, strings.NewReader(text), mode, "")
+}
+
+// restore writes back the version of a file kept in a reply's folder.
+func restore(root *os.Root, path, reply, hash string, mode fs.FileMode) error {
+	blob, err := os.Open(filepath.Join(historyDir(), reply, hash))
+	if err != nil {
+		return err
+	}
+	defer blob.Close()
+	return saveFrom(root, path, blob, mode, hash)
+}
+
+// saveFrom is save from a reader, however much it holds. With want, the file
+// is only replaced when what was read has that hash.
+func saveFrom(root *os.Root, path string, from io.Reader, mode fs.FileMode, want string) error {
 	parent := filepath.Dir(path)
 	if err := root.MkdirAll(parent, 0o777); err != nil {
 		return err
@@ -411,8 +494,13 @@ func save(root *os.Root, path, text string, mode fs.FileMode) error {
 	if err != nil {
 		return err
 	}
-	_, err = file.WriteString(text)
-	if err = errors.Join(err, file.Close()); err == nil {
+	h := sha256.New()
+	_, err = io.Copy(io.MultiWriter(file, h), from)
+	err = errors.Join(err, file.Close())
+	if err == nil && want != "" && hex.EncodeToString(h.Sum(nil)) != want {
+		err = errors.New("the content changed while it was being saved")
+	}
+	if err == nil {
 		err = root.Rename(tmp, path)
 	}
 	if err != nil {

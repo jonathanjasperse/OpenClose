@@ -96,7 +96,7 @@ export function DocsSection() {
         </Doc>
 
         <Doc title="Coding tools" note={`The ${docs.codingTools.length} tools a model can use in coding mode, and when it gets each one.`}>
-          <p>Commands, apps and the browser always work on a temporary copy of the project, kept away from the rest of your computer, so only the file tools change your project. Which tools the model gets depends on the mode, on the switches under Coding above, and on what this computer has.</p>
+          <p>Commands, apps and the browser always work on a temporary copy of the project, kept away from the rest of your computer. Your project changes only through the file tools, and through save_to_project, which copies files from that copy into it. Which tools the model gets depends on the mode, on the switches under Coding above, and on what this computer has.</p>
           <Tools tools={docs.codingTools} />
         </Doc>
 

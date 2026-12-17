@@ -1,14 +1,14 @@
 // Turns the file changes a coding reply made into what the chat shows.
 import type { Action, Change } from "./types";
 
-/** Everything one reply did to a single file, in order. */
-export interface FileChanges { path: string; kind: Change["kind"]; added: number; removed: number; changes: Change[] }
+/** Everything one reply did to a single file, in order. `size` is set when
+ *  the file is shown by its size rather than line by line. */
+export interface FileChanges { path: string; kind: Change["kind"]; added: number; removed: number; size?: number; changes: Change[] }
 
 /** Groups a reply's saved file changes by file, keeping first-seen order. */
 export function groupChanges(actions?: Action[]): FileChanges[] {
   const files = new Map<string, FileChanges>();
-  for (const { change: c } of actions ?? []) {
-    if (!c) continue;
+  for (const c of (actions ?? []).flatMap((a) => a.change ? [a.change] : a.changes ?? [])) {
     // A file moved after earlier changes in this reply is listed once, at
     // its new place. A new file stays new wherever it goes.
     const was = c.kind === "move" && c.from ? files.get(c.from) : undefined;
@@ -19,9 +19,10 @@ export function groupChanges(actions?: Action[]): FileChanges[] {
     }
     const f = files.get(c.path);
     if (!f) {
-      files.set(c.path, { path: c.path, kind: c.kind, added: c.added, removed: c.removed, changes: [c] });
+      files.set(c.path, { path: c.path, kind: c.kind, added: c.added, removed: c.removed, size: c.size, changes: [c] });
       continue;
     }
+    f.size = c.size;
     f.added += c.added;
     f.removed += c.removed;
     f.changes.push(c);

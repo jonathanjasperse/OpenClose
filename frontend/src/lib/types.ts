@@ -53,10 +53,10 @@ export interface Mode {
 }
 /** A file the AI created, edited or removed in a project folder. `diff` holds
  *  unified-diff hunks; `clipped` means it stops early (the counts don't). */
-export interface Change { path: string; kind: "create" | "edit" | "delete" | "move"; from?: string; added: number; removed: number; diff?: string; clipped?: boolean }
+export interface Change { path: string; kind: "create" | "edit" | "delete" | "move"; from?: string; added: number; removed: number; diff?: string; clipped?: boolean; size?: number }
 /** A screenshot the AI sent; `file` is its library file, served at /files/<file>. */
 export interface Shot { file: string; caption?: string; width: number; height: number }
-export interface Action { change?: Change; detail?: string; label: string; result: string; shot?: Shot; tool?: string; args?: string }
+export interface Action { change?: Change; changes?: Change[]; detail?: string; label: string; result: string; shot?: Shot; tool?: string; args?: string }
 /** One reply's changes to project folders, in the undo history. `state`
  *  says whether they are all in place, all undone, or some of each. */
 export interface HistoryEntry {

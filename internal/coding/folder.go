@@ -157,11 +157,39 @@ func Forget(id string) error {
 
 // snapshot copies a project into dst for a test run, leaving out what the AI
 // may not see, links, and files over 8 MB. The run never sees the real folder.
-func snapshot(source, dst string) error { return snapshotWith(source, dst, nil) }
+func snapshot(source, dst string) error { return snapshotWith(source, dst, nil, nil) }
 
 // snapshotWith is snapshot that hands each dependency folder it leaves out,
-// such as node_modules or a Python virtual environment, to deps.
-func snapshotWith(source, dst string, deps func(rel string)) error {
+// such as node_modules or a Python virtual environment, to deps, and each file
+// it copies to copied.
+func snapshotWith(source, dst string, deps func(rel string), copied func(rel string, info fs.FileInfo)) error {
+	return walkProject(source, deps, func(root *os.Root, rel string, info fs.FileInfo) error {
+		target := filepath.Join(dst, filepath.FromSlash(rel))
+		if info.IsDir() {
+			return os.Mkdir(target, 0o700)
+		}
+		src, err := root.Open(filepath.FromSlash(rel))
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		file, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600|info.Mode().Perm()&0o100)
+		if err != nil {
+			return err
+		}
+		_, err = io.CopyN(file, src, info.Size())
+		if err = errors.Join(err, file.Close()); err == nil && copied != nil {
+			copied(rel, info)
+		}
+		return err
+	})
+}
+
+// walkProject visits each folder and file that a copy of the project holds:
+// not what the AI may not see, links, special files or files over 8 MB.
+// Dependency folders go to deps instead, when given. It stops with an error
+// over 30,000 entries or 512 MB.
+func walkProject(source string, deps func(rel string), visit func(root *os.Root, rel string, info fs.FileInfo) error) error {
 	root, err := os.OpenRoot(source)
 	if err != nil {
 		return missing
@@ -195,27 +223,14 @@ func snapshotWith(source, dst string, deps func(rel string)) error {
 		if count > 30000 {
 			return errors.New("too many files")
 		}
-		target := filepath.Join(dst, filepath.FromSlash(path))
-		if entry.IsDir() {
-			return os.Mkdir(target, 0o700)
+		if !entry.IsDir() {
+			if !info.Mode().IsRegular() || info.Size() > 8<<20 {
+				return nil
+			}
+			if bytes += info.Size(); bytes > 512<<20 {
+				return errors.New("too large")
+			}
 		}
-		if !info.Mode().IsRegular() || info.Size() > 8<<20 {
-			return nil
-		}
-		bytes += info.Size()
-		if bytes > 512<<20 {
-			return errors.New("too large")
-		}
-		src, err := root.Open(filepath.FromSlash(path))
-		if err != nil {
-			return err
-		}
-		defer src.Close()
-		file, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600|info.Mode().Perm()&0o100)
-		if err != nil {
-			return err
-		}
-		_, err = io.CopyN(file, src, info.Size())
-		return errors.Join(err, file.Close())
+		return visit(root, path, info)
 	})
 }

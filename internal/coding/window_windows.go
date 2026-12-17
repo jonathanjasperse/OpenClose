@@ -913,7 +913,7 @@ func (l *Live) windowShot(which string) (picture, string, error) {
 	if err != nil {
 		return picture{}, "", err
 	}
-	return picture{Data: data, Mime: "image/png", Width: img.Bounds().Dx(), Height: img.Bounds().Dy()}, "window " + windowName(w), nil
+	return picture{Data: data, Mime: "image/png", Width: img.Bounds().Dx(), Height: img.Bounds().Dy(), Title: w.title}, "window " + windowName(w), nil
 }
 
 // editorCheck opens the plugin's window, pictures it, closes it and opens
