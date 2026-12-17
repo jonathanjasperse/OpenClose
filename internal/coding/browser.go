@@ -590,9 +590,50 @@ func (b *browser) outOfReach(raw string) bool {
 // the model doesn't take it for a bug in the project.
 func (b *browser) unreachable(raw string) string {
 	if b.libraries {
-		return "Couldn't load " + raw + ": tests can only reach this computer and code libraries from " + strings.Join(libraryHosts, ", ") + "."
+		msg := "Couldn't load " + raw + ": tests can only reach this computer and code libraries from " + strings.Join(libraryHosts, ", ") + "."
+		// jsDelivr serves files from GitHub too, so a texture, font or data
+		// file there can still be loaded while testing.
+		if mirror := jsDelivrFor(raw); mirror != "" {
+			msg += " jsDelivr serves the same file at " + mirror + ", which tests can reach (up to 20 MB a file)."
+		}
+		return msg
 	}
 	return "Couldn't load " + raw + ": tests can't reach the internet. The user can let pages load code libraries from " + strings.Join(libraryHosts, ", ") + " in Settings."
+}
+
+// jsDelivrFor is the jsDelivr address of a file on GitHub, given as a
+// raw.githubusercontent.com address or a github.com raw or blob page, or ""
+// for any other address.
+func jsDelivrFor(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(u.EscapedPath(), "/"), "/")
+	var user, repo string
+	var rest []string
+	switch strings.ToLower(u.Hostname()) {
+	case "raw.githubusercontent.com":
+		if len(parts) < 4 {
+			return ""
+		}
+		user, repo, rest = parts[0], parts[1], parts[2:]
+		// Newer raw addresses name the branch or tag in full.
+		if len(rest) >= 4 && rest[0] == "refs" && (rest[1] == "heads" || rest[1] == "tags") {
+			rest = rest[2:]
+		}
+	case "github.com", "www.github.com":
+		if len(parts) < 5 || (parts[2] != "raw" && parts[2] != "blob") {
+			return ""
+		}
+		user, repo, rest = parts[0], parts[1], parts[3:]
+	default:
+		return ""
+	}
+	if user == "" || repo == "" || len(rest) < 2 || rest[0] == "" {
+		return ""
+	}
+	return "https://cdn.jsdelivr.net/gh/" + user + "/" + repo + "@" + rest[0] + "/" + strings.Join(rest[1:], "/")
 }
 
 // where is a short place in the page's code, like app.js:12.

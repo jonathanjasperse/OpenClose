@@ -258,12 +258,40 @@ func TestLibrarySitesAreTheOnlyWayOut(t *testing.T) {
 	if msg := b.unreachable("https://fonts.googleapis.com/css"); !strings.Contains(msg, "https://fonts.googleapis.com/css") || !strings.Contains(msg, "unpkg.com") {
 		t.Errorf("with libraries on: %s", msg)
 	}
+	// A file on GitHub is pointed to its copy on jsDelivr.
+	if msg := b.unreachable("https://raw.githubusercontent.com/user/space/main/textures/earth.jpg"); !strings.Contains(msg, "https://cdn.jsdelivr.net/gh/user/space@main/textures/earth.jpg") {
+		t.Errorf("no jsDelivr address: %s", msg)
+	}
+	if strings.Contains(b.unreachable("https://fonts.googleapis.com/css"), "jsDelivr serves") {
+		t.Error("a jsDelivr address for a file not on GitHub")
+	}
 	b.libraries = false
+	if strings.Contains(b.unreachable("https://raw.githubusercontent.com/user/space/main/earth.jpg"), "jsdelivr.net/gh") {
+		t.Error("a jsDelivr address with libraries off")
+	}
 	if !b.outOfReach("https://cdn.jsdelivr.net/npm/pdf-lib") {
 		t.Error("a library site is in reach with libraries off")
 	}
 	if msg := b.unreachable("https://cdn.jsdelivr.net/npm/pdf-lib"); !strings.Contains(msg, "can't reach the internet") || !strings.Contains(msg, "Settings") {
 		t.Errorf("with libraries off: %s", msg)
+	}
+}
+
+func TestJsDelivrFor(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://raw.githubusercontent.com/a/b/main/img/earth.jpg":                 "https://cdn.jsdelivr.net/gh/a/b@main/img/earth.jpg",
+		"https://raw.githubusercontent.com/a/b/refs/heads/dev/earth.jpg":           "https://cdn.jsdelivr.net/gh/a/b@dev/earth.jpg",
+		"https://raw.githubusercontent.com/a/b/refs/tags/v1.2/maps/moon%20map.png": "https://cdn.jsdelivr.net/gh/a/b@v1.2/maps/moon%20map.png",
+		"https://github.com/a/b/raw/main/earth.jpg":                                "https://cdn.jsdelivr.net/gh/a/b@main/earth.jpg",
+		"https://github.com/a/b/blob/1f2e3d/textures/sun.jpg":                      "https://cdn.jsdelivr.net/gh/a/b@1f2e3d/textures/sun.jpg",
+		"https://github.com/a/b":                                                   "",
+		"https://github.com/a/b/tree/main/textures":                                "",
+		"https://raw.githubusercontent.com/a/b/main":                               "",
+		"https://fonts.googleapis.com/css2?family=Inter":                           "",
+	} {
+		if got := jsDelivrFor(raw); got != want {
+			t.Errorf("%s: got %q, want %q", raw, got, want)
+		}
 	}
 }
 
