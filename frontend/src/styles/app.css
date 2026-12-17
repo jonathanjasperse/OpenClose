@@ -1044,6 +1044,9 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.5; }
 .context-info progress { flex: 1; min-width: 40px; width: 0; height: 5px; border-radius: 8px; overflow: hidden; appearance: none; }
 .context-info progress::-webkit-progress-bar { background: #404040; }
 .context-info progress::-webkit-progress-value { background: #efefef; border-radius: 8px; transition: width .2s; }
+/* Green when empty, turning gradually to red as the context fills. Mixed in
+   oklch, so the middle is a clear yellow and not a muddy brown. */
+.context-info progress.ctx-used::-webkit-progress-value { background: color-mix(in oklch, var(--red) calc(var(--used) * 100%), var(--green)); transition: width .2s, background-color .2s; }
 .context-info > div + div progress::-webkit-progress-value { background: #aaa; }
 .review, .code-log { margin-bottom: 14px; overflow-wrap: anywhere; font-size: 13px; }
 .review { padding: 16px; }

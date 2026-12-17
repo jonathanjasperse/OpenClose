@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent } from "react";
 import { Effort, Projects, LoadOptions } from "./Coding";
 import { useDictation } from "./Dictation";
 import type { Mode, Project, Settings, LibFile, ModelInfo, QueuedMessage } from "../lib/types";
@@ -266,7 +266,7 @@ export function Composer(p: ComposerProps) {
       {p.mode.coding && <div className="context-info">
         <div>
           <span>Context {p.usage?.max ? Math.round(pct * 100) + "%" : "· Auto"}</span>
-          <progress aria-label="Context used" value={pct} max={1} />
+          <progress className="ctx-used" aria-label="Context used" value={pct} max={1} style={{ "--used": Math.min(1, pct) } as CSSProperties} />
           <span>{p.usage?.max ? p.usage.used.toLocaleString() + " / " + p.usage.max.toLocaleString() : "Waiting for model"}</span>
         </div>
         <div>
