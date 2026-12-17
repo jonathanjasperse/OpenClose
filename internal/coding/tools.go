@@ -535,6 +535,33 @@ func label(name string, a arguments) string {
 }
 
 func (s Session) Call(ctx context.Context, c llama.ToolCall) store.Action {
+	act := s.call(ctx, c)
+	act.Tool, act.Args = c.Function.Name, ShortArgs(c.Function.Arguments)
+	return act
+}
+
+// ShortArgs is a call's arguments with long text cut down, small enough to
+// keep with the chat and show the model again in later replies. It is
+// always a JSON object.
+func ShortArgs(raw string) string {
+	var m map[string]any
+	if json.Unmarshal([]byte(raw), &m) != nil || m == nil {
+		return "{}"
+	}
+	for k, v := range m {
+		if t, ok := v.(string); ok && len(t) > 300 {
+			m[k] = Clip(t, 200) + " [shortened]"
+		} else if _, ok := v.(string); !ok {
+			if b, _ := json.Marshal(v); len(b) > 600 {
+				m[k] = "[shortened]"
+			}
+		}
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+func (s Session) call(ctx context.Context, c llama.ToolCall) store.Action {
 	name := c.Function.Name
 	a, err := decodeArgs(name, c.Function.Arguments)
 	if err != nil {

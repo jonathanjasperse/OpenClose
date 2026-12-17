@@ -60,3 +60,20 @@ func TestOldRepliesLoseTheirCalls(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestLoopingText(t *testing.T) {
+	a := "Let me look at the note-drawing code to check the y-coordinate calculation:"
+	b := "Now I understand the problem. The SVG is 120 tall, so notes above it are cut off."
+	text := a + "\n\n" + b + "\n\n" + a + "\n\n" + b + "\n\n" + a + "\n\n" + "Now I"
+	loop, cut := looping(text)
+	if !loop || text[:cut] != a+"\n\n"+b+"\n\n" {
+		t.Fatalf("loop %v, kept %q", loop, text[:cut])
+	}
+	// Twice is not yet a loop, nor are short lines such as headings.
+	if loop, _ := looping(a + "\n\n" + b + "\n\n" + a + "\n\n"); loop {
+		t.Fatal("two repeats called a loop")
+	}
+	if loop, _ := looping("Done.\n\nDone.\n\nDone.\n\nDone.\n\n"); loop {
+		t.Fatal("short lines called a loop")
+	}
+}

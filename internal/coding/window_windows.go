@@ -175,7 +175,7 @@ func windowName(w listedWindow) string {
 // it looked at last, or the newest.
 func (l *Live) pickWindow(list []listedWindow, which string) (listedWindow, error) {
 	if len(list) == 0 {
-		return listedWindow{}, errors.New("no app you started has a window open. Start one with start_app, or a plugin with test_plugin")
+		return listedWindow{}, l.noWindow()
 	}
 	which = strings.TrimSpace(strings.Trim(strings.TrimSpace(which), `"'`))
 	l.mu.Lock()

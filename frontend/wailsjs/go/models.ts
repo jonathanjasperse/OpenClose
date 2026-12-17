@@ -859,6 +859,8 @@ export namespace store {
 	    label: string;
 	    result: string;
 	    shot?: Shot;
+	    tool?: string;
+	    args?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Action(source);
@@ -871,6 +873,8 @@ export namespace store {
 	        this.label = source["label"];
 	        this.result = source["result"];
 	        this.shot = this.convertValues(source["shot"], Shot);
+	        this.tool = source["tool"];
+	        this.args = source["args"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

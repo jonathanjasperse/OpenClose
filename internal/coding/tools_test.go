@@ -169,3 +169,13 @@ func TestChangePathNamesProject(t *testing.T) {
 		t.Fatalf("%+v %q", a.Change, name)
 	}
 }
+
+func TestShortArgsKeepsCallsSmall(t *testing.T) {
+	got := ShortArgs(`{"path":"1/a.go","content":"` + strings.Repeat("x", 5000) + `"}`)
+	if len(got) > 300 || !strings.Contains(got, `"path":"1/a.go"`) || !strings.Contains(got, "[shortened]") {
+		t.Fatal(got)
+	}
+	if ShortArgs("not json") != "{}" || ShortArgs("") != "{}" {
+		t.Fatal("bad arguments aren't an empty object")
+	}
+}

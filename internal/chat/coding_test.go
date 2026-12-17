@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -104,5 +105,52 @@ func TestTaskListCarriesOver(t *testing.T) {
 	}
 	if got := lastTasks(earlier[1].Actions); len(got) != 2 || got[1].State != "doing" {
 		t.Fatal(got)
+	}
+}
+
+// An earlier coding reply's last steps go back to the model as real calls
+// and results. Shown only as prose, the model went on to narrate steps
+// without calling a tool, and looped.
+func TestPastStepsAreRealCalls(t *testing.T) {
+	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
+	svc := New(store.Open(), llama.NewServer(), nil)
+	acts := []store.Action{
+		{Label: "list_files 1", Result: "index.html"},
+		{Label: "read_file 1/index.html", Result: "<svg>"},
+		{Label: "edit_file 1/index.html", Result: "Saved", Tool: "edit_file", Args: `{"path":"1/index.html"}`},
+		{Label: "check_file 1/index.html", Result: "No problems", Tool: "check_file", Args: `{"path":"1/index.html"}`},
+		{Label: "click_page 9", Result: strings.Repeat("page ", 400), Tool: "click_page", Args: `{"element":"9"}`},
+	}
+	chat := store.Chat{ID: "c", Coding: true, Messages: []store.Message{
+		{ID: "u1", Role: "user", Content: "Fix the notes"},
+		{ID: "a1", Role: "assistant", Content: "Fixed it.", Actions: acts},
+		{ID: "u2", Role: "user", Content: "Now give it more room"},
+	}}
+	msgs, _ := svc.buildMessages(chat, 2, "Now give it more room", store.Settings{})
+	var roles []string
+	for _, m := range msgs {
+		roles = append(roles, m.Role)
+	}
+	want := "user assistant tool assistant tool assistant tool assistant user"
+	if got := strings.Join(roles[len(roles)-9:], " "); got != want {
+		t.Fatalf("roles %q, want %q", got, want)
+	}
+	first := msgs[len(msgs)-8]
+	if c := first.ToolCalls; len(c) != 1 || c[0].Function.Name != "edit_file" || c[0].Function.Arguments != `{"path":"1/index.html"}` {
+		t.Fatalf("first call %+v", first.ToolCalls)
+	}
+	if r := fmt.Sprint(msgs[len(msgs)-3].Content); len(r) > 420 {
+		t.Fatalf("result not cut short: %d", len(r))
+	}
+	// The older steps stay as notes after the reply's text.
+	text := fmt.Sprint(msgs[len(msgs)-2].Content)
+	if !strings.HasPrefix(text, "Fixed it.") || !strings.Contains(text, "read_file 1/index.html") || strings.Contains(text, "edit_file") {
+		t.Fatalf("reply text %q", text)
+	}
+
+	// Steps saved before calls were kept are rebuilt from their labels.
+	calls, older := pastCalls(1, acts[:2])
+	if len(older) != 0 || len(calls) != 4 || calls[0].ToolCalls[0].Function.Name != "list_files" || calls[0].ToolCalls[0].Function.Arguments != "{}" {
+		t.Fatalf("old steps %+v", calls)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -80,6 +81,40 @@ func actionNotes(actions []store.Action, limit int) string {
 		out.WriteString("\n" + lines[i])
 	}
 	return out.String()
+}
+
+// pastSteps is how many of an earlier reply's last steps are shown to the
+// model again as real calls.
+const pastSteps = 3
+
+var toolName = regexp.MustCompile(`^[a-z_]+$`)
+
+// pastCalls turns the last steps of an earlier reply into the calls and
+// results the model saw then, one call per step, with results cut short. It
+// returns them and the steps before them. Steps saved before calls were
+// kept are rebuilt from their labels, without arguments.
+func pastCalls(reply int, actions []store.Action) ([]llama.Message, []store.Action) {
+	from := max(0, len(actions)-pastSteps)
+	var out []llama.Message
+	for j, a := range actions[from:] {
+		name, args := a.Tool, a.Args
+		if name == "" {
+			name, _, _ = strings.Cut(a.Label, " ")
+			args = "{}"
+		}
+		if !toolName.MatchString(name) {
+			return nil, actions
+		}
+		if args == "" {
+			args = "{}"
+		}
+		id := fmt.Sprintf("past_%d_%d", reply, j)
+		out = append(out,
+			llama.Message{Role: "assistant", Content: "", ToolCalls: []llama.ToolCall{{ID: id, Type: "function",
+				Function: llama.ToolCallFunction{Name: name, Arguments: args}}}},
+			llama.Message{Role: "tool", ToolCallID: id, Content: coding.Clip(a.Result, 400)})
+	}
+	return out, actions[:from]
 }
 
 // lastTasks finds the newest task list among actions, or nil.

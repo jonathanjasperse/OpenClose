@@ -509,6 +509,11 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		}
 		tagParser := &thinkTags{}
 		cutter := &callCut{}
+		// A generation that falls into a loop is stopped, and its text cut
+		// back to one pass through the loop.
+		roundCtx, endRound := context.WithCancel(ctx)
+		roundStart := content.Len()
+		looped := false
 		lastPct, readingShown := -1, false
 		var thinkStart, thinkEnd time.Time
 		// Text from an earlier round is kept; start the new text on a new paragraph.
@@ -524,7 +529,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 			fl.add("thinking", t)
 		}
 		show := func(c string) {
-			if c == "" {
+			if c == "" || looped {
 				return
 			}
 			if thinkEnd.IsZero() && !thinkStart.IsZero() {
@@ -535,8 +540,17 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 			}
 			content.WriteString(c)
 			fl.add("content", c)
+			if !looped && strings.Contains(c, "\n") {
+				if loop, cut := looping(content.String()[roundStart:]); loop {
+					looped = true
+					text := content.String()[:roundStart+cut]
+					content.Reset()
+					content.WriteString(strings.TrimRight(text, "\n"))
+					endRound()
+				}
+			}
 		}
-		res, err = s.LLM.Stream(ctx, llama.Request{
+		res, err = s.LLM.Stream(roundCtx, llama.Request{
 			Messages: send, Tools: offer, NoTools: last, Effort: req.Effort, SerialTools: chat.Coding,
 			MaxTokens: max(nCtx-est-toolTokens-64, 512), Temperature: tempFor(chat.SheetMode),
 		}, func(d llama.Delta) {
@@ -564,10 +578,15 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 				show(cutter.feed(c))
 			}
 		})
-		show(cutter.flush())
+		if looped {
+			err, res.ToolCalls, overran = nil, nil, "looped"
+		} else {
+			show(cutter.flush())
+		}
+		endRound()
 		// A call on the last step can't be run, whether it came through as
 		// text or the engine read it anyway.
-		if cutter.cut && len(res.ToolCalls) == 0 || last && len(res.ToolCalls) > 0 {
+		if !looped && (cutter.cut && len(res.ToolCalls) == 0 || last && len(res.ToolCalls) > 0) {
 			switch {
 			case !last:
 				overran = "unread"
@@ -831,9 +850,22 @@ func (s *Service) buildMessages(chat store.Chat, userIdx int, current string, st
 			if strings.TrimSpace(m.Content) == "" && len(m.Actions) == 0 {
 				continue
 			}
+			// A coding reply's last steps go back as the real calls and
+			// results they were, so the model sees that it works by calling
+			// tools. Shown only as prose, it goes on to narrate steps it never
+			// takes. Older steps stay short notes.
+			older := m.Actions
+			if chat.Coding {
+				var calls []llama.Message
+				calls, older = pastCalls(i, m.Actions)
+				for _, c := range calls {
+					msgs = append(msgs, c)
+					est += toolMsgTokens(c)
+				}
+			}
 			// Replies saved before calls written as text were hidden may
 			// still hold one. Don't show the model that as an example.
-			text := withoutCalls(m.Content) + actionNotes(m.Actions, 1400) + undoneNote(m)
+			text := withoutCalls(m.Content) + actionNotes(older, 1400) + undoneNote(m)
 			if len(m.Files) > 0 {
 				text = sheetBlockRe.ReplaceAllString(text, "[Spreadsheet saved as "+m.Files[0].Name+"]")
 			}

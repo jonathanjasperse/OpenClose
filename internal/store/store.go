@@ -73,6 +73,10 @@ type Action struct {
 	Label  string  `json:"label"`
 	Result string  `json:"result"`
 	Shot   *Shot   `json:"shot,omitempty"`
+	// Tool and Args are the call the AI made, with long text in the
+	// arguments shortened, so later replies can be shown it as a real call.
+	Tool string `json:"tool,omitempty"`
+	Args string `json:"args,omitempty"`
 }
 
 // Shot is a screenshot the AI sent the user, shown in its reply. The picture

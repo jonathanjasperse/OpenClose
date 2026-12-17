@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -39,6 +40,37 @@ func (s Session) window(ctx context.Context, name string, a arguments) (string, 
 		}
 		return s.Live.typeWindow(a.Window, a.At, a.Text, a.Keys, s.budget(), s.Vision)
 	}
+}
+
+// noWindow is the answer when no app the AI started has a window open. A
+// web app's server has none, and small models reach for look_at_window
+// after start_app anyway, so when an app answers at an address it says to
+// open that page instead.
+func (l *Live) noWindow() error {
+	l.mu.Lock()
+	var address string
+	if l.last != nil && l.last.url != "" {
+		address = l.last.url
+	} else {
+		for _, a := range l.apps {
+			if a.url != "" {
+				address = a.url
+				break
+			}
+		}
+	}
+	l.mu.Unlock()
+	// open_page is offered only when a browser is installed.
+	page := browserPath() != ""
+	switch {
+	case address != "" && page:
+		return fmt.Errorf("no app you started has a window open. The app you started is a web app at %s, which opens no window of its own: look at it with open_page instead, e.g. open_page with url %s", address, address)
+	case address != "":
+		return fmt.Errorf("no app you started has a window open. The app you started is a web app at %s, which opens no window of its own", address)
+	case page:
+		return errors.New("no app you started has a window open. Start one with start_app, or a plugin with test_plugin. For a web app, use open_page instead")
+	}
+	return errors.New("no app you started has a window open. Start one with start_app, or a plugin with test_plugin")
 }
 
 // windowWait is how long start_app waits after a window appears, so the

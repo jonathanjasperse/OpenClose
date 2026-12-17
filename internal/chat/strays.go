@@ -94,6 +94,7 @@ var overranNotes = map[string]string{
 	"limit":  "This reply used all the steps one reply can take before it finished. Send “continue” to let it keep going.",
 	"stuck":  "The AI kept repeating the same step, so this reply stopped there. Send “continue”, or say what it should do next.",
 	"unread": "The AI tried to take a step the app couldn't read, so this reply stopped there. Send “continue” to let it try again.",
+	"looped": "The AI started writing the same thing over and over, so this reply stopped there. Send “continue”, or say what it should do next.",
 }
 
 // withoutCalls is text with any tool call written into it, and everything
@@ -113,3 +114,31 @@ const attachmentNote = "[When you use these files, mention page or section numbe
 
 // maxCodingSteps is how many steps a coding reply may take.
 const maxCodingSteps = 40
+
+// looping reports whether text the model wrote in one go has fallen into a
+// loop: the same paragraph, of a sentence or more, finished three times. A
+// small model with nothing new to say can repeat itself like this until it
+// runs out of room. It also returns where the first repeat begins, so the
+// text can be cut back to one pass through the loop.
+func looping(text string) (bool, int) {
+	seen := map[string][]int{}
+	at := 0
+	paras := strings.Split(text, "\n\n")
+	for i, p := range paras {
+		start := at
+		at += len(p) + 2
+		if i == len(paras)-1 {
+			break // still being written
+		}
+		key := strings.TrimSpace(p)
+		if len(key) < 30 {
+			continue
+		}
+		starts := append(seen[key], start)
+		seen[key] = starts
+		if len(starts) >= 3 {
+			return true, starts[1]
+		}
+	}
+	return false, 0
+}
