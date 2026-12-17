@@ -11,6 +11,22 @@ import (
 	"testing"
 )
 
+// A picture sent without words has an empty text part, which the engine only
+// accepts if "text" is still there.
+func TestEmptyTextPartKeepsText(t *testing.T) {
+	b, err := json.Marshal(Message{Role: "user", Content: []Part{
+		{Type: "image_url", ImageURL: &ImageURL{URL: "data:x"}},
+		{Type: "text"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:x"}},{"type":"text","text":""}]}`
+	if string(b) != want {
+		t.Fatalf("message encodes as\n%s\nwant\n%s", b, want)
+	}
+}
+
 // The engine streams a tool call in pieces; Stream must put it back together
 // and send the offered tools along with the request.
 func TestStreamToolCalls(t *testing.T) {

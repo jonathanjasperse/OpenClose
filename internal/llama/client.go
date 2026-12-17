@@ -22,6 +22,21 @@ type Part struct {
 	ImageURL *ImageURL `json:"image_url,omitempty"`
 }
 
+// MarshalJSON keeps "text" on a text part even when it is empty, as for a
+// picture sent without words. The engine refuses the whole request if it is
+// left out ("key 'text' not found"), and because earlier messages are sent
+// again each time, the chat would stay stuck.
+func (p Part) MarshalJSON() ([]byte, error) {
+	if p.Type == "text" {
+		return json.Marshal(struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}{p.Type, p.Text})
+	}
+	type plain Part // without this method, so it doesn't call itself
+	return json.Marshal(plain(p))
+}
+
 // Message content is either a string or a list of parts (text + images).
 // Assistant messages that call tools carry ToolCalls; the answers to those
 // calls are "tool" messages that name the call they answer.
