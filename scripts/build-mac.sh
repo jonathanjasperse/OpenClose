@@ -27,7 +27,7 @@ SXC=$(json scripts/deps.json "['searxngCommit']")
 if [ "$ARCH" = "arm64" ]; then
   GOARCH=arm64; TRIPLE=aarch64-apple-darwin; LLAMA_ASSET="llama-$LLAMA-bin-macos-arm64.tar.gz"; OSX_ARCH=arm64
 else
-  GOARCH=amd64; TRIPLE=x86_64-apple-darwin; LLAMA_ASSET="llama-$LLAMA-bin-macos-x64.tar.gz"; OSX_ARCH=x86_64
+  GOARCH=amd64; TRIPLE=x86_64-apple-darwin; LLAMA=$(json scripts/deps.json "['llamaCppIntelMac']"); LLAMA_ASSET="llama-$LLAMA-bin-macos-x64.tar.gz"; OSX_ARCH=x86_64
 fi
 DEPS="$ROOT/build/deps/darwin-$GOARCH"
 CACHE="$ROOT/build/.cache"

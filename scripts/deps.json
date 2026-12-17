@@ -7,7 +7,9 @@
     "model": "ggml-base-q5_1.bin",
     "modelSHA256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
   },
-  "llamaCpp": "b13171",
+  "llamaCpp": "b13435",
+  "_llamaCppIntelMac": "llama.cpp stopped publishing Intel Mac builds after this one.",
+  "llamaCppIntelMac": "b13171",
   "pythonStandalone": {
     "release": "20261124",
     "version": "3.12.16"
