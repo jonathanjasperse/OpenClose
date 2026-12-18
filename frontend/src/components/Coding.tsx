@@ -221,20 +221,25 @@ function ActionOutput({ action: a }: { action: Action }) {
 
 const asks = { create: "Create this file?", edit: "Make this change?", delete: "Remove this file?", move: "Move this file?" };
 
-export function Activity({ actions, approval, reply, onImage, onMarkup }: {
-  actions?: Action[]; approval?: ChatEvent; reply?: string; onImage?: (src: string) => void;
+/** The project actions the AI took, in a dropdown. */
+function ProjectActions({ actions }: { actions?: Action[] }) {
+  if (!actions?.length) return null;
+  return <details className="code-log">
+    <summary>{actions.length} project {actions.length === 1 ? "action" : "actions"}</summary>
+    {/* File changes are shown in full below; older saved chats only have detail. */}
+    {actions.map((a, i) => <details key={i}><summary>{a.label}</summary><ActionOutput action={a} /></details>)}
+  </details>;
+}
+
+/** Screenshots the AI sent, shown in the reply rather than tucked into the list. */
+export function Shots({ actions, onImage, onMarkup }: {
+  actions?: Action[];
+  onImage?: (src: string) => void;
   /** Open a screenshot to draw on it and send it back. */
   onMarkup?: (src: string, caption?: string) => void;
 }) {
   const shots = actions?.filter((a) => a.shot) ?? [];
-  const change = approval?.change;
   return <>
-    {!!actions?.length && <details className="code-log">
-      <summary>{actions.length} project {actions.length === 1 ? "action" : "actions"}</summary>
-      {/* File changes are shown in full below; older saved chats only have detail. */}
-      {actions.map((a, i) => <details key={i}><summary>{a.label}</summary><ActionOutput action={a} /></details>)}
-    </details>}
-    {/* Screenshots the AI sent are shown in the reply, not tucked into the list. */}
     {shots.map((a, i) => {
       const s = a.shot!, src = `/files/${s.file}`;
       return <figure key={s.file + i} className="shot">
@@ -249,6 +254,20 @@ export function Activity({ actions, approval, reply, onImage, onMarkup }: {
         </figcaption>}
       </figure>;
     })}
+  </>;
+}
+
+/** Project actions, screenshots, file changes and any approval prompt, shown
+ *  at the top of a reply while the AI works. */
+export function Activity({ actions, approval, reply, onImage, onMarkup }: {
+  actions?: Action[]; approval?: ChatEvent; reply?: string; onImage?: (src: string) => void;
+  /** Open a screenshot to draw on it and send it back. */
+  onMarkup?: (src: string, caption?: string) => void;
+}) {
+  const change = approval?.change;
+  return <>
+    <ProjectActions actions={actions} />
+    <Shots actions={actions} onImage={onImage} onMarkup={onMarkup} />
     <Changes actions={actions} reply={reply} />
     {approval && <div className="card review">
       {change ? <>
@@ -265,6 +284,15 @@ export function Activity({ actions, approval, reply, onImage, onMarkup }: {
       </div>
     </div>}
   </>;
+}
+
+/** Actions and file changes, below the answer once the AI has finished. */
+export function ReplyDetails({ actions, reply }: { actions?: Action[]; reply?: string }) {
+  if (!actions?.length) return null;
+  return <div className="reply-details">
+    <ProjectActions actions={actions} />
+    <Changes actions={actions} reply={reply} />
+  </div>;
 }
 
 export function Preferences({ settings, save }: { settings: Settings; save: (v: Partial<Settings>) => void }) {

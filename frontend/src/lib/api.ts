@@ -3,7 +3,7 @@ import * as Go from "../../wailsjs/go/main/App";
 import * as Ed from "../../wailsjs/go/main/Editor";
 import * as RT from "../../wailsjs/runtime/runtime";
 import type {
-  AppDocs, Mode, Project, HistoryEntry, UndoOutcome, Bootstrap, CatalogModel, Chat, ChatFolder, ChatSummary, ContextRange, DataUsage, EngineState, Grid, LibFile, ModelInfo, ScheduledTask, Settings, EditorInfo, FileView, ProjectTree, SaveResult,
+  AppDocs, Mode, Project, HistoryEntry, UndoOutcome, Bootstrap, CatalogModel, Chat, ChatFolder, ChatSummary, ContextRange, DataUsage, EngineState, Grid, LibFile, ModelInfo, ScheduledTask, Settings, EditorInfo, FileView, ProjectTree, SaveResult, SearchResults,
 } from "./types";
 
 const cast = <T,>(p: Promise<unknown>) => p as Promise<T>;
@@ -95,6 +95,8 @@ export const editorApi = {
   version: (path: string) => Ed.ProjectFileVersion(path),
   /** Writes nothing and says `changed` when the file changed on disk since `version`, unless `force`. */
   save: (path: string, text: string, version: string, force: boolean) => cast<SaveResult>(Ed.SaveProjectFile(path, text, version, force)),
+  /** Finds lines holding the text in the project's text files, ignoring case. */
+  search: (query: string) => cast<SearchResults>(Ed.SearchProject(query)),
   /** Makes a new empty file, or a folder, and gives its path. */
   create: (path: string, folder: boolean) => Ed.CreateProjectItem(path, folder),
   /** Opens a web link in the user's web browser. */

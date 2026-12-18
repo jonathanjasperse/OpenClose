@@ -21,4 +21,6 @@ export function RevealProjectFile(arg1:string):Promise<void>;
 
 export function SaveProjectFile(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<coding.Saved>;
 
+export function SearchProject(arg1:string):Promise<coding.SearchResults>;
+
 export function SetUnsaved(arg1:boolean):Promise<void>;

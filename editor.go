@@ -81,6 +81,15 @@ func (e *Editor) ProjectTree() (coding.Tree, error) {
 	return coding.ListTree(id)
 }
 
+// SearchProject lists lines in the project's files that hold the text.
+func (e *Editor) SearchProject(query string) (coding.SearchResults, error) {
+	id, err := e.id()
+	if err != nil {
+		return coding.SearchResults{}, err
+	}
+	return coding.SearchProject(id, query)
+}
+
 // ReadProjectFile gives a file's text, or its picture, or says why it can't
 // be shown.
 func (e *Editor) ReadProjectFile(path string) (coding.FileView, error) {

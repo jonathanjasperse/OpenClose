@@ -42,6 +42,112 @@ type Tree struct {
 	More  bool       `json:"more"` // the project holds more than the list does
 }
 
+// SearchHit is one line in a file that holds the editor's search text.
+type SearchHit struct {
+	Path   string `json:"path"`
+	Line   int    `json:"line"`   // starts at 1
+	Column int    `json:"column"` // starts at 1, in characters
+	Text   string `json:"text"`   // the line around the match
+}
+
+// SearchResults are the matches of one search in a project.
+type SearchResults struct {
+	Hits []SearchHit `json:"hits"`
+	More bool        `json:"more"` // the project holds more matches than are listed
+}
+
+const (
+	// maxSearchHits is how many matching lines one search lists.
+	maxSearchHits = 200
+	// maxSearchBytes is how much text one search reads before it stops.
+	maxSearchBytes = 64 << 20
+	// maxSearchLine is how much of a matching line is shown.
+	maxSearchLine = 240
+)
+
+// SearchProject looks through the project's text files for lines holding
+// query, ignoring letter case, and lists them in name order. It searches
+// what the editor shows, leaving out what ListTree leaves out.
+func SearchProject(id, query string) (SearchResults, error) {
+	out := SearchResults{Hits: []SearchHit{}}
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return out, nil
+	}
+	dir, err := Directory(id)
+	if err != nil {
+		return SearchResults{}, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return SearchResults{}, missing
+	}
+	defer root.Close()
+	low := strings.ToLower(query)
+	var scanned int64
+	err = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if path == "." || err != nil {
+			return nil // a folder that can't be read holds nothing to find
+		}
+		name := entry.Name()
+		hidden := excluded(name) || strings.HasPrefix(name, ".openclose-") // half-saved files
+		if entry.IsDir() {
+			if hidden || dependencyDir(root, path, name) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		// Links, and things that are neither files nor folders, stay out.
+		if hidden || !entry.Type().IsRegular() {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil || info.Size() > maxEditable {
+			return nil
+		}
+		if scanned+info.Size() > maxSearchBytes {
+			out.More = true
+			return fs.SkipAll
+		}
+		file, err := root.Open(filepath.FromSlash(path))
+		if err != nil {
+			return nil
+		}
+		data, err := io.ReadAll(io.LimitReader(file, maxEditable+1))
+		file.Close()
+		if err != nil || len(data) > maxEditable {
+			return nil
+		}
+		text, ok := asText(data)
+		if !ok {
+			return nil // not text, so it can't match
+		}
+		scanned += info.Size()
+		for i, line := range strings.Split(text, "\n") {
+			at := strings.Index(strings.ToLower(line), low)
+			if at < 0 {
+				continue
+			}
+			if len(out.Hits) >= maxSearchHits {
+				out.More = true
+				return fs.SkipAll
+			}
+			col := min(at, len(line))
+			out.Hits = append(out.Hits, SearchHit{
+				Path:   path,
+				Line:   i + 1,
+				Column: utf8.RuneCountInString(line[:col]) + 1,
+				Text:   strings.TrimSpace(shorten(line, col, maxSearchLine)),
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return SearchResults{}, missing
+	}
+	return out, nil
+}
+
 // FileView is a file as the editor shows it.
 type FileView struct {
 	Path    string `json:"path"`

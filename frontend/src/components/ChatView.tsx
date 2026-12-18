@@ -1,4 +1,4 @@
-import { Activity } from "./Coding";
+import { Activity, Shots } from "./Coding";
 import { useEffect, useLayoutEffect, useState } from "react";
 import type { Chat, Live } from "../lib/types";
 import { useFollow } from "../lib/follow";
@@ -50,11 +50,18 @@ export function ChatView({
       <div className="thread">
         {msgs.map((m, i) => (
           <div key={m.id}>
-            <Activity actions={m.actions} reply={m.id} onImage={onImage} onMarkup={onMarkup} />
-            {m.role === "user"
-              ? <UserMessage m={m} onImage={onImage} />
-              : <AssistantMessage m={m} coding={chat.coding} showThinking={showThinking} canRedo={!chat.coding && !live && i === lastAssistant && i === msgs.length - 1}
-                  onRedo={onRedo} onError={onError} />}
+            {m.role === "user" ? (
+              <>
+                <Activity actions={m.actions} reply={m.id} onImage={onImage} onMarkup={onMarkup} />
+                <UserMessage m={m} onImage={onImage} />
+              </>
+            ) : (
+              <>
+                <Shots actions={m.actions} onImage={onImage} onMarkup={onMarkup} />
+                <AssistantMessage m={m} coding={chat.coding} showThinking={showThinking} canRedo={!chat.coding && !live && i === lastAssistant && i === msgs.length - 1}
+                  onRedo={onRedo} onError={onError} />
+              </>
+            )}
             {i === lastCompacted && (
               <div className="compact-note">Earlier messages were summarized so the conversation can keep going</div>
             )}

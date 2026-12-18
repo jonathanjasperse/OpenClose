@@ -634,6 +634,9 @@ a { color: var(--accent); text-decoration: none; }
 .msg-actions { display: flex; gap: 2px; margin-top: 8px; }
 .msg-actions .icon-btn { width: 28px; height: 28px; }
 .msg-actions .meta { font-size: 11.5px; color: var(--text-4); align-self: center; margin-left: 8px; }
+/* Project actions and edited files sit below the answer time when finished. */
+.reply-details { margin-top: 12px; }
+.reply-details > :last-child { margin-bottom: 0; }
 .error-box { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: rgba(248, 113, 113, 0.08); border: 1px solid rgba(248, 113, 113, 0.3); color: #fecaca; font-size: 13.5px; }
 
 /* ---------------------------------------------------------- composer */
@@ -1275,6 +1278,35 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.5; }
 .ficon { flex: none; }
 .ficon text { font-family: var(--font); font-weight: 800; letter-spacing: -0.02em; }
 .ed-note { margin: 0; padding: 8px 10px; font-size: 12.5px; line-height: 1.5; color: var(--text-3); }
+/* Project-wide search results in the file list, grouped by file. */
+.ed-hits { margin-top: 4px; }
+.ed-section {
+  display: flex; align-items: center; justify-content: space-between; margin: 6px 0 3px;
+  padding: 8px 9px 0; border-top: 1px solid var(--border-soft);
+  font-size: 10.5px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-4);
+}
+.ed-section-count { font-weight: 550; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.ed-hit-group { margin-bottom: 5px; }
+.ed-hit-file {
+  display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; height: 22px; padding: 0 8px;
+  border: 0; border-radius: 5px; background: transparent; color: var(--text-2);
+  font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer;
+}
+.ed-hit-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-hit-file:hover { background: var(--panel-hover); color: var(--text); }
+.ed-hit {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 22px; padding: 0 8px 0 21px;
+  border: 0; border-radius: 5px; background: transparent; color: var(--text-2);
+  font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.ed-hit:hover { background: var(--panel-hover); }
+.ed-hit-file:focus-visible, .ed-hit:focus-visible { outline: 1px solid var(--border-strong); outline-offset: -1px; }
+.ed-hit-line { flex: none; width: 28px; text-align: right; color: var(--text-4); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ed-hit-text {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre;
+  font-family: var(--code-mono); font-size: 11.5px;
+}
+.ed-hit-text mark { background: rgba(255, 255, 255, 0.2); color: var(--text); border-radius: 3px; }
 .ed-resize { background: var(--border-soft); cursor: col-resize; }
 .ed-resize:hover { background: var(--border-strong); }
 .ed-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }

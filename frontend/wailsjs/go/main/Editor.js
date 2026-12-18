@@ -38,6 +38,10 @@ export function SaveProjectFile(arg1, arg2, arg3, arg4) {
   return window['go']['main']['Editor']['SaveProjectFile'](arg1, arg2, arg3, arg4);
 }
 
+export function SearchProject(arg1) {
+  return window['go']['main']['Editor']['SearchProject'](arg1);
+}
+
 export function SetUnsaved(arg1) {
   return window['go']['main']['Editor']['SetUnsaved'](arg1);
 }

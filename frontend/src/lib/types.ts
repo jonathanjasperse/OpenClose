@@ -43,6 +43,10 @@ export interface FileView {
 }
 /** `changed` means the file changed on disk since it was loaded, so nothing was written. */
 export interface SaveResult { version: string; changed: boolean }
+/** A line in a file that holds the editor's search text. `line` and `column` start at 1. */
+export interface SearchHit { path: string; line: number; column: number; text: string }
+/** What a search inside the project's files found. */
+export interface SearchResults { hits: SearchHit[]; more: boolean }
 export interface EditorInfo { id: string; name: string; platform: string }
 export type Permission = "ask" | "read" | "yolo";
 export interface Mode {

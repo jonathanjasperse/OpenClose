@@ -21,6 +21,15 @@ export interface CodeHandle {
   selected(): string;
 }
 
+/** Moves the text to a line found by searching the project, selecting the match. */
+export interface CodeReveal {
+  line: number;
+  column: number;
+  length: number;
+  /** Changes on every request, so the same line can be shown again. */
+  n: number;
+}
+
 const countLines = (s: string) => {
   let n = 1;
   for (let i = s.indexOf("\n"); i >= 0; i = s.indexOf("\n", i + 1)) n++;
@@ -61,8 +70,19 @@ function findAll(text: string, query: string): number[] {
   return out;
 }
 
+/** Where a line starts, as a character offset in the text. */
+function lineStart(text: string, line: number): number {
+  let pos = 0;
+  for (let n = 1; n < line; n++) {
+    const next = text.indexOf("\n", pos);
+    if (next < 0) return pos;
+    pos = next + 1;
+  }
+  return pos;
+}
+
 export function CodeArea({
-  path, text, onChange, onCursor, visible, query, current, onMatches, handle,
+  path, text, onChange, onCursor, visible, query, current, onMatches, handle, reveal, onReveal,
 }: {
   path: string;
   text: string;
@@ -75,11 +95,16 @@ export function CodeArea({
   current: number;
   onMatches: (count: number) => void;
   handle: RefObject<CodeHandle | null>;
+  /** A line from the project-wide search to bring into view. */
+  reveal?: CodeReveal;
+  onReveal?: () => void;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const sel = useRef<[number, number]>([0, 0]);
   const typed = useRef(text);
+  const shownReveal = useRef(onReveal);
+  shownReveal.current = onReveal;
   const lang = languageOfPath(path);
   const [unit] = useState(() => indentUnit(text, lang));
 
@@ -109,6 +134,29 @@ export function CodeArea({
   useLayoutEffect(() => {
     if (visible && at >= 0) layer.current?.querySelector("mark.cur")?.scrollIntoView({ block: "center", inline: "nearest" });
   }, [visible, at, marks]);
+
+  // Bring a line found by the project-wide search into view and select its
+  // match, then let the sidebar forget the request.
+  useEffect(() => {
+    if (!visible || !reveal) return;
+    const a = area.current;
+    if (!a) return;
+    const start = lineStart(a.value, reveal.line);
+    const lineEnd = a.value.indexOf("\n", start);
+    const end = lineEnd < 0 ? a.value.length : lineEnd;
+    const from = Math.min(start + Math.max(0, reveal.column - 1), end);
+    const to = Math.min(from + Math.max(0, reveal.length), end);
+    a.focus();
+    a.setSelectionRange(from, to);
+    const scroller = a.closest<HTMLElement>(".code-scroll");
+    if (scroller) {
+      const style = getComputedStyle(a);
+      const lineHeight = parseFloat(style.lineHeight) || 19;
+      const pad = parseFloat(style.paddingTop) || 10;
+      scroller.scrollTop = Math.max(0, pad + (reveal.line - 1) * lineHeight - scroller.clientHeight / 2 + lineHeight);
+    }
+    shownReveal.current?.();
+  }, [visible, reveal]);
 
   // When the file changed on disk and was loaded again, keep the cursor
   // where it was rather than at the end.

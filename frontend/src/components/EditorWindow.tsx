@@ -1,13 +1,13 @@
 // The code editor window: the files of one project folder on the left, and
 // the file the user opened on the right, where they can read and change it.
 // It is a window of its own (see editor.go), opened from a coding chat.
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent as ClickEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent as ClickEvent, type ReactNode } from "react";
 import { editorApi, errText, on, win } from "../lib/api";
 import { size } from "../lib/format";
 import { languageOfPath } from "../lib/highlight";
 import { buildTree, filterTree, markMatch, parentsOf, type TreeNode } from "../lib/tree";
-import type { EditorInfo, FileView } from "../lib/types";
-import { CodeArea, type CodeHandle } from "./CodeArea";
+import type { EditorInfo, FileView, SearchHit } from "../lib/types";
+import { CodeArea, type CodeHandle, type CodeReveal } from "./CodeArea";
 import { MarkdownView } from "./MarkdownView";
 import { FileIcon, FolderIcon } from "./FileIcons";
 import { IChevron, IClose, IFilePlus, IFolderPlus, IMax, IMin, ISearch } from "./Icons";
@@ -36,6 +36,23 @@ type Ask = { kind: "tab"; path: string } | { kind: "conflict"; path: string } | 
 const unsaved = (t: Tab) => t.view?.kind === "text" && t.text !== t.saved;
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+
+/** Marks every place a search matches a line, ignoring case. */
+function markText(text: string, query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return text;
+  const low = text.toLowerCase();
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (let at = low.indexOf(q); at >= 0; at = low.indexOf(q, at + q.length)) {
+    if (at > last) out.push(text.slice(last, at));
+    out.push(<mark key={at}>{text.slice(at, at + q.length)}</mark>);
+    last = at + q.length;
+  }
+  if (last === 0) return text;
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
 
 const languageNames: Record<string, string> = {
   typescript: "TypeScript", javascript: "JavaScript", css: "CSS", scss: "SCSS", less: "Less", json: "JSON",
@@ -66,6 +83,14 @@ export function EditorWindow() {
   const [query, setQuery] = useState("");
   // Folders the user opened or closed by hand while searching.
   const [flipped, setFlipped] = useState<Set<string>>(new Set());
+  // Lines the project-wide text search found, grouped by file.
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [hitsMore, setHitsMore] = useState(false);
+  const [hitQuery, setHitQuery] = useState("");
+  const [searchingFiles, setSearchingFiles] = useState(false);
+  // A line to bring into view when a search result is clicked.
+  const [hitReveal, setHitReveal] = useState<(CodeReveal & { path: string }) | null>(null);
+  const revealSeq = useRef(0);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; node: TreeNode } | null>(null);
@@ -225,12 +250,18 @@ export function EditorWindow() {
     }
   }, []);
 
-  const openFile = (path: string) => {
+  const openFile = (path: string, at?: { line: number; column: number; length: number }) => {
     setActive(path);
     setCursor({ line: 1, column: 1 });
-    if (tabsRef.current.some((t) => t.path === path)) return;
-    setTabs((ts) => [...ts, { path, text: "", saved: "", version: "", reading: isMarkdown(path) }]);
-    load(path);
+    const open = tabsRef.current.some((t) => t.path === path);
+    if (!open) {
+      setTabs((ts) => [...ts, { path, text: "", saved: "", version: "", reading: at ? false : isMarkdown(path) }]);
+      load(path);
+    } else if (at) {
+      // A match in a markdown page is in its text, not the finished page.
+      patch(path, { reading: false });
+    }
+    if (at) setHitReveal({ path, ...at, n: ++revealSeq.current });
     // Keep its folders open for when the search is cleared.
     if (query) setExpanded((x) => new Set([...x, ...parentsOf(path)]));
   };
@@ -369,6 +400,42 @@ export function EditorWindow() {
   // ---- the tree's rows
   const filtered = useMemo(() => filterTree(tree ?? [], query), [tree, query]);
   const searching = query.trim() !== "";
+
+  // Search inside the project's files too, once the typing pauses.
+  useEffect(() => {
+    const q = query.trim();
+    setHits([]);
+    setHitsMore(false);
+    setHitQuery("");
+    if (!q) { setSearchingFiles(false); return; }
+    let alive = true;
+    setSearchingFiles(true);
+    const id = setTimeout(() => {
+      editorApi.search(q).then((r) => {
+        if (!alive) return;
+        setHits(r.hits ?? []);
+        setHitsMore(!!r.more);
+        setHitQuery(q);
+        setSearchingFiles(false);
+      }).catch((e) => {
+        if (!alive) return;
+        setHitQuery(q);
+        setSearchingFiles(false);
+        toast(errText(e));
+      });
+    }, 180);
+    return () => { alive = false; clearTimeout(id); };
+  }, [query, tree, toast]);
+
+  const hitGroups = useMemo(() => {
+    const groups: { path: string; hits: SearchHit[] }[] = [];
+    for (const h of hits) {
+      const last = groups[groups.length - 1];
+      if (last?.path === h.path) last.hits.push(h);
+      else groups.push({ path: h.path, hits: [h] });
+    }
+    return groups;
+  }, [hits]);
   useEffect(() => setFlipped(new Set()), [query]);
   const isOpen = (path: string) => (searching ? filtered.open.has(path) !== flipped.has(path) : expanded.has(path));
   const toggle = (path: string) => {
@@ -506,37 +573,72 @@ export function EditorWindow() {
           </div>
           <label className="side-search ed-search">
             <ISearch size={15} />
-            <input ref={search} value={query} placeholder="Search files" aria-label="Search files" spellCheck={false}
+            <input ref={search} value={query} placeholder="Search files and text" aria-label="Search files and text" spellCheck={false}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") setQuery("");
-                if (e.key === "ArrowDown") { e.preventDefault(); treeBox.current?.querySelector<HTMLElement>('[data-row="0"]')?.focus(); }
+                if (e.key === "ArrowDown") { e.preventDefault(); treeBox.current?.querySelector<HTMLElement>('[data-row="0"], [data-hit]')?.focus(); }
               }} />
             {query && <button className="ed-clear" onClick={() => { setQuery(""); search.current?.focus(); }} aria-label="Clear the search"><IClose size={13} /></button>}
           </label>
-          <div className="ed-tree" role="tree" aria-label="Files" ref={treeBox} onKeyDown={rowKey}>
+          <div className="ed-tree" ref={treeBox}>
             {fatal && <p className="ed-note">{fatal}</p>}
             {!fatal && tree && tree.length === 0 && !making && <p className="ed-note">This folder is empty.</p>}
-            {!fatal && searching && rows.length === 0 && tree && tree.length > 0 && <p className="ed-note">No files match “{query.trim()}”.</p>}
-            {making?.parent === "" && newBox(0)}
-            {rows.map(({ node, depth }, i) => {
-              const open = node.dir && isOpen(node.path);
-              const [before, hit, after] = searching ? markMatch(node.name, query) : [node.name, "", ""];
-              return [
-                <button key={node.path} data-row={i} role="treeitem" aria-expanded={node.dir ? open : undefined}
-                  aria-selected={node.path === active}
-                  className={`tree-row ${node.path === active ? "active" : ""}`} style={{ paddingLeft: 8 + depth * 12 }}
-                  onClick={() => { setPicked({ path: node.path, dir: node.dir }); if (node.dir) toggle(node.path); else openFile(node.path); }}
-                  onContextMenu={(e) => rightClick(e, node)} title={node.path}>
-                  <span className={`tree-chev ${open ? "open" : ""}`}>{node.dir && <IChevron size={12} />}</span>
-                  {node.dir ? <FolderIcon open={open} size={14} /> : <FileIcon name={node.name} size={14} />}
-                  <span className="tree-name">{before}{hit && <mark>{hit}</mark>}{after}</span>
-                </button>,
-                making && making.parent === node.path && newBox(depth + 1),
-              ];
-            })}
+            {!fatal && searching && tree && tree.length > 0 && rows.length === 0 && !searchingFiles && hitGroups.length === 0
+              && <p className="ed-note">No files or text match “{query.trim()}”.</p>}
+            <div role="tree" aria-label="Files" onKeyDown={rowKey}>
+              {making?.parent === "" && newBox(0)}
+              {rows.map(({ node, depth }, i) => {
+                const open = node.dir && isOpen(node.path);
+                const [before, hit, after] = searching ? markMatch(node.name, query) : [node.name, "", ""];
+                return [
+                  <button key={node.path} data-row={i} role="treeitem" aria-expanded={node.dir ? open : undefined}
+                    aria-selected={node.path === active}
+                    className={`tree-row ${node.path === active ? "active" : ""}`} style={{ paddingLeft: 8 + depth * 12 }}
+                    onClick={() => { setPicked({ path: node.path, dir: node.dir }); if (node.dir) toggle(node.path); else openFile(node.path); }}
+                    onContextMenu={(e) => rightClick(e, node)} title={node.path}>
+                    <span className={`tree-chev ${open ? "open" : ""}`}>{node.dir && <IChevron size={12} />}</span>
+                    {node.dir ? <FolderIcon open={open} size={14} /> : <FileIcon name={node.name} size={14} />}
+                    <span className="tree-name">{before}{hit && <mark>{hit}</mark>}{after}</span>
+                  </button>,
+                  making && making.parent === node.path && newBox(depth + 1),
+                ];
+              })}
+            </div>
             {searching && filtered.more && <p className="ed-note">Showing the first {filtered.count} matches. Type more to narrow it down.</p>}
             {!searching && treeMore && <p className="ed-note">This folder holds more files than can be listed. Search to find the others.</p>}
+            {searching && (searchingFiles || hitGroups.length > 0) && (
+              <div className="ed-hits" aria-label="Matches in file contents">
+                {hitGroups.length > 0 && (
+                  <p className="ed-section">
+                    <span>In files</span>
+                    <span className="ed-section-count">{hits.length}{hitsMore ? "+" : ""}</span>
+                  </p>
+                )}
+                {hitGroups.map((g) => (
+                  <div key={g.path} className="ed-hit-group">
+                    <button type="button" className="ed-hit-file" title={g.path}
+                      onClick={() => {
+                        const h = g.hits[0];
+                        openFile(g.path, { line: h.line, column: h.column, length: hitQuery.length });
+                      }}>
+                      <FileIcon name={nameOf(g.path)} size={13} />
+                      <span>{g.path}</span>
+                    </button>
+                    {g.hits.map((h) => (
+                      <button type="button" key={`${h.line}:${h.column}`} className="ed-hit" data-hit
+                        title={`Line ${h.line}`}
+                        onClick={() => openFile(h.path, { line: h.line, column: h.column, length: hitQuery.length })}>
+                        <span className="ed-hit-line">{h.line}</span>
+                        <span className="ed-hit-text">{markText(h.text, hitQuery)}</span>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+                {searchingFiles && <p className="ed-note">Searching files…</p>}
+                {!searchingFiles && hitsMore && <p className="ed-note">Showing the first {hits.length} matches. Type more to narrow it down.</p>}
+              </div>
+            )}
           </div>
         </aside>
 
@@ -597,7 +699,8 @@ export function EditorWindow() {
                 onChange={(text) => patch(t.path, { text })}
                 onCursor={(line, column) => setCursor({ line, column })}
                 query={t.path === active && find ? find.query : ""} current={find?.at ?? 0}
-                onMatches={onMatches} handle={code} />
+                onMatches={onMatches} handle={code}
+                reveal={hitReveal?.path === t.path ? hitReveal : undefined} onReveal={() => setHitReveal(null)} />
             ))}
             {tabs.map((t) => t.view?.kind === "text" && t.reading && (
               <MarkdownView key={"read:" + t.path} path={t.path} text={t.text} visible={t.path === active}

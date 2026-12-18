@@ -7,6 +7,7 @@ import { seconds, size } from "../lib/format";
 import { GlowCard, Tip } from "./Glow";
 import { ICheck, ICopy, IExternal, IFolder, IRedo, ISave, ISheet, IWarn, fileClass, fileIcon } from "./Icons";
 import { ThoughtCard } from "./Thinking";
+import { ReplyDetails } from "./Coding";
 
 /** Markdown with clickable citations, links and copy buttons. */
 export function Markdown({ text, sources, stream }: { text: string; sources?: Source[]; stream?: boolean }) {
@@ -192,6 +193,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         )}
         {m.stats && m.stats.seconds > 0 && <span className="meta">Answered in {seconds(m.stats.seconds)}</span>}
       </div>
+      <ReplyDetails actions={m.actions} reply={m.id} />
     </div>
   );
 });
