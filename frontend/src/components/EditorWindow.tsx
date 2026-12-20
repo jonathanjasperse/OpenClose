@@ -763,7 +763,7 @@ export function EditorWindow() {
 
       {menu && (
         <Menu anchor={null} at={{ x: menu.x, y: menu.y }} onClose={() => setMenu(null)} width={220}>
-          {!menu.node.dir && <button onClick={() => { openFile(menu.node.path); setMenu(null); }}>Open</button>}
+          {!menu.node.dir && <button onClick={() => { editorApi.openExternal(menu.node.path).catch((e) => toast(errText(e))); setMenu(null); }}>Open</button>}
           <button onClick={() => { setMenu(null); startNew(false, menu.node.dir ? menu.node.path : folderOf(menu.node.path)); }}>New file…</button>
           <button onClick={() => { setMenu(null); startNew(true, menu.node.dir ? menu.node.path : folderOf(menu.node.path)); }}>New folder…</button>
           <div className="sep" />

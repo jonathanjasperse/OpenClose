@@ -16,6 +16,12 @@ The first time you open OpenClose it looks at your computer and recommends an AI
 
 If you already have a model file, choose it under Your own model files on the AI models page. It is used where it is, and nothing is copied. If yours is a version of a model OpenClose offers, OpenClose can download the small helper files that model uses. Press Let it see pictures for the picture reader, which lets it read photos, or MTP file for its multi-token prediction file, which lets it write several words at a time, so replies come faster.
 
+## Using your Android phone
+
+Install the OpenClose companion APK. Connect the phone and computer to the same Tailscale account. In desktop **Settings → Android phone**, choose **Pair phone**. Open the gear on your phone and enter the computer address and private code within ten minutes. Keep OpenClose running and the PC awake. To revoke access, choose **Turn off and forget** on the computer.
+
+Choose **Chat** or **Code** at the bottom. Open the sidebar for chats, projects and change history. Tap the title to pick a model or change how the AI handles project edits. Use the paperclip to attach files before speaking. Hold the microphone, speak in English and release to send automatically. Slide up before releasing to cancel. The keyboard button opens a typed draft. Whisper runs on the phone and discards the audio.
+
 ## What you can do
 
 Click the microphone beside Send to dictate a prompt in chat or coding mode. Click **Listening** to finish, or press Escape to discard it. Recording stops after two minutes. The text goes into your draft for review. OpenClose transcribes on your computer and does not save the recording.
@@ -26,7 +32,7 @@ Ask questions, draft emails, summarize long documents and talk about photos. Use
 
 To keep a chat at the top of the sidebar, hover over it and click the pin, or choose Pin to top from the … menu. Pinned chats stay in their own group until you unpin them.
 
-Turn on Web search and OpenClose will look things up and list its sources under every answer. Your search terms go to public search engines.
+Turn on Web search to look things up or ask to see a photo. Your search terms go to public search engines. Picture sites see the download. OpenClose keeps a copy in your Library. You can also ask for a colored flowchart or bar chart with Web search off.
 
 Spreadsheet mode creates and edits Excel files. It always works on a copy, so your original is never changed. Everything you add or OpenClose makes is kept in the Library, and Scheduled lets you send a message at a set time, once or on repeat.
 

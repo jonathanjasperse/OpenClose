@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"openclose/internal/coding"
 	"openclose/internal/llama"
@@ -81,6 +83,18 @@ func actionNotes(actions []store.Action, limit int) string {
 		out.WriteString("\n" + lines[i])
 	}
 	return out.String()
+}
+
+// placeActions moves each coding action's At into the reply's final text,
+// after leading whitespace was trimmed, and keeps it within the text.
+func placeActions(actions []store.Action, raw, final string) {
+	lead := utf8.RuneCountInString(raw) - utf8.RuneCountInString(strings.TrimLeftFunc(raw, unicode.IsSpace))
+	total := utf8.RuneCountInString(final)
+	for i := range actions {
+		if actions[i].At > 0 {
+			actions[i].At = max(0, min(actions[i].At-lead, total))
+		}
+	}
 }
 
 // stepsNote comes before the notes of an earlier reply's older steps.

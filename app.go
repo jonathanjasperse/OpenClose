@@ -23,6 +23,7 @@ import (
 	"openclose/internal/hardware"
 	"openclose/internal/llama"
 	"openclose/internal/paths"
+	"openclose/internal/phone"
 	"openclose/internal/procutil"
 	"openclose/internal/schedule"
 	"openclose/internal/search"
@@ -44,6 +45,8 @@ type App struct {
 	downloads *download.Manager
 	sched     *schedule.Scheduler
 	voice     dictation.Transcriber
+	phone     phone.Server
+	events    phone.Events
 }
 
 func NewApp() *App {
@@ -60,7 +63,11 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	a.chats.Emit = func(e chat.Event) { wr.EventsEmit(ctx, "chat", e) }
+	a.chats.Emit = func(e chat.Event) {
+		a.events.Publish(e)
+		wr.EventsEmit(ctx, "chat", e)
+	}
+	a.phone.Restore(ctx, a.phoneAPI())
 	a.llm.OnState = func(s llama.State) { wr.EventsEmit(ctx, "engine", s) }
 	a.downloads.OnEvent = func(p download.Progress) { wr.EventsEmit(ctx, "download", p) }
 	a.sched.OnChange = func(t []schedule.Task) { wr.EventsEmit(ctx, "schedules", t) }
@@ -79,6 +86,7 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	_ = a.phone.Close(false)
 	a.voice.Stop("")
 	a.sched.Stop()
 	a.chats.StopAll()
@@ -697,6 +705,9 @@ func (a *App) DataUsage() store.Usage { return a.store.Usage() }
 // neither are the user's own files: OpenClose works on copies of them, and
 // coding mode's project folders lose only their link and undo history.
 func (a *App) DeleteAllData() error {
+	if err := a.phone.Close(true); err != nil {
+		return errors.New("Couldn't forget your phone. Close any program using OpenClose's files and try again.")
+	}
 	a.voice.Stop("")
 	a.chats.StopAll()
 	a.sched.Clear()

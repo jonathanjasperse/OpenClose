@@ -23,7 +23,9 @@ browser can load code libraries from cdnjs.cloudflare.com, cdn.jsdelivr.net
 and unpkg.com. Commands the AI runs can download packages and tools from
 package sites: npm, PyPI, Go's module proxy, NuGet, Conan Center, GitHub,
 GitLab, SourceForge, cmake.org and jrsoftware.org. Web search sends your
-search terms to public search engines and fetches the web pages it cites. The
+search terms to public search engines and fetches the web pages it cites. When
+the AI shows you pictures, it also searches for them and downloads them from
+the sites that host them, which can see the download. The
 library and package sites see what is downloaded. Your chats, files and
 settings, and the packages commands download, are stored in OpenClose's
 folders on your computer, and you can erase them at any time with "Delete my
@@ -32,6 +34,21 @@ data".
 Voice dictation uses the microphone when you start recording. OpenClose turns
 speech into editable text on this computer and does not save the recording.
 Dictated text follows the same rules as text you type.
+
+Android phone access is optional and off by default. If you pair a phone,
+OpenClose listens on this computer's Tailscale address. The paired phone
+can read conversations and files, browse local folder names, select project
+folders, send prompts and approve or undo changes. Requests and replies
+travel over an encrypted connection through your Tailscale network. Tailscale
+is a separate service with its own account, network connections and terms.
+OpenClose does not publish a public web address. To stop access, choose
+Turn off and forget in Settings on this computer.
+
+The Android app transcribes speech on the phone using Whisper. It discards
+the recording and sends the resulting text and selected attachments to your
+computer when you release the microphone. You can cancel by sliding up before
+you release. Files you explicitly save on the phone are separate copies.
+Deleting data on the computer does not erase copies on the phone.
 
 3. AI models
 

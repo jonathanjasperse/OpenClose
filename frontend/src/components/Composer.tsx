@@ -214,7 +214,7 @@ export function Composer(p: ComposerProps) {
             </button>
           </Tip>
           {!p.mode.coding && <><Tip tip={p.web
-            ? <><b>Web search is on</b>I'll search the web and cite every source I use.</>
+            ? <><b>Web search is on</b>I'll search the web and cite every source I use. If you ask to see something, I can also find pictures online.</>
             : <><b>Web search is off</b>Answers come only from what the AI already knows — nothing is looked up online. Click to turn it on.</>}>
             <button className={`tool-btn ${p.web ? "on" : ""}`} onClick={() => p.onWeb(!p.web)} aria-pressed={p.web}>
               <IGlobe size={16} /> Web search

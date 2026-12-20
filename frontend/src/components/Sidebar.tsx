@@ -38,10 +38,12 @@ export function Sidebar({
 }) {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
-  const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null);
+  /** The chat whose menu is open: anchored to its ··· button, or opened at
+   *  `at` (the cursor) by a right-click. */
+  const [menu, setMenu] = useState<{ id: string; el: HTMLElement; at?: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ChatSummary | null>(null);
-  const [folderMenu, setFolderMenu] = useState<{ id: string; el: HTMLElement } | null>(null);
+  const [folderMenu, setFolderMenu] = useState<{ id: string; el: HTMLElement; at?: { x: number; y: number } } | null>(null);
   const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
   const [confirmFolder, setConfirmFolder] = useState<ChatFolder | null>(null);
   const [dropOn, setDropOn] = useState<string | null>(null); // folder ID, or "" for out of folders
@@ -126,6 +128,12 @@ export function Sidebar({
       draggable={!query && renaming !== c.id}
       onDragStart={(e) => { e.dataTransfer.setData(dragType, c.id); e.dataTransfer.effectAllowed = "move"; }}
       onDragEnd={() => setDropOn(null)}
+      // Right-clicking a chat opens the same menu the ··· button does, at the cursor.
+      onContextMenu={renaming === c.id ? undefined : (e) => {
+        e.preventDefault();
+        setFolderMenu(null);
+        setMenu({ id: c.id, el: e.currentTarget, at: { x: e.clientX, y: e.clientY } });
+      }}
     >
       {c.coding && <span className="pin" title="Coding" aria-label="Coding">&lt;/&gt;</span>}
       {renaming === c.id ? (
@@ -163,6 +171,69 @@ export function Sidebar({
       </button>
     </div>
   );
+
+  // The folder row, shared by the click and the right-click so both open the
+  // same menu. A click opens or closes the folder; a right-click only opens
+  // the menu.
+  const folderRow = (f: ChatFolder) => {
+    const inside = chats.filter((c) => c.folder === f.id);
+    const isOpen = open.has(f.id);
+    return (
+      <div key={f.id} className={`folder ${dropOn === f.id ? "drop" : ""}`} {...dropProps(f.id)}>
+        <div
+          className="chat-item folder-item"
+          onClick={() => renamingFolder !== f.id && setFolderOpen(f.id, !isOpen)}
+          onContextMenu={renamingFolder === f.id ? undefined : (e) => {
+            e.preventDefault();
+            setMenu(null);
+            setFolderMenu({ id: f.id, el: e.currentTarget, at: { x: e.clientX, y: e.clientY } });
+          }}
+          aria-expanded={isOpen} title={isOpen ? "Close folder" : "Open folder"}
+        >
+          <span className={`folder-chev ${isOpen ? "open" : ""}`}><IChevron size={13} /></span>
+          <IFolder size={15} />
+          {renamingFolder === f.id ? (
+            <input
+              className="rename-input" defaultValue={f.name} autoFocus
+              onClick={(e) => e.stopPropagation()}
+              onFocus={(e) => e.currentTarget.select()}
+              onBlur={(e) => { onRenameFolder(f.id, e.currentTarget.value); setRenamingFolder(null); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+                if (e.key === "Escape") setRenamingFolder(null);
+              }}
+            />
+          ) : <span className="t">{f.name}</span>}
+          {inside.length > 0 && <span className="folder-count">{inside.length}</span>}
+          <button
+            className="folder-new" aria-label={`New chat in ${f.name}`} title="New chat in this folder"
+            onClick={(e) => { e.stopPropagation(); closeSearch(); setFolderOpen(f.id, true); onNewChatIn(f.id); }}
+          >
+            <IPlus size={14} />
+          </button>
+          <button
+            className={`more ${folderMenu?.id === f.id ? "open" : ""}`} aria-label="Folder options"
+            onClick={(e) => { e.stopPropagation(); setFolderMenu(folderMenu?.id === f.id ? null : { id: f.id, el: e.currentTarget }); }}
+          >
+            <IMore />
+          </button>
+        </div>
+        {isOpen && (
+          <div className="folder-chats">
+            {/* The new chat started from the folder's +, until it is sent. */}
+            {newChatIn === f.id && (
+              <div className="chat-item active new-chat-row" aria-current="page">
+                {f.coding && <span className="pin" aria-hidden="true">&lt;/&gt;</span>}
+                <span className="t">New chat</span>
+              </div>
+            )}
+            {inside.map(chatRow)}
+            {inside.length === 0 && newChatIn !== f.id && <div className="chat-empty">Drag a chat here, or use a chat's ··· menu.</div>}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <aside className="sidebar">
@@ -212,57 +283,7 @@ export function Sidebar({
           <div className="chat-empty">{query ? "No chats match that." : "Your conversations will appear here."}</div>
         )}
         {query && chats.length === 0 && folders.length > 0 && <div className="chat-empty">No chats match that.</div>}
-        {!query && folders.map((f) => {
-          const inside = chats.filter((c) => c.folder === f.id);
-          const isOpen = open.has(f.id);
-          return (
-            <div key={f.id} className={`folder ${dropOn === f.id ? "drop" : ""}`} {...dropProps(f.id)}>
-              <div className="chat-item folder-item" onClick={() => renamingFolder !== f.id && setFolderOpen(f.id, !isOpen)}
-                aria-expanded={isOpen} title={isOpen ? "Close folder" : "Open folder"}>
-                <span className={`folder-chev ${isOpen ? "open" : ""}`}><IChevron size={13} /></span>
-                <IFolder size={15} />
-                {renamingFolder === f.id ? (
-                  <input
-                    className="rename-input" defaultValue={f.name} autoFocus
-                    onClick={(e) => e.stopPropagation()}
-                    onFocus={(e) => e.currentTarget.select()}
-                    onBlur={(e) => { onRenameFolder(f.id, e.currentTarget.value); setRenamingFolder(null); }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") e.currentTarget.blur();
-                      if (e.key === "Escape") setRenamingFolder(null);
-                    }}
-                  />
-                ) : <span className="t">{f.name}</span>}
-                {inside.length > 0 && <span className="folder-count">{inside.length}</span>}
-                <button
-                  className="folder-new" aria-label={`New chat in ${f.name}`} title="New chat in this folder"
-                  onClick={(e) => { e.stopPropagation(); closeSearch(); setFolderOpen(f.id, true); onNewChatIn(f.id); }}
-                >
-                  <IPlus size={14} />
-                </button>
-                <button
-                  className={`more ${folderMenu?.id === f.id ? "open" : ""}`} aria-label="Folder options"
-                  onClick={(e) => { e.stopPropagation(); setFolderMenu(folderMenu?.id === f.id ? null : { id: f.id, el: e.currentTarget }); }}
-                >
-                  <IMore />
-                </button>
-              </div>
-              {isOpen && (
-                <div className="folder-chats">
-                  {/* The new chat started from the folder's +, until it is sent. */}
-                  {newChatIn === f.id && (
-                    <div className="chat-item active new-chat-row" aria-current="page">
-                      {f.coding && <span className="pin" aria-hidden="true">&lt;/&gt;</span>}
-                      <span className="t">New chat</span>
-                    </div>
-                  )}
-                  {inside.map(chatRow)}
-                  {inside.length === 0 && newChatIn !== f.id && <div className="chat-empty">Drag a chat here, or use a chat's ··· menu.</div>}
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {!query && folders.map(folderRow)}
         {!query && folders.length > 0 && pinned.length > 0 && (
           <div className="side-section"><span className="label">Pinned</span></div>
         )}
@@ -281,7 +302,7 @@ export function Sidebar({
       </div>
 
       {menu && menuChat && (
-        <Menu anchor={menu.el} onClose={() => setMenu(null)} align="left">
+        <Menu anchor={menu.el} at={menu.at} onClose={() => setMenu(null)} align="left">
           <button onClick={() => { setRenaming(menuChat.id); setMenu(null); }}><IEdit size={16} /> Rename</button>
           <button onClick={() => { onPin(menuChat.id, !menuChat.pinned); setMenu(null); }}>
             <IPin size={16} /> {menuChat.pinned ? "Unpin" : "Pin to top"}
@@ -304,7 +325,7 @@ export function Sidebar({
         </Menu>
       )}
       {folderMenu && menuFolder && (
-        <Menu anchor={folderMenu.el} onClose={() => setFolderMenu(null)} align="left">
+        <Menu anchor={folderMenu.el} at={folderMenu.at} onClose={() => setFolderMenu(null)} align="left">
           <button onClick={() => { setRenamingFolder(menuFolder.id); setFolderMenu(null); }}><IEdit size={16} /> Rename</button>
           <div className="sep" />
           <button className="danger" onClick={() => { setConfirmFolder(menuFolder); setFolderMenu(null); }}><ITrash size={16} /> Delete folder</button>

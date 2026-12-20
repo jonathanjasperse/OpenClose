@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"openclose/internal/coding"
 	"openclose/internal/docs"
@@ -379,6 +380,14 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		if req.WebSearch && !useTools {
 			status("Searching the web…")
 			q := s.searchQuery(ctx, chat, userIdx)
+			if wantsPicture(user.Content) {
+				pics, note := s.findImages(ctx, chatID, q, status)
+				actions = append(actions, pics...)
+				for _, pic := range pics {
+					emit(Event{Type: "action", Action: &pic})
+				}
+				b.WriteString("\n\n" + note)
+			}
 			res, err := s.Search.Search(ctx, q, 6)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -453,7 +462,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	}
 	var tools []llama.Tool
 	if useTools {
-		tools = []llama.Tool{webSearchTool}
+		tools = []llama.Tool{webSearchTool, findImageTool}
 	}
 	// Apps the AI starts, and the browser it looks at them with, last until
 	// this reply ends.
@@ -467,7 +476,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	session.Approve = func(label, detail string, change *store.Change) bool {
 		return s.approve(ctx, chatID, asstID, label, detail, change)
 	}
-	maxRounds := maxSearches + 1
+	maxRounds := maxSearches + maxImageSearches + 1
 	if chat.Coding {
 		if !s.LLM.ToolCalls() {
 			fl.close()
@@ -479,7 +488,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	}
 	var toolLog []llama.Message
 	var res llama.Result
-	toolTokens, searches, written := 0, 0, 0
+	toolTokens, searches, pictureSearches, written := 0, 0, 0, 0
 	// Why the reply stopped before the model was done, if it then tried to
 	// carry on anyway: "limit", "stuck", or "unread" for a call the engine
 	// couldn't read. The call is hidden and a note says how to continue.
@@ -613,7 +622,8 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		if res.PromptTokens > 0 {
 			emit(Event{Type: "usage", Used: res.PromptTokens + res.CompletionTokens, Max: nCtx})
 		}
-		if err != nil || last || len(res.ToolCalls) == 0 || res.FinishReason == "length" {
+		// Never honor a tool call if this turn didn't offer any tools.
+		if err != nil || last || len(offer) == 0 || len(res.ToolCalls) == 0 || res.FinishReason == "length" {
 			break
 		}
 
@@ -647,6 +657,9 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 				}
 				status("Working on the project…")
 				action := session.Call(ctx, call)
+				// Remember where in the reply the AI was when it acted, so
+				// screenshots show between the words written before and after.
+				action.At = utf8.RuneCountInString(content.String())
 				actions = append(actions, action)
 				// If the model is stuck, make its next turn a final report.
 				same := func(a store.Action) bool { return a.Label == action.Label && a.Result == action.Result }
@@ -656,8 +669,21 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 				}
 				emit(Event{Type: "action", Action: &action})
 				out = coding.Clip(action.Result, session.Budget)
+			case call.Function.Name == findImageTool.Function.Name:
+				if pictureSearches >= maxImageSearches {
+					out = "You have already shown pictures for this message. Answer now."
+					break
+				}
+				pictureSearches++
+				pics, note := s.findImages(ctx, chatID, toolQuery(call.Function.Arguments), status)
+				for _, a := range pics {
+					a := a
+					actions = append(actions, a)
+					emit(Event{Type: "action", Action: &a})
+				}
+				out = note
 			case call.Function.Name != webSearchTool.Function.Name:
-				out = fmt.Sprintf("There is no tool called %q. The only tool is web_search.", call.Function.Name)
+				out = fmt.Sprintf("There is no tool called %q. The tools are web_search and find_image.", call.Function.Name)
 			case searches >= maxSearches:
 				out = fmt.Sprintf("You have already searched %d times for this message. Answer now with the results you have.", maxSearches)
 			default:
@@ -709,7 +735,9 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		return
 	}
 
-	final := strings.TrimSpace(content.String())
+	raw := content.String()
+	final := strings.TrimSpace(raw)
+	placeActions(actions, raw, final)
 	if len(sources) > 0 && final != "" {
 		final = fixCitations(final, sources)
 	}

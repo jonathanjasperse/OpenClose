@@ -6,8 +6,8 @@
    "spotlight" glow that follows the mouse.
    ===================================================================== */
 :root {
---bg: #121212;            /* main canvas */
-  --bg-side: #1d1d1d;       /* sidebar, a step brighter than the canvas */
+--bg: #0c0c0c;            /* main canvas */
+  --bg-side: #141414;       /* sidebar, a step brighter than the canvas */
   --bg-title: #0e0e0e;      /* title bar */
   --surface: #232222;       /* cards */
   --surface-2: #2c2b2b;     /* raised / hover */
@@ -575,6 +575,8 @@ a { color: var(--accent); text-decoration: none; }
 .md blockquote { margin: 0 0 14px; padding: 4px 16px; border-left: 3px solid var(--accent-strong); color: var(--text-2); background: rgba(255, 255, 255, 0.04); border-radius: 0 8px 8px 0; }
 .md hr { border: 0; height: 1px; background: var(--border); margin: 20px 0; }
 .md code { font-family: var(--mono); font-size: 0.88em; background: var(--surface-2); border: 1px solid var(--border-soft); padding: 1px 6px; border-radius: 6px; }
+.md .diagram { margin: 16px 0; overflow-x: auto; padding: 14px; border-radius: 16px; background: #121416; }
+.md .diagram svg { display: block; margin: 0 auto; }
 .md pre { position: relative; background: #161411; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; overflow-x: auto; margin: 0 0 14px; }
 .md pre code { background: none; border: 0; padding: 0; font-size: 13px; line-height: 1.6; }
 .md .copy-code { position: absolute; top: 8px; right: 8px; opacity: 0; }

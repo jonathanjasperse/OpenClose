@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"openclose/internal/llama"
 	"openclose/internal/store"
@@ -79,6 +81,28 @@ func TestCodingModeGuards(t *testing.T) {
 	}
 	if _, err := svc.Send(SendRequest{ChatID: "old", Text: "edit"}); err == nil {
 		t.Fatal("accepted ordinary send into coding session")
+	}
+}
+
+// A screenshot sent while working keeps its place in the reply after the
+// leading whitespace is trimmed, counting whole characters, not bytes.
+func TestScreenshotsKeepTheirPlace(t *testing.T) {
+	raw := "\n  Hi 😀\n\nRest   "
+	final := strings.TrimSpace(raw)
+	before := "Hi 😀\n"
+	lead := utf8.RuneCountInString(raw) - utf8.RuneCountInString(strings.TrimLeftFunc(raw, unicode.IsSpace))
+	actions := []store.Action{
+		{Shot: &store.Shot{File: "old"}},
+		{At: lead + utf8.RuneCountInString(before), Shot: &store.Shot{File: "a"}},
+		{At: 1, Shot: &store.Shot{File: "b"}},
+		{At: 999, Shot: &store.Shot{File: "end"}},
+	}
+	placeActions(actions, raw, final)
+	if actions[0].At != 0 || actions[1].At != utf8.RuneCountInString(before) {
+		t.Fatalf("places before and at screenshot: %+v", actions)
+	}
+	if actions[2].At != 0 || actions[3].At != utf8.RuneCountInString(final) {
+		t.Fatalf("clamped positions: %+v", actions)
 	}
 }
 

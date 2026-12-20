@@ -2,7 +2,7 @@
 
 OpenClose bundles or uses the following projects. Each one keeps its own license, and each license text is available from the project linked below.
 
-Voice dictation uses whisper.cpp v1.9.2 and the multilingual Whisper base model (Q5_1). Both are distributed under the MIT license. The notice is bundled in dictation/dictation-LICENSE.txt. https://github.com/ggml-org/whisper.cpp and https://github.com/openai/whisper
+Voice dictation uses whisper.cpp v1.9.2 and the multilingual Whisper base model (Q5_1). Both are distributed under the MIT license. The desktop notice is bundled in dictation/dictation-LICENSE.txt. The Android companion includes the same model, whisper.cpp compiled for Android, and the notice in assets/dictation-LICENSE.txt. Its bundled interface includes the licenses for React, React DOM, Scheduler, Marked, DOMPurify and highlight.js in assets. https://github.com/ggml-org/whisper.cpp and https://github.com/openai/whisper
 
 llama.cpp, the engine that runs the AI models, is released under the MIT License. https://github.com/ggml-org/llama.cpp
 

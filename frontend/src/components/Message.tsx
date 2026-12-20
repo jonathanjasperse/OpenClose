@@ -1,13 +1,14 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import type { Grid, LibFile, Message, Source } from "../lib/types";
+import type { Action, Grid, LibFile, Message, Source } from "../lib/types";
 import { api, errText } from "../lib/api";
 import { renderMarkdown } from "../lib/markdown";
+import { replyParts } from "../lib/reply";
 import { streamHtml } from "../lib/reveal";
 import { seconds, size } from "../lib/format";
 import { GlowCard, Tip } from "./Glow";
 import { ICheck, ICopy, IExternal, IFolder, IRedo, ISave, ISheet, IWarn, fileClass, fileIcon } from "./Icons";
 import { ThoughtCard } from "./Thinking";
-import { ReplyDetails } from "./Coding";
+import { ReplyDetails, Shots } from "./Coding";
 
 /** Markdown with clickable citations, links and copy buttons. */
 export function Markdown({ text, sources, stream }: { text: string; sources?: Source[]; stream?: boolean }) {
@@ -173,16 +174,40 @@ export const UserMessage = memo(function UserMessage({ m, onImage }: { m: Messag
   );
 });
 
+/** A reply's words, with screenshots in the place the AI sent them. In a
+ *  coding reply a screenshot sent while working sits between the text written
+ *  before and after it; in a chat reply pictures sit below the answer. */
+export function ReplyBody({ text, actions, sources, stream, coding, onImage, onMarkup }: {
+  text: string; actions?: Action[]; sources?: Source[]; stream?: boolean; coding?: boolean;
+  onImage?: (src: string) => void; onMarkup?: (src: string, caption?: string) => void;
+}) {
+  const parts = useMemo(() => replyParts(text, actions), [text, actions]);
+  if (!coding) {
+    if (!text && !actions?.some((a) => a.shot)) return null;
+    return <>
+      {text && <Markdown text={text} sources={sources} stream={stream} />}
+      <Shots actions={actions} onImage={onImage} onMarkup={onMarkup} />
+    </>;
+  }
+  if (!parts.length) return null;
+  return <div className="reply-body">
+    {parts.map((p, i) => "text" in p
+      ? (p.text.trim() ? <Markdown key={i} text={p.text} sources={sources} stream={stream} /> : null)
+      : <Shots key={i} actions={p.shots} onImage={onImage} onMarkup={onMarkup} />)}
+  </div>;
+}
+
 export const AssistantMessage = memo(function AssistantMessage({
-  m, coding, showThinking, canRedo, onRedo, onError,
-}: { m: Message; coding?: boolean; showThinking: boolean; canRedo: boolean; onRedo: () => void; onError: (s: string) => void }) {
+  m, coding, showThinking, canRedo, onRedo, onError, onImage, onMarkup,
+}: { m: Message; coding?: boolean; showThinking: boolean; canRedo: boolean; onRedo: () => void; onError: (s: string) => void;
+  onImage?: (src: string) => void; onMarkup?: (src: string, caption?: string) => void }) {
   return (
     <div className="msg assistant fade-in">
       {showThinking && m.thinking && <ThoughtCard coding={coding} text={m.thinking} active={false} secondsTaken={m.thinkingSec} />}
       {m.error && (
         <div className="error-box"><IWarn size={18} /><div>{m.error}</div></div>
       )}
-      {m.content && <Markdown text={m.content} sources={m.sources} />}
+      <ReplyBody text={m.content} actions={m.actions} sources={m.sources} coding={coding} onImage={onImage} onMarkup={onMarkup} />
       {m.sources && m.sources.length > 0 && <SourcesRow sources={m.sources} />}
       {m.files?.map((f) => f.kind === "sheet" ? <SheetCard key={f.id} f={f} onError={onError} /> : <FileChip key={f.id} f={f} />)}
       {m.notice && <div className={`notice ${m.notice === "Stopped." ? "plain" : ""}`}>{m.notice !== "Stopped." && <IWarn size={14} />}{m.notice}</div>}
@@ -193,7 +218,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         )}
         {m.stats && m.stats.seconds > 0 && <span className="meta">Answered in {seconds(m.stats.seconds)}</span>}
       </div>
-      <ReplyDetails actions={m.actions} reply={m.id} />
+      {coding && <ReplyDetails actions={m.actions} reply={m.id} />}
     </div>
   );
 });

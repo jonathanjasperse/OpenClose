@@ -770,6 +770,31 @@ export namespace main {
 
 }
 
+export namespace phone {
+	
+	export class Status {
+	    address: string;
+	    peer: string;
+	    code: string;
+	    online: boolean;
+	    problem: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.address = source["address"];
+	        this.peer = source["peer"];
+	        this.code = source["code"];
+	        this.online = source["online"];
+	        this.problem = source["problem"];
+	    }
+	}
+
+}
+
 export namespace schedule {
 	
 	export class Task {
@@ -914,6 +939,7 @@ export namespace store {
 	    shot?: Shot;
 	    tool?: string;
 	    args?: string;
+	    at?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Action(source);
@@ -929,6 +955,7 @@ export namespace store {
 	        this.shot = this.convertValues(source["shot"], Shot);
 	        this.tool = source["tool"];
 	        this.args = source["args"];
+	        this.at = source["at"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -4,10 +4,10 @@ import type { TaskList } from "../lib/tasks";
 import { ModeSwitch } from "./Coding";
 import { Menu } from "./Popover";
 import { api, errText, win } from "../lib/api";
-import { ICheck, IClose, ICode, IFolder, IMax, IMin, ISidebar, ITasks } from "./Icons";
+import { ICheck, IClose, ICode, IFolder, IFolderPlus, IMax, IMin, ISidebar, ITasks } from "./Icons";
 
 export function TitleBar({
-  platform, title, onToggleSidebar, mode, onMode, tasks, working, editorProjects, onError,
+  platform, title, onToggleSidebar, mode, onMode, tasks, working, editorProjects, idePicker, onError, onProjectAdded,
 }: {
   mode: Mode; onMode: (next: Mode) => void; platform: string; title: string; onToggleSidebar: () => void;
   /** The AI's newest task list in the open chat, if it made one. */
@@ -17,7 +17,12 @@ export function TitleBar({
   /** The project folders the open coding chat works in, which the IDE
    *  button opens in the code editor window. */
   editorProjects?: Project[];
+  /** The IDE button shows in coding mode even when no folder is chosen. It
+   *  then lists every project folder to pick from. */
+  idePicker?: boolean;
   onError?: (message: string) => void;
+  /** A folder was just added, so the app's project list can include it. */
+  onProjectAdded?: (project: Project) => void;
 }) {
   const mac = platform === "darwin";
   return (
@@ -30,7 +35,7 @@ export function TitleBar({
       </div>
       <div className="center">
         <span className="center-title">{title}</span>
-        {!!editorProjects?.length && <IDEButton projects={editorProjects} onError={onError} />}
+        {editorProjects && (editorProjects.length > 0 || idePicker) && <IDEButton projects={editorProjects} pick={!!idePicker} onError={onError} onProjectAdded={onProjectAdded} />}
       </div>
       {tasks && <TasksButton list={tasks} working={!!working} />}
       {!mac && (
@@ -47,22 +52,44 @@ export function TitleBar({
 
 /** Opens the files of the chat's project folder in the code editor window.
  *  With several folders, it asks which. */
-function IDEButton({ projects, onError }: { projects: Project[]; onError?: (message: string) => void }) {
+function IDEButton({ projects, pick, onError, onProjectAdded }: {
+  projects: Project[]; pick: boolean; onError?: (message: string) => void;
+  onProjectAdded?: (project: Project) => void;
+}) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const several = projects.length > 1;
+  const [adding, setAdding] = useState(false);
+  const several = pick || projects.length > 1;
   const open = (id: string) => api.openEditor(id).catch((e) => onError?.(errText(e)));
+  const add = async () => {
+    if (adding) return;
+    setAdding(true);
+    try {
+      const p = await api.addProject();
+      if (p) {
+        onProjectAdded?.(p);
+        setAnchor(null);
+        open(p.id);
+      }
+    } catch (e) { onError?.(errText(e)); }
+    finally { setAdding(false); }
+  };
   return <>
     <button className="tb-btn tb-ide" aria-haspopup={several ? "menu" : undefined} aria-expanded={several ? !!anchor : undefined}
       onClick={(e) => (several ? setAnchor(anchor ? null : e.currentTarget) : open(projects[0].id))}
       onDoubleClick={(e) => e.stopPropagation()}
-      title={several ? "Open a project folder's files in a code editor window" : `Open the files of ${projects[0].name} in a code editor window`}>
+      title={several ? "Open a project folder's files in a code editor window" : `Open the files of ${projects[0]?.name} in a code editor window`}>
       <ICode size={14} /> IDE
     </button>
     {anchor && <Menu anchor={anchor} onClose={() => setAnchor(null)} width={250}>
       <div className="menu-title label">Open in the code editor</div>
+      {projects.length === 0 && <div className="menu-foot">No project folders yet.</div>}
       {projects.map((p) => <button key={p.id} title={p.path} onClick={() => { setAnchor(null); open(p.id); }}>
         <IFolder size={16} /><span className="grow">{p.name}</span>
       </button>)}
+      <div className="sep" />
+      <button disabled={adding} onClick={add} title="Choose another folder to open in the code editor">
+        <IFolderPlus size={16} /><span className="grow">{adding ? "Adding…" : "Add folder"}</span>
+      </button>
     </Menu>}
   </>;
 }

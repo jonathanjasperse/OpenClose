@@ -34,6 +34,9 @@ func systemPrompt(st store.Settings, chat *store.Chat, sheetMode bool) string {
 	b.WriteString("- Use plain, clear language. Explain jargon when you must use it.\n")
 	b.WriteString("- Be brief for simple questions and structured for complex ones.\n")
 	b.WriteString("- Be honest when you are unsure.\n")
+	if !chat.Coding && !sheetMode {
+		b.WriteString("- For a visual diagram or flowchart, use a ```diagram block. Write one path per line like Sun -> Plants -> Animals. Repeat a label to branch or join. Use short labels, up to 20 nodes. For a bar chart, use a ```chart block with one Label | number per line. Close each block with ```. The app draws them in color.\n")
+	}
 	// After the app's own rules, so the model can tell the two apart.
 	if len(st.Memories) > 0 {
 		b.WriteString("\nSaved preferences (follow unless the current request says otherwise):\n")

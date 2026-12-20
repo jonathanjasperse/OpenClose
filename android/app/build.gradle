@@ -1,0 +1,40 @@
+plugins { id 'com.android.application' version '8.7.3' }
+
+android {
+    namespace "io.openclose.remote"
+    compileSdk 35
+    ndkVersion "27.3.13750724"
+    defaultConfig {
+        applicationId "io.openclose.remote"
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+        ndk { abiFilters (project.findProperty("phoneAbi") ?: "arm64-v8a") }
+        externalNativeBuild {
+            cmake {
+                arguments "-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+                targets "dictate"
+            }
+        }
+    }
+    signingConfigs {
+        personal {
+            storeFile rootProject.file("openclose.jks")
+            storePassword System.getenv("OPENCLOSE_APK_PASSWORD")
+            keyAlias "openclose"
+            keyPassword storePassword
+        }
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.personal }
+    }
+    externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version "3.31.6" } }
+    sourceSets.main.assets.srcDirs += ["build/phone/web", "build/phone/assets"]
+    sourceSets.main.res.srcDirs += ["build/phone/res"]
+    androidResources { noCompress 'bin' }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

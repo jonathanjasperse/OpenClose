@@ -18,6 +18,10 @@ export function OpenLink(arg1) {
   return window['go']['main']['Editor']['OpenLink'](arg1);
 }
 
+export function OpenProjectFile(arg1) {
+  return window['go']['main']['Editor']['OpenProjectFile'](arg1);
+}
+
 export function ProjectFileVersion(arg1) {
   return window['go']['main']['Editor']['ProjectFileVersion'](arg1);
 }

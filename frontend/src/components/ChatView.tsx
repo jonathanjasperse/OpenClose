@@ -1,9 +1,9 @@
-import { Activity, Shots } from "./Coding";
+import { Activity } from "./Coding";
 import { useEffect, useLayoutEffect, useState } from "react";
 import type { Chat, Live } from "../lib/types";
 import { useFollow } from "../lib/follow";
-import { AssistantMessage, Markdown, SourcesRow, UserMessage } from "./Message";
-import { ThinkingLine, ThoughtCard } from "./Thinking";
+import { AssistantMessage, ReplyBody, SourcesRow, UserMessage } from "./Message";
+import { Shine, ThinkingLine, ThoughtCard } from "./Thinking";
 import { FindBar } from "./Find";
 
 /** The conversation thread, including the reply that is being written. */
@@ -56,11 +56,8 @@ export function ChatView({
                 <UserMessage m={m} onImage={onImage} />
               </>
             ) : (
-              <>
-                <Shots actions={m.actions} onImage={onImage} onMarkup={onMarkup} />
-                <AssistantMessage m={m} coding={chat.coding} showThinking={showThinking} canRedo={!chat.coding && !live && i === lastAssistant && i === msgs.length - 1}
-                  onRedo={onRedo} onError={onError} />
-              </>
+              <AssistantMessage m={m} coding={chat.coding} showThinking={showThinking} canRedo={!chat.coding && !live && i === lastAssistant && i === msgs.length - 1}
+                onRedo={onRedo} onError={onError} onImage={onImage} onMarkup={chat.coding ? onMarkup : undefined} />
             )}
             {i === lastCompacted && (
               <div className="compact-note">Earlier messages were summarized so the conversation can keep going</div>
@@ -80,13 +77,15 @@ function LiveReply({ live, coding, showThinking, onImage, onMarkup }: {
   const waiting = !live.content && !live.thinking;
   return (
     <div className="msg assistant">
-      <Activity actions={live.actions} approval={live.approval} onImage={onImage} onMarkup={onMarkup} />
+      {/* A chat only shows the pictures the AI found; the action list is for projects. */}
+      {coding && <Activity actions={live.actions} approval={live.approval} onImage={onImage} onMarkup={onMarkup} shots={false} />}
       {live.compacted && <div className="compact-note">{live.compacted}</div>}
       {!coding && live.thinking && (showThinking ? (
         <ThoughtCard text={live.thinking} active={thinkingNow} defaultOpen={false} since={live.started}
           secondsTaken={live.thinkStart && live.thinkEnd ? (live.thinkEnd - live.thinkStart) / 1000 : undefined} />
-      ) : thinkingNow && !live.status ? <ThinkingLine text="Thinking" since={live.started} /> : null)}
-      {live.content && <Markdown text={live.content} sources={live.sources} stream />}
+      ) : thinkingNow ? <ThinkingLine text="Thinking" since={live.started} /> : null)}
+      <ReplyBody text={live.content} actions={live.actions} sources={live.sources} stream coding={coding}
+        onImage={onImage} onMarkup={coding ? onMarkup : undefined} />
       {live.sources.length > 0 && <SourcesRow sources={live.sources} />}
       {/* The working line stays below what has been written so far, so a long
           reply still shows at its end that the AI is busy. */}
@@ -95,7 +94,11 @@ function LiveReply({ live, coding, showThinking, onImage, onMarkup }: {
           ? <ThoughtCard coding active status={live.status} text={live.thinking} since={live.started} />
           : <ThinkingLine text={live.status || "Working"} since={live.started} />
       ) : live.status ? (
-        <ThinkingLine text={live.status} since={live.started} />
+        // While a thought card or the Thinking line is already showing above,
+        // a search only adds its status beneath instead of replacing it.
+        live.thinking
+          ? <div className="status-line fade-in"><Shine>{live.status}</Shine></div>
+          : <ThinkingLine text={live.status} since={live.started} />
       ) : waiting ? (
         <ThinkingLine text="Thinking" since={live.started} />
       ) : null}

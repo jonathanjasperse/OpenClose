@@ -84,7 +84,7 @@ export function DocsSection() {
           </ul>
           <h4>Limits</h4>
           <ul>
-            <li>A chat can search the web up to {docs.maxSearches} times for one message.</li>
+            <li>A chat can search the web up to {docs.maxSearches} times for one message. With web search on, it can also look for pictures (up to two searches, three pictures each) and show them below its answer, with the site each came from. Pictures are saved on your computer like other files.</li>
             <li>A coding reply can take up to {docs.maxSteps} steps. Steps that only update its task list don't count. On the last step the tools stop working and the model is told to sum up what it did. If a tool gives the same result three times in a row, the reply stops so it doesn't go round in circles.</li>
             <li>In coding mode, <b>Read only</b> gives the model only the tools that look. <b>Ask before changes</b> shows you each change, command and app start before it happens. <b>YOLO</b> lets it go ahead on its own. Every change to your files can be undone.</li>
             <li>Coding mode needs a model that was trained to call tools.</li>

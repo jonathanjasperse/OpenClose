@@ -78,6 +78,10 @@ export function EngineState() {
   return window['go']['main']['App']['EngineState']();
 }
 
+export function ForgetPhone() {
+  return window['go']['main']['App']['ForgetPhone']();
+}
+
 export function GetChat(arg1) {
   return window['go']['main']['App']['GetChat'](arg1);
 }
@@ -140,6 +144,14 @@ export function OpenProject(arg1) {
 
 export function OpenURL(arg1) {
   return window['go']['main']['App']['OpenURL'](arg1);
+}
+
+export function PairPhone() {
+  return window['go']['main']['App']['PairPhone']();
+}
+
+export function PhoneStatus() {
+  return window['go']['main']['App']['PhoneStatus']();
 }
 
 export function PickFiles() {

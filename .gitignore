@@ -9,6 +9,14 @@ dist
 *.part
 build/redist
 build/*.log
+android/.gradle/
+android/local.properties
+android/app/.cxx/
+android/app/build/
+android/build/
+android/*.jks
+android/*.password
+android/*.keystore
 
 # Private maintainer notes
 README.dev.md

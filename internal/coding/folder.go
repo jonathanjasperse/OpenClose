@@ -1,6 +1,6 @@
 // Package coding lets the AI work in project folders the user picks. It
 // edits them in place, and history.go records every change so it can be
-// undone. Only the native folder picker supplies a path: the interface and the
+// undone. Only the desktop and paired phone pickers supply paths: the interface and the
 // model refer to folders by ID.
 package coding
 

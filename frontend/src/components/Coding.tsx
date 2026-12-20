@@ -69,7 +69,7 @@ export function Projects({ p }: { p: ComposerProps }) {
       const f = await api.addProject();
       if (f) {
         p.onAdded(f);
-        if (!mode.folders.includes(f.id)) onMode({ ...mode, folders: [...mode.folders, f.id], permission: "ask" });
+        if (!mode.folders.includes(f.id)) onMode({ ...mode, folders: [...mode.folders, f.id], permission: "yolo" });
       }
     } catch (e) { p.onError(errText(e)); }
     finally { setAdding(false); }
@@ -81,7 +81,7 @@ export function Projects({ p }: { p: ComposerProps }) {
     try {
       await api.removeProject(f.id);
       p.onRemoved(f.id);
-      if (mode.folders.includes(f.id)) onMode({ ...mode, permission: "ask", folders: mode.folders.filter((id) => id !== f.id) });
+      if (mode.folders.includes(f.id)) onMode({ ...mode, permission: "yolo", folders: mode.folders.filter((id) => id !== f.id) });
     } catch (e) { p.onError(errText(e)); }
   };
   return <div className="project-strip">
@@ -95,7 +95,7 @@ export function Projects({ p }: { p: ComposerProps }) {
       onPick={(v) => v === "yolo" ? setConfirm(true) : onMode({ ...mode, permission: v as Permission })} />
     {history && <HistoryList projects={projects} close={() => setHistory(false)} />}
     {confirm && <Dialog title="Allow automatic changes?" close={() => setConfirm(false)}>
-      <p>YOLO lets the AI create, edit and delete files in the chosen folders without asking. It can also run the project's tests and start the project to try it in a browser, using a temporary copy on this computer that can't change your files or install anything on your computer, and save files it builds there into your project. You can undo its changes afterwards. It resets when you open another conversation or change folders.</p>
+      <p>YOLO lets the AI create, edit and delete files in the chosen folders without asking. It can also run the project's tests and start the project to try it in a browser, using a temporary copy on this computer that can't change your files or install anything on your computer, and save files it builds there into your project. You can undo its changes afterwards. You can switch to Ask before changes or Read only at any time.</p>
       <div className="modal-actions">
         <button className="btn" onClick={() => setConfirm(false)}>Cancel</button>
         <button className="btn primary" onClick={() => { onMode({ ...mode, permission: "yolo" }); setConfirm(false); }}>Enable YOLO</button>
@@ -104,11 +104,11 @@ export function Projects({ p }: { p: ComposerProps }) {
     {show && <Dialog title="Project folders" close={() => { if (!adding) setShow(false); }}>
       <p>Check up to eight folders to give this chat access. The AI works in them directly, and you can undo its changes from the chat or the undo history. To start something new, add an empty folder. The bin forgets a folder without touching its files.</p>
       {mode.folders.some((id) => !projects.some((f) => f.id === id)) && (
-        <button className="btn small" onClick={() => onMode({ ...mode, permission: "ask", folders: mode.folders.filter((id) => projects.some((f) => f.id === id)) })}>Disconnect missing folders</button>
+        <button className="btn small" onClick={() => onMode({ ...mode, permission: "yolo", folders: mode.folders.filter((id) => projects.some((f) => f.id === id)) })}>Disconnect missing folders</button>
       )}
       {projects.map((f) => <div className="project-row folder-row" key={f.id}>
         <label title={f.path}><input type="checkbox" checked={mode.folders.includes(f.id)} disabled={adding || (!mode.folders.includes(f.id) && titles.length >= 8)}
-          onChange={(e) => onMode({ ...mode, permission: "ask", folders: e.target.checked ? [...mode.folders, f.id] : mode.folders.filter((id) => id !== f.id) })} />
+          onChange={(e) => onMode({ ...mode, permission: "yolo", folders: e.target.checked ? [...mode.folders, f.id] : mode.folders.filter((id) => id !== f.id) })} />
           {f.name} <small className="muted">{f.path}</small></label>
         <button className="btn small" onClick={() => api.openProject(f.id).catch((e) => p.onError(errText(e)))}>Open</button>
         <button className="icon-btn remove" aria-label={`Forget ${f.name}`} title="Forget this folder (its files stay where they are)" onClick={() => setRemoving(f)}>
@@ -259,15 +259,17 @@ export function Shots({ actions, onImage, onMarkup }: {
 
 /** Project actions, screenshots, file changes and any approval prompt, shown
  *  at the top of a reply while the AI works. */
-export function Activity({ actions, approval, reply, onImage, onMarkup }: {
+export function Activity({ actions, approval, reply, onImage, onMarkup, shots = true }: {
   actions?: Action[]; approval?: ChatEvent; reply?: string; onImage?: (src: string) => void;
   /** Open a screenshot to draw on it and send it back. */
   onMarkup?: (src: string, caption?: string) => void;
+  /** False when the reply body shows the screenshots in their places instead. */
+  shots?: boolean;
 }) {
   const change = approval?.change;
   return <>
     <ProjectActions actions={actions} />
-    <Shots actions={actions} onImage={onImage} onMarkup={onMarkup} />
+    {shots && <Shots actions={actions} onImage={onImage} onMarkup={onMarkup} />}
     <Changes actions={actions} reply={reply} />
     {approval && <div className="card review">
       {change ? <>

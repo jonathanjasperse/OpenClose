@@ -10,6 +10,9 @@ const cast = <T,>(p: Promise<unknown>) => p as Promise<T>;
 
 export const api = {
   bootstrap: () => cast<Bootstrap>(Go.Bootstrap()),
+  phoneStatus: () => Go.PhoneStatus(),
+  pairPhone: () => Go.PairPhone(),
+  forgetPhone: () => Go.ForgetPhone(),
   listModels: () => cast<ModelInfo[]>(Go.ListModels()),
   recommendation: () => cast<ModelInfo[]>(Go.Recommendation()),
   download: (id: string) => Go.DownloadModel(id),
@@ -103,6 +106,7 @@ export const editorApi = {
   openLink: (url: string) => Ed.OpenLink(url),
   /** Shows the file or folder in Explorer, Finder or the file manager. */
   reveal: (path: string) => Ed.RevealProjectFile(path),
+  openExternal: (path: string) => Ed.OpenProjectFile(path),
   setUnsaved: (unsaved: boolean) => Ed.SetUnsaved(unsaved),
   /** Closes the window even with changes that aren't saved. */
   close: () => Ed.CloseEditor(),

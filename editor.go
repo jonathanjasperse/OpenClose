@@ -135,9 +135,23 @@ func (e *Editor) OpenLink(url string) {
 	}
 }
 
+// OpenProjectFile opens a file with the program the system uses for it: an
+// .exe runs, a web page opens in the browser. The user asks for this by
+// choosing Open in the file's menu, so it never happens by itself.
+func (e *Editor) OpenProjectFile(path string) error {
+	id, err := e.id()
+	if err != nil {
+		return err
+	}
+	where, err := coding.Locate(id, path)
+	if err != nil {
+		return err
+	}
+	return procutil.OpenPath(where)
+}
+
 // RevealProjectFile shows a file or folder in Explorer, Finder or the file
-// manager. Project files are never opened with other programs from here:
-// one could be a program.
+// manager.
 func (e *Editor) RevealProjectFile(path string) error {
 	id, err := e.id()
 	if err != nil {

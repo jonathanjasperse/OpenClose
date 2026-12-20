@@ -11,6 +11,8 @@ export function EditorInfo():Promise<main.EditorInfo>;
 
 export function OpenLink(arg1:string):Promise<void>;
 
+export function OpenProjectFile(arg1:string):Promise<void>;
+
 export function ProjectFileVersion(arg1:string):Promise<string>;
 
 export function ProjectTree():Promise<coding.Tree>;

@@ -82,6 +82,10 @@ type Action struct {
 	// arguments shortened, so later replies can be shown it as a real call.
 	Tool string `json:"tool,omitempty"`
 	Args string `json:"args,omitempty"`
+	// At is how many characters (Unicode code points) of the reply's text
+	// came before this action. A screenshot sent while working appears there
+	// in the reply; older replies have no At.
+	At int `json:"at,omitempty"`
 }
 
 // Shot is a screenshot the AI sent the user, shown in its reply. The picture

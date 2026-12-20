@@ -113,8 +113,18 @@ func SearchProject(id, query string) (SearchResults, error) {
 		if err != nil {
 			return nil
 		}
-		data, err := io.ReadAll(io.LimitReader(file, maxEditable+1))
+		// Peek at the start first: binaries (builds, images, archives) hold
+		// NUL bytes early, and reading them whole made a search crawl.
+		head := make([]byte, 8192)
+		n, _ := io.ReadFull(file, head)
+		head = head[:n]
+		if bytes.IndexByte(head, 0) >= 0 {
+			file.Close()
+			return nil
+		}
+		rest, err := io.ReadAll(io.LimitReader(file, maxEditable+1))
 		file.Close()
+		data := append(head, rest...)
 		if err != nil || len(data) > maxEditable {
 			return nil
 		}

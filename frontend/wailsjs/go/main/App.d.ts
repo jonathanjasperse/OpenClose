@@ -6,6 +6,7 @@ import {main} from '../models';
 import {store} from '../models';
 import {llama} from '../models';
 import {schedule} from '../models';
+import {phone} from '../models';
 import {chat} from '../models';
 import {sheets} from '../models';
 
@@ -47,6 +48,8 @@ export function DownloadModel(arg1:string):Promise<void>;
 
 export function EngineState():Promise<llama.State>;
 
+export function ForgetPhone():Promise<void>;
+
 export function GetChat(arg1:string):Promise<store.Chat>;
 
 export function GetDocs():Promise<main.AppDocs>;
@@ -78,6 +81,10 @@ export function OpenFile(arg1:string):Promise<void>;
 export function OpenProject(arg1:string):Promise<void>;
 
 export function OpenURL(arg1:string):Promise<void>;
+
+export function PairPhone():Promise<phone.Status>;
+
+export function PhoneStatus():Promise<phone.Status>;
 
 export function PickFiles():Promise<Array<store.File>>;
 

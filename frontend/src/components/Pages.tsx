@@ -265,6 +265,48 @@ export function ModelsPage({
 
 /* ------------------------------------------------------------------ Settings */
 
+function PhoneSection({ onError }: { onError: (message: string) => void }) {
+  const [phone, setPhone] = useState<Awaited<ReturnType<typeof api.phoneStatus>>>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    const refresh = () => api.phoneStatus().then((p) => { if (mounted) setPhone(p); });
+    refresh();
+    const timer = setInterval(refresh, 2000);
+    return () => { mounted = false; clearInterval(timer); };
+  }, []);
+  const enabled = !!(phone?.online || phone?.peer);
+  async function change() {
+    setBusy(true);
+    try {
+      if (enabled) await api.forgetPhone();
+      else await api.pairPhone();
+      setPhone(await api.phoneStatus());
+    } catch (e) { onError(errText(e)); }
+    finally { setBusy(false); }
+  }
+  return <div className="section">
+    <span className="label">Android phone</span>
+    <div className="card">
+      <div className="setting">
+        <div><div className="t">Private access over Tailscale</div>
+          <div className="d">Connect both devices to the same Tailscale network. One paired phone can read chats and files, choose project folders, send prompts and approve changes while OpenClose is running.</div>
+        </div>
+        <button className="btn small" disabled={busy || !phone} onClick={change}>{enabled ? "Turn off and forget" : "Pair phone"}</button>
+      </div>
+      {enabled && <div className="setting" style={{ display: "block", userSelect: "text" }}>
+        <div className="t">Computer · {phone?.address}</div>
+        {phone?.peer && <div className="d">Paired phone · {phone.peer}</div>}
+        {phone?.code && <>
+          <div className="d">In the Android app, open Settings and enter the computer address above and this private code. It expires in ten minutes.</div>
+          <p><code>{phone.code.match(/.{4}/g)?.join(" ")}</code></p>
+        </>}
+        {phone?.problem && <div className="d">{phone.problem}</div>}
+      </div>}
+    </div>
+  </div>;
+}
+
 export function SettingsPage({
   settings, version, onSave, onError,
 }: { settings: Settings; version: string; onSave: (s: Settings) => void; onError: (m: string) => void }) {
@@ -347,7 +389,7 @@ export function SettingsPage({
           <span className="label">Web search</span>
           <div className="card">
             <div className="setting">
-              <div><div className="t">Search the web by default</div><div className="d">When on, new questions are looked up on the web and every source is cited. Searches go through a search service built into OpenClose — no account or key needed.</div></div>
+              <div><div className="t">Search the web by default</div><div className="d">When on, new questions are looked up on the web and every source is cited, and the AI can show pictures it finds online. Searches go through a search service built into OpenClose — no account or key needed.</div></div>
               <Toggle on={s.webSearch} onChange={(v) => save({ webSearch: v })} label="Search the web by default" />
             </div>
             {advanced ? (
@@ -362,6 +404,7 @@ export function SettingsPage({
           </div>
         </div>
 
+        <PhoneSection onError={onError} />
         <DocsSection />
 
         <div className="section">

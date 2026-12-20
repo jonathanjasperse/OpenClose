@@ -1,4 +1,5 @@
 import { Marked, type Tokens } from "marked";
+import { diagram } from "./diagram";
 import DOMPurify from "dompurify";
 import { editorColours, highlight, highlightGuess, languageOfFence } from "./highlight";
 
@@ -9,7 +10,14 @@ const SHEET_LANGS = new Set(["sheet", "xlsx", "excel", "spreadsheet", "workbook"
 const GRID_ICON =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>';
 
+// Pictures are downloaded by the desktop search tool, never by arbitrary
+// model-supplied markup. This also keeps the mobile message port isolated.
+const safeText = {
+  html(token: Tokens.HTML | Tokens.Tag) { return esc(token.text); },
+  image(token: Tokens.Image) { return esc(token.text); },
+};
 const inner = new Marked({ gfm: true, breaks: false });
+inner.use({ renderer: safeText });
 
 /** Renders a ```sheet block as a spreadsheet-looking preview. */
 function renderSheet(body: string): string {
@@ -46,8 +54,13 @@ function renderSheet(body: string): string {
 const md = new Marked({ gfm: true, breaks: false });
 md.use({
   renderer: {
+    ...safeText,
     code(token: Tokens.Code) {
       const lang = (token.lang || "").trim().split(/\s+/)[0].toLowerCase();
+      if (lang === "diagram" || lang === "chart") {
+        const visual = diagram(lang, token.text);
+        if (visual) return visual;
+      }
       if (SHEET_LANGS.has(lang)) return renderSheet(token.text);
       // Coloured by the language the fence names, or by a confident guess.
       const known = languageOfFence(lang);
@@ -80,7 +93,7 @@ const cache = new Map<string, string>();
 export function renderMarkdown(text: string): string {
   const hit = cache.get(text);
   if (hit) return hit;
-  const html = DOMPurify.sanitize(md.parse(text) as string, { ADD_ATTR: ["data-cite", "data-copy", "target"] });
+  const html = DOMPurify.sanitize(md.parse(text) as string, { ADD_ATTR: ["data-cite", "data-copy", "target"], FORBID_TAGS: ["style","image","img","use","iframe","form","video","audio"], FORBID_ATTR: ["style","src","srcset"] });
   if (cache.size > 300) cache.clear();
   cache.set(text, html);
   return html;

@@ -79,6 +79,11 @@ function syncNode(live: Node, next: Node): boolean {
     const a = live as Element;
     const b = next as Element;
     if (a.tagName !== b.tagName) return false;
+    // SVG text can't contain the HTML spans used for arriving words.
+    if (a.localName === "svg") {
+      if (!a.isEqualNode(b)) a.replaceWith(b.cloneNode(true));
+      return true;
+    }
     syncAttrs(a, b);
     syncChildren(a, b);
     return true;

@@ -4,6 +4,7 @@ import type {
   Mode, Project, QueuedMessage, ScheduledTask, Settings,
 } from "./lib/types";
 import { api, errText, offFileDrop, on, onFileDrop } from "./lib/api";
+import { chatDefaults, defaultMode } from "./lib/mode";
 import { playDone } from "./lib/sound";
 import { latestTasks } from "./lib/tasks";
 import { LoadOptions } from "./components/Coding";
@@ -19,8 +20,6 @@ import { Lightbox, Toasts, type Toast } from "./components/Popover";
 import { Markup } from "./components/Markup";
 import { ScheduleEditor, SchedulePage, friendlyTime, type EditorInit } from "./components/Schedule";
 
-const defaults: Mode = { coding: false, folders: [], permission: "ask", effort: "" };
-
 interface SendOpts {
   mode: Mode;
   chatId: string | null;
@@ -34,7 +33,7 @@ interface SendOpts {
 }
 
 export default function App() {
-  const [mode, setMode] = useState<Mode>(defaults);
+  const [mode, setMode] = useState<Mode>(chatDefaults);
   const [loadId, setLoadId] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
   // Coding replies' changes to project folders, newest first, for undo.
@@ -124,6 +123,14 @@ export default function App() {
   // ---- events from Go
   useEffect(() => {
     const offs = [
+      on<string>("phone-change", (id) => {
+        api.projects().then((list) => setProjects(list ?? []));
+        api.listChats("").then((l) => setChats(l ?? []));
+        if (id && chatIdRef.current === id) api.getChat(id).then((c) => {
+          if (chatIdRef.current === c.id) setChat(c);
+        });
+        refreshHistory();
+      }),
       on<ChatEvent>("chat", (e) => {
         if (e.type === "title") {
           setChats((cs) => cs.map((c) => (c.id === e.chatId ? { ...c, title: e.title ?? c.title } : c)));
@@ -258,7 +265,7 @@ export default function App() {
     try {
       const c = await api.getChat(id);
       setChatId(id);
-      setMode({ ...defaults, coding: !!c.coding, folders: c.folders ?? [] });
+      setMode(defaultMode(!!c.coding, c.folders ?? []));
       setChat(c);
       setSheet(!!c.sheetMode);
     } catch (e) { toast(errText(e)); }
@@ -268,7 +275,7 @@ export default function App() {
     setView("chat");
     setChatId(null);
     setChat(null);
-    setMode({ ...defaults, coding: mode.coding });
+    setMode(defaultMode(mode.coding));
     setSheet(false);
     setPending([]);
     setNewIn(null);
@@ -362,7 +369,7 @@ export default function App() {
   const pickSuggestion = (s: Suggestion) => {
     if (s.code) {
       setSheet(false);
-      setMode({ ...defaults, coding: true, effort: mode.effort });
+      setMode(defaultMode(true));
       return;
     }
     if (!!s.web !== web) setWebSearch(!!s.web);
@@ -460,7 +467,7 @@ export default function App() {
     main = <DataPage onError={toast} onDeleted={() => {
       // Forget everything about the old conversations, here as well as on disk.
       newChat();
-      setMode(defaults);
+      setMode(chatDefaults);
       setProjects([]);
       setHistory([]);
       setChats([]);
@@ -521,11 +528,17 @@ export default function App() {
         if (next.coding === mode.coding) return;
         if (chatId) newChat();
         setSheet(false);
-        setMode({ ...defaults, coding: next.coding, effort: mode.effort });
+        setMode(defaultMode(next.coding));
       }} title={view === "chat" && chat ? chat.title : ""} onToggleSidebar={() => setCollapsed((c) => !c)}
         tasks={view === "chat" ? latestTasks(chat, currentLive) : null} working={!!currentLive}
-        editorProjects={view === "chat" && chat && mode.coding ? projects.filter((p) => mode.folders.includes(p.id)) : []}
-        onError={toast} />
+        // In coding mode the IDE button is always there: with folders chosen it
+        // opens them, and with none it lists every project to pick from.
+        editorProjects={view === "chat" && mode.coding
+          ? (() => { const chosen = projects.filter((p) => mode.folders.includes(p.id)); return chosen.length ? chosen : projects; })()
+          : undefined}
+        idePicker={view === "chat" && mode.coding && !projects.some((p) => mode.folders.includes(p.id))}
+        onError={toast}
+        onProjectAdded={(f) => setProjects((ps) => (ps.some((x) => x.id === f.id) ? ps : [...ps, f]))} />
       <div className={`shell ${collapsed ? "collapsed" : ""}`}>
         <Sidebar
           // Each mode lists only its own chats.
