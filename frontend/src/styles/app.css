@@ -673,6 +673,7 @@ a { color: var(--accent); text-decoration: none; }
 }
 .composer-att .file-chip { cursor: default; padding-right: 16px; }
 .composer-row { display: flex; align-items: center; gap: 6px; padding: 6px 10px 10px 10px; }
+.composer-row > .tip-wrap { flex: none; }
 .tool-btn {
   display: inline-flex; align-items: center; gap: 7px;
   height: 34px; padding: 0 12px; border-radius: 999px;
@@ -695,14 +696,14 @@ a { color: var(--accent); text-decoration: none; }
 .send-btn:hover { background: #fff; }
 .send-btn:active { transform: scale(0.95); }
 .send-btn:disabled { background: #3c3c3d; color: #888482; cursor: default; }
-.model-controls { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.model-controls { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .model-btn {
   display: inline-flex; align-items: center; gap: 6px;
-  min-width: 0;
+  flex: 0 1 auto; min-width: 0; max-width: 100%;
   height: 34px; padding: 0 10px 0 12px; border-radius: 999px; border: 0; background: transparent;
   color: var(--text-2); font-size: 13px; font-weight: 550; cursor: pointer;
 }
-.model-btn span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.model-btn span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .model-btn:hover { background: rgba(255, 255, 255, 0.07); color: var(--text); }
 .model-btn .tier { color: var(--accent); }
 .ctx-ring { width: 22px; height: 22px; display: grid; place-items: center; }
@@ -958,7 +959,7 @@ textarea.field { resize: vertical; min-height: 84px; line-height: 1.5; }
 /* Coding workspace and shared prompt controls */
 .coding-home h1 { margin-bottom: 0; }
 .coding-home p { margin: 10px 0 0; font-size: 14px; }
-.composer-row { flex-wrap: wrap; }
+.composer-row { flex-wrap: nowrap; }
 /* Chat/Coding switch: the grey square is one element that slides to the
    chosen side. No hover effect, so it always feels like a switch. */
 .seg.modes { position: relative; padding: 0; border: 0; background: #222222; flex: none; }

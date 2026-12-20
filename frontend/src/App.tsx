@@ -5,7 +5,7 @@ import type {
 } from "./lib/types";
 import { api, errText, offFileDrop, on, onFileDrop } from "./lib/api";
 import { chatDefaults, defaultMode } from "./lib/mode";
-import { playDone } from "./lib/sound";
+import { playAsk, playDone } from "./lib/sound";
 import { latestTasks } from "./lib/tasks";
 import { LoadOptions } from "./components/Coding";
 import { TitleBar } from "./components/TitleBar";
@@ -166,6 +166,7 @@ export default function App() {
           return;
         }
         if (e.type === "error") return; // shown inside the reply
+        if (e.type === "approval") playAsk();
         setLive((l) => {
           const cur: Live = l[e.chatId] ?? { chatId: e.chatId, assistantId: e.messageId, status: "", thinking: "", content: "", sources: [], started: Date.now() };
           const n = { ...cur };
