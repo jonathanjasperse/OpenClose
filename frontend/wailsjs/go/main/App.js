@@ -202,6 +202,10 @@ export function Projects() {
   return window['go']['main']['App']['Projects']();
 }
 
+export function RanCommands(arg1) {
+  return window['go']['main']['App']['RanCommands'](arg1);
+}
+
 export function ReadTerminal(arg1) {
   return window['go']['main']['App']['ReadTerminal'](arg1);
 }
@@ -234,8 +238,8 @@ export function RevealFile(arg1) {
   return window['go']['main']['App']['RevealFile'](arg1);
 }
 
-export function RunInTerminal(arg1, arg2) {
-  return window['go']['main']['App']['RunInTerminal'](arg1, arg2);
+export function RunInTerminal(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RunInTerminal'](arg1, arg2, arg3);
 }
 
 export function RunScheduleNow(arg1) {

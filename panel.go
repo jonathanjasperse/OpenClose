@@ -37,9 +37,14 @@ func port(raw string) string {
 }
 
 // CheckSite gives the full address of a page on this computer once something
-// answers there, or says why it can't be shown.
+// answers there, or says why it can't be shown. The panel calls it before it
+// opens or reloads a page, so what it kept of an older one is dropped here.
 func (a *App) CheckSite(address string) (coding.Site, error) {
-	return coding.CheckSite(context.WithoutCancel(a.ctx), address)
+	s, err := coding.CheckSite(context.WithoutCancel(a.ctx), address)
+	if err == nil {
+		clearWebCache(a.ctx)
+	}
+	return s, err
 }
 
 // WatchBrowser gives the newest picture of the AI's browser in a chat.
@@ -79,8 +84,23 @@ func (a *App) WriteTerminal(id, text string) error { return a.terminals.Write(id
 
 // RunInTerminal runs commands from a reply in one of the user's terminals,
 // once they click Run on them. It gives false when a program is running there.
-func (a *App) RunInTerminal(id string, commands []string) (bool, error) {
-	return a.terminals.Run(id, commands)
+// The chat shows that they were run from then on.
+func (a *App) RunInTerminal(id, chatID string, commands []string) (bool, error) {
+	ran, err := a.terminals.Run(id, commands)
+	if ran {
+		_ = a.store.CommandRan(chatID, commands) // it ran, even if that can't be noted
+	}
+	return ran, err
+}
+
+// RanCommands gives when the user last ran each command of a chat, in
+// milliseconds since 1970, as the interface counts.
+func (a *App) RanCommands(chatID string) map[string]int64 {
+	out := map[string]int64{}
+	for command, at := range a.store.RanCommands(chatID) {
+		out[command] = at.UnixMilli()
+	}
+	return out
 }
 
 func (a *App) ResizeTerminal(id string, cols, rows int) error {

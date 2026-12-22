@@ -50,9 +50,9 @@ Turn on Web search to look things up or ask to see a photo. Your search terms go
 
 OpenClose remembers useful things between chats. A couple of minutes after a chat goes quiet, the AI looks back over what you wrote and saves the few things worth knowing next time, such as your work, your projects and how you like answers. New chats use what it saved. Everything it saved is listed under **Settings → Memory**, where you can add your own, change or forget any of it, or turn off **Remember things from chats**. It never reads files, web pages or coding chats for this, and it all stays on your computer.
 
-Spreadsheet mode creates and edits Excel files. It always works on a copy, so your original is never changed. Ask for something like a monthly budget and the finished spreadsheet shows up in the chat, where you can open it or save a copy.
+Spreadsheet mode creates and edits Excel files. It always works on a copy, so your original is never changed. Ask for something like a monthly budget and the finished spreadsheet shows up in the chat, where you can open it or save a copy. With Web search on it can look up the numbers too. Here it tracked the cost of upgrading a PC.
 
-![A monthly budget made in spreadsheet mode](docs/screenshots/spreadsheet.PNG)
+![A PC upgrade cost tracker made in spreadsheet mode](docs/screenshots/spreadsheet.PNG)
 
 Everything you add or OpenClose makes is kept in the Library, and Scheduled lets you send a message at a set time, once or on repeat.
 
@@ -76,7 +76,7 @@ On Windows it can also start the desktop apps it builds, see their windows, clic
 
 The panel button at the top right of coding mode opens a panel beside the chat with a browser and terminals. The browser shows web pages running on this computer, such as a site you are building. It lists the ones it finds, or you can type an address like localhost:3000. While the AI is testing a page, you can watch its browser there too. **AI terminal** shows the commands the AI runs and what they print, as it happens. While one runs, **Watch** in the chat takes you there. You can't type there, and the commands still run in the AI's own copy of your project.
 
-Your own terminals open in your project's folder. When the AI gives you a command to run, the **Run** button beside it opens the panel and runs it in your terminal, so you can see what it does. Unlike the AI's commands, what you type or run there is for real, in the folder itself and with your own access, so changes made there are not in the undo history. In the picture below, the AI is building a mock operating system while Git is set up in the terminal next to it.
+Your own terminals open in your project's folder. When the AI gives you a command to run, the **Run** button beside it opens the panel and runs it in your terminal, so you can see what it does. Commands you already ran in a chat show when you ran them. Unlike the AI's commands, what you type or run there is for real, in the folder itself and with your own access, so changes made there are not in the undo history. In the picture below, the AI is building a mock operating system while Git is set up in the terminal next to it.
 
 ![The AI writing a file beside an open terminal](docs/screenshots/coding2.PNG)
 

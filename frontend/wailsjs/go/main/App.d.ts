@@ -111,6 +111,8 @@ export function PrepareModel(arg1:string):Promise<void>;
 
 export function Projects():Promise<Array<coding.Folder>>;
 
+export function RanCommands(arg1:string):Promise<Record<string, number>>;
+
 export function ReadTerminal(arg1:string):Promise<terminal.Output>;
 
 export function Recommendation():Promise<Array<main.ModelInfo>>;
@@ -127,7 +129,7 @@ export function ResolveAction(arg1:string,arg2:boolean):Promise<boolean>;
 
 export function RevealFile(arg1:string):Promise<void>;
 
-export function RunInTerminal(arg1:string,arg2:Array<string>):Promise<boolean>;
+export function RunInTerminal(arg1:string,arg2:string,arg3:Array<string>):Promise<boolean>;
 
 export function RunScheduleNow(arg1:string):Promise<void>;
 

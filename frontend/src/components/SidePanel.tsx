@@ -9,25 +9,27 @@ import { IClose, IEye, IFolder, IGlobe, IPlus, ITerminal } from "./Icons";
 import { Menu } from "./Popover";
 import { BrowserPane } from "./BrowserPane";
 import { CommandsPane } from "./CommandsPane";
-import { TerminalPane, type TerminalHandle } from "./TerminalPane";
+import { TerminalPane, type FromChat, type TerminalHandle } from "./TerminalPane";
 
-interface Term { key: number; name: string; project: string; first?: string[] }
+interface Term { key: number; name: string; project: string; first?: FromChat }
 
 /** What the chat asks of the panel, with a number of its own each time: to run
  *  commands the user clicked Run on, or to show the AI's terminal. */
-export type PanelRequest = { n: number } & ({ commands: string[]; project: Project } | { watch: true });
+export type PanelRequest = { n: number } & ({ commands: string[]; project: Project; chat: string } | { watch: true });
 
 let handled = 0; // the last request, so none runs twice, even in a new panel
 const MIN = 300, ROOM = 360; // the narrowest panel, and what the chat keeps
 const clamp = (w: number, sidebar: number) => Math.max(MIN, Math.min(w, window.innerWidth - sidebar - ROOM));
 
-export function SidePanel({ shown, sidebar, chatId, working, projects, request, onClose, onError }: {
+export function SidePanel({ shown, sidebar, chatId, working, projects, request, onRan, onClose, onError }: {
   shown: boolean; sidebar: number; chatId: string | null;
   /** The AI is writing a reply in this chat, so its browser may be open. */
   working: boolean;
   /** The folders this chat works in. Terminals open in the first. */
   projects: Project[];
   request: PanelRequest | null;
+  /** Commands from this chat were run. */
+  onRan: (chat: string) => void;
   onClose: () => void; onError: (m: string) => void;
 }) {
   const [width, setWidth] = useState(() => Number(localStorage.getItem("panelWidth")) || Math.round(window.innerWidth * 0.36));
@@ -55,7 +57,7 @@ export function SidePanel({ shown, sidebar, chatId, working, projects, request, 
     strip.current?.querySelector("[aria-selected=true]")?.closest(".panel-tab")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [tab, shown]);
 
-  const open = (project?: Project, first?: string[]) => {
+  const open = (project?: Project, first?: FromChat) => {
     const key = next.current++;
     const base = project?.name ?? "Terminal";
     setTerms((ts) => {
@@ -69,25 +71,25 @@ export function SidePanel({ shown, sidebar, chatId, working, projects, request, 
   // Commands run in a terminal of the project that is waiting for one: the
   // one on screen, the one used last, or any other. If all are busy, as with
   // a server running, they get a new one.
-  const run = async (commands: string[], project: Project) => {
+  const run = async (from: FromChat, project: Project) => {
     const free = terms.filter((t) => t.project === project.id).reverse();
     const rank = (t: Term) => (t.key === tab ? 2 : t.key === lastRun.current ? 1 : 0);
     free.sort((a, b) => rank(b) - rank(a));
     try {
       for (const t of free) {
-        if (!(await panes.current.get(t.key)?.run(commands))) continue;
+        if (!(await panes.current.get(t.key)?.run(from))) continue;
         lastRun.current = t.key;
         setTab(t.key);
         return;
       }
-      lastRun.current = open(project, commands);
+      lastRun.current = open(project, from);
     } catch (e) { onError(errText(e)); }
   };
   useEffect(() => {
     if (!request || request.n === handled) return;
     handled = request.n;
     if ("watch" in request) setTab("ai");
-    else run(request.commands, request.project);
+    else run(request, request.project);
   }, [request]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = (key: number) => {
     const i = terms.findIndex((t) => t.key === key);
@@ -142,7 +144,7 @@ export function SidePanel({ shown, sidebar, chatId, working, projects, request, 
         <CommandsPane active={shown && tab === "ai"} chatId={chatId} working={working} />
         {terms.map((t) => <TerminalPane key={t.key} active={shown && tab === t.key} project={t.project} first={t.first}
           ref={(pane) => { if (pane) panes.current.set(t.key, pane); else panes.current.delete(t.key); }}
-          onAddress={onAddress} onShow={showPage} onError={onError} />)}
+          onRan={onRan} onAddress={onAddress} onShow={showPage} onError={onError} />)}
       </div>
     </aside>
   );

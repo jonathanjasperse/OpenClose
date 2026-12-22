@@ -278,7 +278,8 @@ export function Sidebar({
           </button>
         )}
       </div>
-      <div className={`chat-list ${dropOn === "" ? "drop" : ""}`} {...dropProps("")} onDragLeave={(e) => e.currentTarget === e.target && setDropOn(null)}>
+      <div className={`chat-list ${dropOn === "" ? "drop" : ""}`} {...dropProps("")}
+        onScroll={(e) => e.currentTarget.style.setProperty("--under", `${Math.min(e.currentTarget.scrollTop, 24)}px`)} onDragLeave={(e) => e.currentTarget === e.target && setDropOn(null)}>
         {chats.length === 0 && folders.length === 0 && (
           <div className="chat-empty">{query ? "No chats match that." : "Your conversations will appear here."}</div>
         )}

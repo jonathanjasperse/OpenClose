@@ -220,6 +220,11 @@ func startBrowser(ctx context.Context, libraries bool) (*browser, error) {
 		}
 	}
 	_ = b.call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{"width": pageWidth, "height": pageHeight, "deviceScaleFactor": 1, "mobile": false}, nil)
+	// Simple servers let a browser keep files for hours, so after a change the
+	// AI would go on testing the version from before it. This only counts
+	// once Network is on.
+	_ = b.call(ctx, "Network.enable", nil, nil)
+	_ = b.call(ctx, "Network.setCacheDisabled", map[string]any{"cacheDisabled": true}, nil)
 	// File pickers are answered by choose_file rather than shown, and
 	// downloads are saved in the browser's own folder, to be looked at.
 	_ = b.call(ctx, "Page.setInterceptFileChooserDialog", map[string]any{"enabled": true}, nil)

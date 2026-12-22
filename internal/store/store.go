@@ -221,6 +221,7 @@ type Store struct {
 	library  []File
 	folders  chatFolders
 	memory   memoryFile
+	ran      ranCommands
 }
 
 func Open() *Store {
@@ -245,6 +246,7 @@ func Open() *Store {
 	}
 	s.loadFolders()
 	s.loadMemory()
+	s.loadRan()
 	return s
 }
 
@@ -264,7 +266,7 @@ func (s *Store) chatFile(id string) string {
 func (s *Store) rebuildIndex() {
 	entries, _ := os.ReadDir(paths.ChatsDir())
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || e.Name() == "index.json" || e.Name() == "folders.json" || e.Name() == "memory.json" {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || e.Name() == "index.json" || e.Name() == "folders.json" || e.Name() == "memory.json" || e.Name() == "ran.json" {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(paths.ChatsDir(), e.Name()))
@@ -363,6 +365,7 @@ func (s *Store) DeleteChat(id string) error {
 		_ = s.saveFoldersLocked()
 	}
 	s.forgetChatLocked(id)
+	s.forgetRanLocked(id)
 	_ = os.RemoveAll(ContextDir(id))
 	return os.Remove(s.chatFile(id))
 }
@@ -529,6 +532,7 @@ func (s *Store) Wipe() error {
 	s.folders = chatFolders{Chats: map[string]string{}}
 	s.library = nil
 	s.memory = memoryFile{}
+	s.ran = nil
 	s.settings.Name, s.settings.AboutMe = "", ""
 	s.settings.Memories, s.settings.SandboxImage = nil, ""
 	if err := writeJSON(paths.SettingsFile(), s.settings); err != nil {

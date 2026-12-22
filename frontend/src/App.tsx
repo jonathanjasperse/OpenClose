@@ -6,7 +6,7 @@ import type {
 import { api, errText, offFileDrop, on, onFileDrop } from "./lib/api";
 import { chatDefaults, defaultMode } from "./lib/mode";
 import { playAsk, playDone } from "./lib/sound";
-import { RunContext, type RunCommands } from "./lib/run";
+import { RunContext, type RunCommands, type Runner } from "./lib/run";
 import { latestTasks } from "./lib/tasks";
 import { LoadOptions } from "./components/LoadOptions";
 import { SidePanel, type PanelRequest } from "./components/SidePanel";
@@ -104,7 +104,7 @@ export default function App() {
   // The Run button on a command in a coding reply, and Watch on one the AI
   // is running: both show it in the side panel.
   const chatProjects = useMemo(() => projects.filter((p) => mode.folders.includes(p.id)), [projects, mode.folders]);
-  const askPanel = useCallback((request: { commands: string[]; project: Project } | { watch: true }) => {
+  const askPanel = useCallback((request: { commands: string[]; project: Project; chat: string } | { watch: true }) => {
     setRunWhere(null);
     setPanelUsed(true);
     setPanel(true);
@@ -112,9 +112,16 @@ export default function App() {
   }, []);
   const runCommands = useCallback<RunCommands>((commands, at) => {
     if (chatProjects.length > 1) setRunWhere({ commands, at });
-    else if (chatProjects.length) askPanel({ commands, project: chatProjects[0] });
+    else if (chatProjects.length) askPanel({ commands, project: chatProjects[0], chat: chatId ?? "" });
     else toast("Choose this chat's project folder first, so the command runs in the right place.");
-  }, [chatProjects, askPanel, toast]);
+  }, [chatProjects, chatId, askPanel, toast]);
+  // Which of this chat's commands the user ran before, and when.
+  const [ran, setRan] = useState<{ chat: string; when: Record<string, number> }>({ chat: "", when: {} });
+  const refreshRan = useCallback((chat: string) => {
+    api.ranCommands(chat).then((when) => { if (chat === chatIdRef.current) setRan({ chat, when: when ?? {} }); }).catch(() => {});
+  }, []);
+  useEffect(() => { if (chatId && mode.coding) refreshRan(chatId); }, [chatId, mode.coding, refreshRan]);
+  const runner = useMemo<Runner>(() => ({ run: runCommands, ran: ran.chat === chatId ? ran.when : {} }), [runCommands, ran, chatId]);
 
   const refreshHistory = useCallback(() => {
     api.changeHistory().then((h) => setHistory(h ?? [])).catch(() => {});
@@ -600,15 +607,15 @@ export default function App() {
           scheduledCount={schedules.filter((t) => t.enabled).length}
         />
         <main className="main">
-          <RunContext value={mode.coding ? runCommands : null}>{main}</RunContext>
+          <RunContext value={mode.coding ? runner : null}>{main}</RunContext>
           {dragging && view === "chat" && installed.length > 0 && <div className="drop-overlay">Drop files to add them to your message</div>}
         </main>
         {panelUsed && <SidePanel shown={panel && view === "chat" && mode.coding} sidebar={collapsed ? 0 : 268} chatId={chatId} working={!!currentLive}
-          projects={chatProjects} request={panelRequest} onClose={() => setPanel(false)} onError={toast} />}
+          projects={chatProjects} request={panelRequest} onRan={refreshRan} onClose={() => setPanel(false)} onError={toast} />}
       </div>
       {runWhere && <Menu anchor={runWhere.at} onClose={() => setRunWhere(null)} align="right" width={230}>
         <div className="menu-title label">Run it in</div>
-        {chatProjects.map((p) => <button key={p.id} title={p.path} onClick={() => askPanel({ commands: runWhere.commands, project: p })}><IFolder size={16} /><span className="grow">{p.name}</span></button>)}
+        {chatProjects.map((p) => <button key={p.id} title={p.path} onClick={() => askPanel({ commands: runWhere.commands, project: p, chat: chatId ?? "" })}><IFolder size={16} /><span className="grow">{p.name}</span></button>)}
       </Menu>}
       <Toasts items={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
       {loadId && installed.some((m) => m.model.id === loadId) && <LoadOptions

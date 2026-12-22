@@ -12,16 +12,21 @@ const mac = /Mac/.test(navigator.platform);
 // What the terminal answers by itself when a program asks, not typing.
 const answer = /^\x1b(?:\[[?>]?[\d;]*\$?[Rcny]|\[[IO]$|\[<|[\]P])/;
 
+/** Commands the user clicked Run on, and the chat they are in. */
+export interface FromChat { commands: string[]; chat: string }
+
 export interface TerminalHandle {
   /** Runs commands from a reply here. False, doing nothing, unless the shell
    *  is waiting for a command and nothing is half typed. */
-  run: (commands: string[]) => Promise<boolean>;
+  run: (from: FromChat) => Promise<boolean>;
 }
 
-export function TerminalPane({ ref, active, project, first, onAddress, onShow, onError }: {
+export function TerminalPane({ ref, active, project, first, onRan, onAddress, onShow, onError }: {
   ref?: Ref<TerminalHandle>; active: boolean; project: string;
   /** Commands from a reply to run once the shell is ready. */
-  first?: string[];
+  first?: FromChat;
+  /** Commands from this chat were run here. */
+  onRan: (chat: string) => void;
   /** The terminal printed the address of a page on this computer. */
   onAddress: (url: string) => void;
   onShow: (url: string) => void;
@@ -75,16 +80,21 @@ export function TerminalPane({ ref, active, project, first, onAddress, onShow, o
         && !!b.getLine(b.baseY + b.cursorY)?.translateToString(true, 0, b.cursorX).trim();
     };
     let opened = false, over = false;
-    let soon = first?.join("\n"); // runs once the shell is ready
-    run.current = async (commands) => {
+    let soon = first?.commands.join("\n"); // runs once the shell is ready
+    run.current = async (from) => {
       // Clicked again because nothing happened yet.
-      if (soon !== undefined && soon === commands.join("\n")) return true;
-      return type(commands);
+      if (soon !== undefined && soon === from.commands.join("\n")) return true;
+      return type(from);
     };
-    const type = async (commands: string[]) => {
+    const enter = async ({ commands, chat }: FromChat) => {
+      const ran = await api.runInTerminal(id, chat, commands);
+      if (ran) onRan(chat);
+      return ran;
+    };
+    const type = async (from: FromChat) => {
       if (!opened || over || half || typed || !waiting()) return false;
       heard = Date.now(); // so a second click doesn't type behind this one
-      const ran = await api.runInTerminal(id, commands);
+      const ran = await enter(from);
       if (ran) { t.scrollToBottom(); t.focus(); }
       return ran;
     };
@@ -118,13 +128,13 @@ export function TerminalPane({ ref, active, project, first, onAddress, onShow, o
     // A new shell takes a moment to show its prompt. If it never seems to,
     // as with an unusual one, the commands are typed anyway: it reads them
     // when it gets there.
-    const start = async (commands: string[]) => {
+    const start = async (from: FromChat) => {
       try {
-        for (const from = Date.now(); on && !over && Date.now() - from < 12000;) {
-          if (await type(commands)) return;
+        for (const began = Date.now(); on && !over && Date.now() - began < 12000;) {
+          if (await type(from)) return;
           await new Promise((next) => setTimeout(next, 100));
         }
-        if (on && !over && !(!half && await api.runInTerminal(id, commands))) onError("The terminal was still busy starting, so the command didn't run. Click Run again in a moment.");
+        if (on && !over && !(!half && await enter(from))) onError("The terminal was still busy starting, so the command didn't run. Click Run again in a moment.");
       } catch (e) { onError(errText(e)); } finally { soon = undefined; }
     };
 

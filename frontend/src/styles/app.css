@@ -200,7 +200,13 @@ a { color: var(--accent); text-decoration: none; }
 }
 .side-search input { flex: 1; background: transparent; border: 0; outline: none; font-size: 13.5px; }
 .side-section { padding: 14px 20px 6px; display: flex; align-items: center; justify-content: space-between; }
-.chat-list { flex: 1; overflow-y: auto; padding: 0 10px 10px; }
+.chat-list {
+  flex: 1; overflow-y: auto; padding: 0 10px 10px;
+  /* Chats scrolled under the heading fade into the sidebar's grey. --under is
+     how far they have gone, so nothing fades at the top. The scrollbar, in a
+     strip of its own, never does. */
+  mask: linear-gradient(transparent, #000 var(--under, 0px)), linear-gradient(#000 0 0) right / 10px 100% no-repeat;
+}
 .chat-item {
   position: relative;
   display: flex; align-items: center; gap: 8px;
@@ -590,6 +596,8 @@ a { color: var(--accent); text-decoration: none; }
 .md .commands pre + pre { border-top: 1px solid var(--border-soft); }
 .md .commands code { flex: 1; min-width: 0; padding: 5px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .md .commands .code-tools { position: static; flex: none; opacity: 1; }
+/* A command the user ran before says when. */
+.md .code-tools[data-ran]::before { content: attr(data-ran); align-self: center; margin-right: 4px; font: 12px/1 var(--font); color: var(--text-3); white-space: nowrap; }
 /* Block display lets wide tables scroll sideways; max-content keeps the frame
    hugging the rows (a plain block would stretch past them, leaving a gap). */
 .md table { border-collapse: separate; border-spacing: 0; margin: 0 0 16px; font-size: 13.5px; width: max-content; max-width: 100%; display: block; overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }

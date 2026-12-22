@@ -2,10 +2,12 @@ package coding
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -183,6 +185,40 @@ func TestFilesCanBeChosenAndDownloadsSeen(t *testing.T) {
 	}
 	if out := callTool(t, s, "open_page", `{}`); strings.Contains(out, "Downloaded") {
 		t.Errorf("the download is reported twice:\n%s", out)
+	}
+}
+
+// Simple servers let a browser keep files for hours. After a change the AI has
+// to see the new ones, not those it loaded before.
+func TestPagesAreNeverOldCopies(t *testing.T) {
+	needBrowser(t)
+	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
+	var version atomic.Value
+	version.Store("first")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=3600")
+		if r.URL.Path == "/game.js" {
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprintf(w, "document.body.append('script %s')", version.Load())
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprintf(w, "<title>Game</title><body><p>page %s</p><script src=game.js></script>", version.Load())
+	}))
+	defer srv.Close()
+	l := NewLive()
+	defer l.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for _, v := range []string{"first", "second"} {
+		version.Store(v)
+		out, err := l.openPage(ctx, srv.URL+"/", "", 8000, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "page "+v) || !strings.Contains(out, "script "+v) {
+			t.Errorf("wanted the %s version, got:\n%s", v, out)
+		}
 	}
 }
 

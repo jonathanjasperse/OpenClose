@@ -99,7 +99,9 @@ export const api = {
   /** What the AI ran in a chat, as far as it changed after change `after`. */
   watchCommands: (chatId: string, after: number) => cast<{ n: number; list: AICommand[] | null }>(Go.WatchCommands(chatId, after)),
   /** Runs commands from a reply in a terminal. False when a program is running there. */
-  runInTerminal: (id: string, commands: string[]) => Go.RunInTerminal(id, commands),
+  runInTerminal: (id: string, chatId: string, commands: string[]) => Go.RunInTerminal(id, chatId, commands),
+  /** When the user last ran each command of a chat, in milliseconds. */
+  ranCommands: (chatId: string) => cast<Record<string, number>>(Go.RanCommands(chatId)),
   openTerminal: (id: string, project: string, cols: number, rows: number) => Go.OpenTerminal(id, project, cols, rows),
   /** Waits until the terminal prints something. */
   readTerminal: (id: string) => cast<TerminalOutput>(Go.ReadTerminal(id)),

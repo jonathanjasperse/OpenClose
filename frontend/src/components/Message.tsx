@@ -5,7 +5,7 @@ import { COPIED } from "../lib/codeblock";
 import { renderMarkdown } from "../lib/markdown";
 import { replyParts } from "../lib/reply";
 import { streamHtml } from "../lib/reveal";
-import { RunContext } from "../lib/run";
+import { RunContext, markRan } from "../lib/run";
 import { enlarge } from "../lib/enlarge";
 import { seconds, size } from "../lib/format";
 import { GlowCard, Tip } from "./Glow";
@@ -16,8 +16,8 @@ import { ReplyDetails, Shots } from "./Coding";
 /** Markdown with clickable citations, links and buttons on its code. */
 export function Markdown({ text, sources, stream }: { text: string; sources?: Source[]; stream?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
-  const run = useContext(RunContext);
-  const buttons = run ? "run" : "icons";
+  const runner = useContext(RunContext);
+  const buttons = runner ? "run" : "icons";
   // A finished message is dropped in whole, as part of the page. Filling it
   // in afterwards left the page briefly shorter when a reply finished, which
   // pulled the scroll position up.
@@ -26,6 +26,10 @@ export function Markdown({ text, sources, stream }: { text: string; sources?: So
   useLayoutEffect(() => {
     if (stream && box.current) streamHtml(box.current, renderMarkdown(text, true, buttons));
   }, [text, stream, buttons]);
+  const ran = runner?.ran;
+  useLayoutEffect(() => {
+    if (ran && box.current) markRan(box.current, ran);
+  }, [text, stream, buttons, ran]);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement;
@@ -48,7 +52,7 @@ export function Markdown({ text, sources, stream }: { text: string; sources?: So
     }
     const go = t.closest("[data-run]") as HTMLElement | null;
     if (go) {
-      if (e.detail < 2) run?.(JSON.parse(go.dataset.run!), go); // a double click runs it once
+      if (e.detail < 2) runner?.run(JSON.parse(go.dataset.run!), go); // a double click runs it once
       return;
     }
     const a = t.closest("a[href]") as HTMLAnchorElement | null;
