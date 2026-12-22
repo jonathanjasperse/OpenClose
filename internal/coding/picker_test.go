@@ -7,7 +7,12 @@ import (
 )
 
 func TestPhoneFolderPicker(t *testing.T) {
-	base := t.TempDir()
+	// The picker refuses links, and on a Mac the temporary folder is reached
+	// through one (/var leads to /private/var), so start from the real path.
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("OPENCLOSE_DATA_DIR", filepath.Join(base, "private"))
 	t.Setenv("OPENCLOSE_RESOURCES_DIR", filepath.Join(base, "bundles"))
 	for _, name := range []string{"demo", "private", "bundles", ".ssh", ".git", "node_modules", ".env"} {

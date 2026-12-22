@@ -1005,12 +1005,35 @@ func (b *browser) chooseFiles(ctx context.Context, what string, files, names []s
 	b.mu.Lock()
 	b.picker = false
 	b.mu.Unlock()
+	b.awaitFiles(ctx, node)
 	b.after(ctx, nav, load)
 	quoted := make([]string, len(names))
 	for i, n := range names {
 		quoted[i] = strconv.Quote(n)
 	}
 	return fmt.Sprintf("Chose %s in %s.", strings.Join(quoted, ", "), desc), nil
+}
+
+// awaitFiles waits until the page can read the files chosen in a picker. The
+// first read can take a second or more on a busy computer, and until then the
+// page shows nothing of the file, so it would seem to have ignored it.
+func (b *browser) awaitFiles(ctx context.Context, node map[string]any) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	id, _ := node["objectId"].(string)
+	if id == "" {
+		var r struct {
+			Object struct {
+				ObjectID string `json:"objectId"`
+			} `json:"object"`
+		}
+		if b.call(ctx, "DOM.resolveNode", map[string]any{"backendNodeId": node["backendNodeId"]}, &r) != nil {
+			return
+		}
+		id = r.Object.ObjectID
+	}
+	read := "async function() { for (const f of [...this.files]) await f.slice(0, 1).arrayBuffer(); }"
+	_ = b.call(ctx, "Runtime.callFunctionOn", map[string]any{"objectId": id, "functionDeclaration": read, "awaitPromise": true}, nil)
 }
 
 // stage copies a file into the browser's folder, where the browser can

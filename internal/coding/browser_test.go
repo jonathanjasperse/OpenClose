@@ -188,6 +188,37 @@ func TestFilesCanBeChosenAndDownloadsSeen(t *testing.T) {
 	}
 }
 
+// On a busy computer the browser's first read of a file is slow. The page must
+// be looked at after it, or the upload seems to have done nothing.
+func TestSlowFilesAreWaitedFor(t *testing.T) {
+	needBrowser(t)
+	s, _ := project(t, map[string]string{"notes.txt": "hello from the project"})
+	// Every read in this page waits for a disk that needs two seconds.
+	slow := `<script>
+let disk;
+for (const name of ['text', 'arrayBuffer']) {
+  const real = Blob.prototype[name];
+  Blob.prototype[name] = async function() {
+    await (disk ??= new Promise((ok) => setTimeout(ok, 2000)));
+    return real.call(this);
+  };
+}
+</script>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(filesPage + slow))
+	}))
+	defer srv.Close()
+	s.Live = NewLive()
+	defer s.Live.Close()
+	if out := callTool(t, s, "open_page", `{"url":"`+srv.URL+`/"}`); !strings.Contains(out, "Upload a file") {
+		t.Fatal(out)
+	}
+	if out := callTool(t, s, "choose_file", `{"element":"Upload a file","path":"1/notes.txt"}`); !strings.Contains(out, "Got notes.txt 22 bytes") {
+		t.Errorf("the page was looked at before it could read the file:\n%s", out)
+	}
+}
+
 // Simple servers let a browser keep files for hours. After a change the AI has
 // to see the new ones, not those it loaded before.
 func TestPagesAreNeverOldCopies(t *testing.T) {

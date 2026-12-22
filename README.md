@@ -76,7 +76,11 @@ On Windows it can also start the desktop apps it builds, see their windows, clic
 
 The panel button at the top right of coding mode opens a panel beside the chat with a browser and terminals. The browser shows web pages running on this computer, such as a site you are building. It lists the ones it finds, or you can type an address like localhost:3000. While the AI is testing a page, you can watch its browser there too. **AI terminal** shows the commands the AI runs and what they print, as it happens. While one runs, **Watch** in the chat takes you there. You can't type there, and the commands still run in the AI's own copy of your project.
 
-Your own terminals open in your project's folder. When the AI gives you a command to run, the **Run** button beside it opens the panel and runs it in your terminal, so you can see what it does. Commands you already ran in a chat show when you ran them. Unlike the AI's commands, what you type or run there is for real, in the folder itself and with your own access, so changes made there are not in the undo history. In the picture below, the AI is building a mock operating system while Git is set up in the terminal next to it.
+Your own terminals open in your project's folder. When the AI gives you a command, you don't have to copy it anywhere. Click the **Run** button beside it, and the panel opens and runs it in your terminal, so you can see what it does. Commands you already ran in a chat show when you ran them. Below, the AI built a 3D space game and gave the command to start it. After one click on Run, the game is playing in the browser beside the chat.
+
+![A space game playing in the browser beside the command that started it](docs/screenshots/browser.png)
+
+Unlike the AI's commands, what you type or run in your own terminals is for real, in the folder itself and with your own access, so changes made there are not in the undo history. In the picture below, the AI is building a mock operating system while Git is set up in the terminal next to it.
 
 ![The AI writing a file beside an open terminal](docs/screenshots/coding2.PNG)
 
