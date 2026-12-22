@@ -3,6 +3,7 @@ module openclose
 go 1.26.0
 
 require (
+	github.com/creack/pty v1.1.24
 	github.com/evanw/esbuild v0.28.2
 	github.com/gorilla/websocket v1.5.3
 	github.com/ledongthuc/pdf v0.0.0-20261125152515-e8918f005efa

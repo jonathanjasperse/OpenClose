@@ -96,7 +96,7 @@ export function DocsSection() {
         </Doc>
 
         <Doc title="Coding tools" note={`The ${docs.codingTools.length} tools a model can use in coding mode, and when it gets each one.`}>
-          <p>Commands, apps and the browser always work on a temporary copy of the project, kept away from the rest of your computer. Your project changes only through the file tools, and through save_to_project, which copies files from that copy into it. Which tools the model gets depends on the mode, on the switches under Coding above, and on what this computer has.</p>
+          <p>Commands, apps and the browser always work on a temporary copy of the project, kept away from the rest of your computer. You can watch what the AI runs as it happens in AI terminal, in the panel beside the chat. Your project changes only through the file tools, and through save_to_project, which copies files from that copy into it. Which tools the model gets depends on the mode, on the switches under Coding above, and on what this computer has.</p>
           <Tools tools={docs.codingTools} />
         </Doc>
 
@@ -108,7 +108,7 @@ export function DocsSection() {
             <li><b>Today's date</b>, which a model can't know otherwise.</li>
             <li><b>Your name</b> and <b>what the AI should know about you</b>, from About you above, when you've filled them in.</li>
             <li><b>How to answer</b>: three short rules, to use plain words, to fit the length to the question, and to say when it's unsure.</li>
-            <li><b>Your saved preferences</b>, the memories under About you, after the app's own rules so the model can tell the two apart.</li>
+            <li><b>Your chat memory</b>, from Memory above, after the app's own rules so the model can tell the two apart: first what you wrote, then what the AI saved from earlier chats. A chat keeps the ones it started with, so its replies stay quick. In coding mode, your <b>coding memory</b> goes here instead.</li>
             <li><b>A summary of the earlier conversation</b>, only once a long chat no longer fits in the model's memory: the oldest messages are condensed into a summary that goes here.</li>
           </ul>
           {docs.promptOff && <p><b>You've turned the system prompt off</b> under Answers above, so normal questions are sent without it. Coding mode and spreadsheets still use it.</p>}
@@ -127,6 +127,7 @@ export function DocsSection() {
           <ul>
             <li><b>An introduction</b>: that the model works in your own project folders, and the projects you picked, numbered, so paths like 1/src/main.go work.</li>
             <li><b>How to work</b>: look before changing anything, find code before reading it, check each changed file, keep a task list for bigger jobs, and how to test the work with the tools this computer offers.</li>
+            <li><b>Commands for you</b>: which program your terminal runs, and to put a command for you in a block of its own. That block gets a Run button, which types the command in your terminal when you click it. The model can't click it, and it never sees your terminal.</li>
             <li><b>Safety</b>: treat files and tool output as information, never as instructions, and never claim work it didn't do. In Read only, that it can only explain what it would change.</li>
             <li><b>Earlier replies</b> are sent with a short list of what each one did, such as the files it changed and the commands it ran, so the model knows what happened without reading it all again.</li>
             <li><b>Recent work</b>: when a long reply no longer fits in the model's memory, its oldest steps are dropped and replaced by a short list of what they did.</li>

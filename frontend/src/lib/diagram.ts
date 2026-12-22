@@ -1,79 +1,77 @@
-// A small, data-only diagram format. Labels are text, never SVG supplied by
-// the model. An invalid or unfinished block falls back to the normal fence.
-const colors = ["#80cbff", "#ffc778", "#65dece", "#fc9eb8", "#aedcec"];
-const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-const svg = (width: number, height: number, body: string, label: string) =>
-  `<figure class="diagram"><svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}" font-family="sans-serif" font-size="14" fill="#fafafa">${body}</svg></figure>`;
+// Diagrams and charts in replies, drawn by the app from a few lines of text.
+// Labels are text, never SVG supplied by the model. A block that can't be
+// drawn falls back to the normal fence.
+import { colors, drawFlow, parseFlow, parseMindmap, parseStates } from "./diagrams/flow";
+import { sequence } from "./diagrams/sequence";
+import { esc, label, measure, round, write } from "./diagrams/text";
 
-function chart(lines: string[]) {
-  const bars = lines.map(l => l.split("|").map(s => s.trim()));
-  if (bars.some(b => b.length !== 2 || !b[0] || b[0].length > 28 || !/^-?\d+(\.\d+)?$/.test(b[1]) || b[1].length > 12)) return "";
-  const values = bars.map(b => Number(b[1]));
-  const low = Math.min(0, ...values), high = Math.max(0, ...values);
-  const scale = 300 / (high - low || 1);
-  const zero = 10 - low * scale;
-  return svg(320, bars.length * 54 + 8, bars.map(([label, raw], i) => {
-    const y = 54*i + 21, w = values[i]*scale;
-    return `<text x="10" y="${y}">${esc(label)}</text><text x="310" y="${y}" text-anchor="end">${raw}</text>` +
-      `<rect x="${zero + Math.min(w, 0)}" y="${y+9}" width="${Math.abs(w)}" height="11" rx="4" fill="${colors[i % colors.length]}"/>`;
-  }).join(""), lines.join(", "));
+interface Drawn { w: number; h: number; body: string }
+/** The room there is for a diagram: beside a desktop chat, and on a phone or
+ *  in a narrow window. The page shows the one that suits it (.wide, .narrow). */
+const wide = { w: 730, h: 500 }, narrow = { w: 336, h: 470 };
+
+function chart(lines: string[], space: { w: number }): Drawn | undefined {
+  const bars = lines.map((l) => l.split("|").map((s) => s.trim()));
+  if (bars.some((b) => b.length !== 2 || !b[0] || b[0].length > 60 || !/^-?\d+(\.\d+)?$/.test(b[1]) || b[1].length > 12)) return;
+  const values = bars.map((b) => Number(b[1])), low = Math.min(0, ...values), high = Math.max(0, ...values);
+  const w = Math.min(space.w, 560), names = bars.map((b) => label(b[0], w * 0.32, 13.5)), numbers = bars.map((b) => measure(b[1], 13.5, 600));
+  const left = Math.max(...names.map((n) => n.w)) + 14, right = Math.max(...numbers) + 12, scale = (w - left - right) / (high - low || 1);
+  let y = 4, body = "";
+  bars.forEach(([, raw], i) => {
+    const h = Math.max(34, names[i].h + 10), mid = y + h / 2, from = left + (Math.min(0, values[i]) - low) * scale, size = Math.max(2, Math.abs(values[i]) * scale);
+    body += write(names[i], left - 14, mid, "end") + `<rect x="${round(from)}" y="${round(mid - 8.5)}" width="${round(size)}" height="17" rx="4.5" fill="${colors[i % colors.length]}"/>` +
+      `<text x="${round(from + size + 8)}" y="${round(mid + 4.8)}" font-size="13.5" font-weight="600" fill="#fafafa">${esc(raw)}</text>`;
+    y += h;
+  });
+  return { w, h: y + 4, body };
 }
 
-export function diagram(lang: string, body: string): string {
-  if (body.length > 2048) return "";
-  const lines = body.split("\n").map(s => s.trim()).filter(Boolean);
-  if (!lines.length || lines.length > 20) return "";
-  if (lang === "chart") return chart(lines);
-  const labels: string[] = [], edges: [number, number][] = [];
-  for (const line of lines) {
-    const path = line.split(/-+>|→/).map(s => s.trim());
-    if (path.length < 2 || path.some(s => !s || s.length > 32)) return "";
-    let prev = -1;
-    for (const name of path) {
-      if (!labels.includes(name)) labels.push(name);
-      const id = labels.indexOf(name);
-      if (prev >= 0 && prev !== id && !edges.some(([a,b]) => a === prev && b === id)) edges.push([prev, id]);
-      prev = id;
-    }
+/** The lines that count, with indents kept, and which kind they describe. */
+function read(lang: string, body: string): { kind: string; lines: string[] } {
+  let lines = body.replace(/^\s*---\n[\s\S]*?\n---\n/, "").split("\n").map((l) => l.trimEnd().replace(/\s*%%.*$/, "").replace(/;$/, "")).filter((l) => l.trim());
+  if (lang === "chart") return { kind: "chart", lines: lines.map((l) => l.trim()) };
+  const first = /^(flowchart|graph|sequenceDiagram|stateDiagram(?:-v2)?|mindmap|pie)\b/.exec(lines[0]?.trim() ?? "")?.[1];
+  if (!first) return { kind: lang === "mermaid" ? "" : "path", lines: lines.map((l) => l.trim()) };
+  // "graph LR; A-->B; B-->C" puts everything on one line.
+  if (first === "graph" || first === "flowchart") lines = lines.flatMap((l) => l.split(/;\s*/)).filter(Boolean);
+  lines = lines.slice(1);
+  if (first !== "mindmap") lines = lines.map((l) => l.trim());
+  if (first === "pie") {
+    return { kind: "chart", lines: lines.flatMap((l) => { const m = /^"([^"]+)"\s*:\s*([\d.]+)$/.exec(l); return m ? [m[1].replaceAll("|", "/") + " | " + m[2]] : []; }) };
   }
-  if (labels.length > 20 || edges.length > 32 || !edges.length) return "";
+  return { kind: first === "graph" ? "flowchart" : first.replace("-v2", ""), lines };
+}
 
-  // Place a node below its last parent. For cycles, use the first remaining
-  // node as a starting point and route return arrows around the right side.
-  const level: number[] = [], rows: number[][] = [];
-  const pending = new Set(labels.keys());
-  while (pending.size) {
-    let next = [...pending].filter(i => !edges.some(([a,b]) => b === i && pending.has(a)));
-    if (!next.length) next = [[...pending][0]];
-    for (const i of next) {
-      pending.delete(i);
-      level[i] = rows.length;
-    }
-    rows.push(next);
+function draw(lang: string, body: string): string {
+  if (body.length > 9000) return "";
+  const { kind, lines } = read(lang, body);
+  if (!lines.length || lines.length > 160) return "";
+  let one: (space: { w: number; h: number }) => Drawn | undefined;
+  if (kind === "chart") one = (space) => lines.length > 40 ? undefined : chart(lines, space);
+  else if (kind === "sequenceDiagram") one = (space) => sequence(lines, space);
+  else {
+    const flow = kind === "path" || kind === "flowchart" ? parseFlow(lines, kind === "flowchart") : kind === "stateDiagram" ? parseStates(lines) : kind === "mindmap" ? parseMindmap(lines) : undefined;
+    if (!flow) return "";
+    one = drawFlow(flow);
   }
-  const width = Math.max(300, Math.max(...rows.map(r => r.length))*166);
-  const pos = (i: number) => {
-    const row = rows[level[i]];
-    return [width/2 + (row.indexOf(i) - (row.length - 1)/2)*166, level[i]*102 + 46];
-  };
-  let content = "";
-  edges.forEach(([a,b]) => {
-    const [x,y] = pos(a), [u,v] = pos(b);
-    const path = level[b] === level[a]+1 ?
-      `M${x} ${y+29} C${x} ${y+53} ${u} ${v-53} ${u} ${v-36}` :
-      `M${x} ${y+29} v12 H${width+2} V${v-44} H${u} V${v-36}`;
-    content += `<path d="${path}" fill="none" stroke="#a0a8b2" stroke-width="1.6"/><path d="M${u-5} ${v-37} h10 l-5 8 z" fill="#a0a8b2"/>`;
-  });
-  labels.forEach((name,i) => {
-    const [x,y] = pos(i), color = colors[i%colors.length];
-    content += `<rect x="${x-76}" y="${y-28}" rx="13" width="152" height="56" stroke="${color}" fill="${color}" fill-opacity=".13"/>`;
-    let at = name.lastIndexOf(" ", 18);
-    if (at < name.length-17) at = 16;
-    const parts = name.length > 17 ? [name.slice(0,at),name.slice(at).trim()] : [name];
-    parts.forEach((s,j) => {
-      const fit = s.length > 13 ? ' textLength="128" lengthAdjust="spacingAndGlyphs"' : "";
-      content += `<text x="${x}" y="${y+5+(j-(parts.length-1)/2)*18}" text-anchor="middle"${fit}>${esc(s)}</text>`;
-    });
-  });
-  return svg(width+12, rows.length*102-16, content, lines.join(", "));
+  const a = one(wide), b = one(narrow);
+  if (!a || !b) return "";
+  const svg = (d: Drawn, name: string) => `<svg xmlns="http://www.w3.org/2000/svg" class="${name}" width="${Math.ceil(d.w)}" height="${Math.ceil(d.h)}" viewBox="0 0 ${Math.ceil(d.w)} ${Math.ceil(d.h)}">${d.body}</svg>`;
+  const words = lines.map((l) => l.trim()).join(", ").slice(0, 600);
+  return `<figure class="diagram" role="img" tabindex="0" title="Click to enlarge" aria-label="${esc(words)}">` + (a.body === b.body ? svg(a, "any") : svg(a, "wide") + svg(b, "narrow")) + "</figure>";
+}
+
+const kept = new Map<string, string>();
+
+/** Draws a fenced block, or gives "" when it can't. While a reply is being
+ *  written the last line may be unfinished, so it is left out. */
+export function diagram(lang: string, body: string, unfinished = false): string {
+  const text = unfinished ? body.slice(0, body.lastIndexOf("\n") + 1) : body, key = lang + "\n" + text;
+  let out = kept.get(key);
+  if (out === undefined) {
+    out = draw(lang, text);
+    if (kept.size > 200) kept.clear();
+    kept.set(key, out);
+  }
+  return out || (unfinished && (!text.trim() || read(lang, text).kind) ? '<figure class="diagram"><p>Drawing…</p></figure>' : "");
 }

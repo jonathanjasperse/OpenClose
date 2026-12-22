@@ -20,32 +20,19 @@ import (
 	"sync"
 	"time"
 
-	"openclose/internal/hardware"
 	"openclose/internal/paths"
 	"openclose/internal/procutil"
 )
 
-// Launch describes which model to load and how.
+// Launch describes which model to load and how. Plan makes one. A setting left
+// at zero is up to the engine.
 type Launch struct {
 	ModelID    string
 	ModelPath  string
 	VisionPath string
 	DraftPath  string
-	CtxSize    int
-	UseGPU     bool
-	KVQuant    bool
-	// KeyBits and ValueBits are chosen by the user (0 = Auto, which follows
-	// KVQuant). Each half of the conversation memory is set on its own.
-	KeyBits      int
-	ValueBits    int
-	FixedContext bool
-	// Threads for writing and for reading (0 = llama.cpp default).
-	Threads      int
-	BatchThreads int
-}
-
-func (l Launch) key() string {
-	return fmt.Sprintf("%s|%s|%s|%s|%d|%v|%v|%d|%d|%d|%d|%t", l.ModelID, l.ModelPath, l.VisionPath, l.DraftPath, l.CtxSize, l.UseGPU, l.KVQuant, l.Threads, l.BatchThreads, l.KeyBits, l.ValueBits, l.FixedContext)
+	Tuning
+	Fixed Choices // what the user chose, which fallbacks leave alone
 }
 
 type State struct {
@@ -70,7 +57,7 @@ type Server struct {
 	vision  bool
 	tools   bool // the model's chat format supports calling tools
 	logs    *ring
-	good    map[string]int // model -> fallback level that worked
+	good    map[Launch]int // fallback level that worked
 	http    *http.Client
 	loadMu  sync.Mutex
 
@@ -82,7 +69,7 @@ func NewServer() *Server {
 	procutil.SweepStale("engine", BinaryPath())
 	return &Server{
 		logs:  newRing(80),
-		good:  map[string]int{},
+		good:  map[Launch]int{},
 		state: State{Status: "stopped"},
 		http:  &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 4, DisableCompression: true}},
 	}
@@ -152,7 +139,7 @@ func (s *Server) Ensure(ctx context.Context, l Launch) error {
 	defer s.loadMu.Unlock()
 
 	s.mu.Lock()
-	if s.running != nil && s.running.key() == l.key() && s.cmd != nil && s.state.Status == "ready" {
+	if s.running != nil && *s.running == l && s.cmd != nil && s.state.Status == "ready" {
 		s.mu.Unlock()
 		return nil
 	}
@@ -160,7 +147,7 @@ func (s *Server) Ensure(ctx context.Context, l Launch) error {
 	s.stopLocked()
 
 	attempts := fallbacks(l)
-	start := s.good[l.key()]
+	start := s.good[l]
 	if start >= len(attempts) {
 		start = 0
 	}
@@ -172,7 +159,7 @@ func (s *Server) Ensure(ctx context.Context, l Launch) error {
 		s.setState(State{Status: "loading", ModelID: l.ModelID})
 		err := s.start(ctx, attempts[i])
 		if err == nil {
-			s.good[l.key()] = i
+			s.good[l] = i
 			s.mu.Lock()
 			s.running = &l
 			st := State{Status: "ready", ModelID: l.ModelID, NCtx: s.nCtx, Vision: s.vision}
@@ -211,31 +198,41 @@ func (e plainError) Error() string { return e.msg }
 
 // fallbacks lists progressively safer ways to start a model. The fastest
 // configuration is tried first; if a graphics driver or feature misbehaves we
-// quietly fall back.
+// quietly fall back. Only what Auto chose is given up, never a setting the user
+// fixed.
 func fallbacks(l Launch) []Launch {
 	out := []Launch{l}
 	add := func(m func(*Launch)) {
 		c := out[len(out)-1]
 		m(&c)
-		if c.key() != out[len(out)-1].key() {
+		if c != out[len(out)-1] {
 			out = append(out, c)
 		}
 	}
-	add(func(c *Launch) { c.DraftPath = "" })
-	add(func(c *Launch) { c.UseGPU = false })
-	add(func(c *Launch) { c.KVQuant = false })
+	add(func(c *Launch) { c.MTP, c.DraftPath = false, "" })
+	add(func(c *Launch) {
+		if c.Fixed.GPU == "" {
+			c.GPU = false
+		}
+	})
+	add(func(c *Launch) { // some models can't compress their conversation memory
+		if c.Fixed.KeyBits == 0 {
+			c.KeyBits = 16
+		}
+		if c.Fixed.ValueBits == 0 {
+			c.ValueBits = 16
+		}
+	})
 	add(func(c *Launch) {
 		c.VisionPath = ""
-		if !c.FixedContext {
-			c.CtxSize = min(c.CtxSize, 8192)
+		if c.Fixed.Context == 0 {
+			c.Context = min(c.Context, 8192)
 		}
 	})
 	return out
 }
 
 // cacheArgs sets the precision of the conversation memory's keys and values.
-// A half left on Auto uses 8-bit when tuning asked for it (KVQuant) and the
-// engine's 16-bit default otherwise.
 func cacheArgs(l Launch) ([]string, error) {
 	kinds := map[int]string{4: "q4_0", 8: "q8_0", 16: "f16", 32: "f32"}
 	var args []string
@@ -243,18 +240,62 @@ func cacheArgs(l Launch) ([]string, error) {
 		flag string
 		bits int
 	}{{"-ctk", l.KeyBits}, {"-ctv", l.ValueBits}} {
-		kind := ""
-		switch {
-		case half.bits != 0:
-			if kind = kinds[half.bits]; kind == "" {
-				return nil, errors.New("Choose a supported cache size or use Auto.")
-			}
-		case l.KVQuant:
-			kind = "q8_0"
+		if half.bits == 0 {
+			continue
 		}
-		if kind != "" {
-			args = append(args, half.flag, kind)
+		kind := kinds[half.bits]
+		if kind == "" {
+			return nil, errors.New("Choose a supported cache size or use Auto.")
 		}
+		args = append(args, half.flag, kind)
+	}
+	return args, nil
+}
+
+// engineArgs is the command line that starts a model.
+func engineArgs(l Launch, port int) ([]string, error) {
+	args := []string{
+		"-m", l.ModelPath,
+		"--host", "127.0.0.1", "--port", strconv.Itoa(port),
+		"-c", strconv.Itoa(l.Context),
+		"-np", "2", "-kvu", // one slot for the chat, one for quick helper tasks
+		"--no-webui",
+		"--jinja",
+		"--reasoning-format", "deepseek",
+		"-fa", "auto",
+		"--timeout", "3600",
+	}
+	cache, err := cacheArgs(l)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, cache...)
+	add := func(flag string, n int) {
+		if n > 0 {
+			args = append(args, flag, strconv.Itoa(n))
+		}
+	}
+	add("-t", l.Threads)
+	add("-tb", l.BatchThreads)
+	add("-ub", l.Batch)
+	if l.Batch > 2048 { // what the engine takes in at once, unless told to take more
+		add("-b", l.Batch)
+	}
+	if l.CacheMB != 0 {
+		args = append(args, "--cache-ram", strconv.Itoa(max(l.CacheMB, 0)))
+	}
+	add("--ctx-checkpoints", l.Checkpoints)
+	add("--sleep-idle-seconds", l.IdleMinutes*60) // free memory when the app sits idle
+	if l.VisionPath != "" && paths.Exists(l.VisionPath) {
+		args = append(args, "--mmproj", l.VisionPath)
+	} else {
+		args = append(args, "--no-mmproj")
+	}
+	if l.DraftPath != "" && paths.Exists(l.DraftPath) {
+		args = append(args, "--spec-type", "draft-mtp", "--spec-draft-model", l.DraftPath)
+	}
+	if !l.GPU {
+		args = append(args, "-dev", "none")
 	}
 	return args, nil
 }
@@ -274,51 +315,10 @@ func (s *Server) start(ctx context.Context, l Launch) error {
 		return errors.New("the AI engine is missing — please reinstall OpenClose")
 	}
 	port := freePort()
-	hw := hardware.Detect()
-	cacheRAM := int(hw.RAM / (1 << 20) / 8)
-	if cacheRAM > 8192 {
-		cacheRAM = 8192
-	}
-	if cacheRAM < 512 {
-		cacheRAM = 512
-	}
-	args := []string{
-		"-m", l.ModelPath,
-		"--host", "127.0.0.1", "--port", strconv.Itoa(port),
-		"-c", strconv.Itoa(l.CtxSize),
-		"-np", "2", "-kvu", // one slot for the chat, one for quick helper tasks
-		"--no-webui",
-		"--jinja",
-		"--reasoning-format", "deepseek",
-		"-fa", "auto",
-		"--cache-ram", strconv.Itoa(cacheRAM),
-		"--sleep-idle-seconds", "900", // free memory when the app sits idle
-		"--timeout", "3600",
-	}
-	cache, err := cacheArgs(l)
+	args, err := engineArgs(l, port)
 	if err != nil {
 		return err
 	}
-	args = append(args, cache...)
-	if l.Threads > 0 {
-		args = append(args, "-t", strconv.Itoa(l.Threads))
-	}
-	if l.BatchThreads > 0 {
-		args = append(args, "-tb", strconv.Itoa(l.BatchThreads))
-	}
-	args = append(args, "-ub", "1024") // slightly faster reading than 512
-	if l.VisionPath != "" && paths.Exists(l.VisionPath) {
-		args = append(args, "--mmproj", l.VisionPath)
-	} else {
-		args = append(args, "--no-mmproj")
-	}
-	if l.DraftPath != "" && paths.Exists(l.DraftPath) {
-		args = append(args, "--spec-type", "draft-mtp", "--spec-draft-model", l.DraftPath)
-	}
-	if !l.UseGPU {
-		args = append(args, "-dev", "none")
-	}
-
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = filepath.Dir(bin)
 	procutil.Prepare(cmd)

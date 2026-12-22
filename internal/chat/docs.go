@@ -24,10 +24,10 @@ type PromptParts struct {
 }
 
 // Prompts gives the prompt pieces for these settings.
-func Prompts(st store.Settings) PromptParts {
+func Prompts(st store.Settings, mem store.Recall) PromptParts {
 	st.SystemPromptOff = false
 	return PromptParts{
-		Chat:        strings.TrimSpace(systemPrompt(st, &store.Chat{}, false)),
+		Chat:        strings.TrimSpace(systemPrompt(st, mem, &store.Chat{}, false)),
 		Sheets:      strings.TrimSpace(sheetInstructions),
 		Finish:      finishNote,
 		Attachments: attachmentNote,
@@ -36,6 +36,9 @@ func Prompts(st store.Settings) PromptParts {
 
 // WebSearchTool is the tool a chat gets when web search is on.
 func WebSearchTool() llama.Tool { return webSearchTool }
+
+// ImageSearchTool finds pictures while web search is on.
+func ImageSearchTool() llama.Tool { return findImageTool }
 
 // Limits on a reply's tool use, for the Docs section.
 const (

@@ -59,7 +59,7 @@ export interface Mode {
  *  unified-diff hunks; `clipped` means it stops early (the counts don't). */
 export interface Change { path: string; kind: "create" | "edit" | "delete" | "move"; from?: string; added: number; removed: number; diff?: string; clipped?: boolean; size?: number }
 /** A screenshot the AI sent; `file` is its library file, served at /files/<file>. */
-export interface Shot { file: string; caption?: string; width: number; height: number }
+export interface Shot { file: string; name?: string; page?: string; caption?: string; width: number; height: number }
 /** `at` is how many characters (Unicode code points) of the reply's text came
  *  before this action, so a screenshot sent while working shows there. */
 export interface Action { change?: Change; changes?: Change[]; detail?: string; label: string; result: string; shot?: Shot; tool?: string; args?: string; at?: number }
@@ -135,21 +135,74 @@ export interface ChatFolder {
   created: string;
 }
 
-/** Advanced settings saved for one model; 0 means Auto for each. */
+/** Advanced settings saved for one model; 0 or nothing means Auto for each. */
 export interface ModelOptions {
   context: number;
   keyBits: number;
   valueBits: number;
+  /** Processor threads while writing, and while reading. */
+  threads?: number;
+  batchThreads?: number;
+  /** Tokens read at a time. */
+  batch?: number;
+  /** Memory for prompts read earlier; -1 is none. */
+  cacheMB?: number;
+  gpu?: "" | "on" | "off";
+  mtp?: "" | "off";
+  /** Unload after this long without use; -1 is never. */
+  idleMinutes?: number;
 }
 
-/** How far the context slider goes for a model, and what Auto picks. */
-export interface ContextRange {
-  max: number;
-  auto: number;
+/** What a model runs with. Each setting has the same name as in ModelOptions. */
+export interface Tuning {
+  context: number;
+  keyBits: number;
+  valueBits: number;
+  threads: number;
+  batchThreads: number;
+  batch: number;
+  cacheMB: number;
+  gpu: boolean;
+  mtp: boolean;
+  idleMinutes: number;
+  /** About how many bytes it all takes, without the prompt cache. */
+  memory: number;
+  /** That is more than this computer can spare. */
+  tight: boolean;
 }
+
+/** What a model would run with if some settings were saved for it. */
+export interface ModelPlan {
+  /** How far the context slider goes. */
+  max: number;
+  use: Tuning;
+  /** What Auto picks for each setting, with the others as they are. */
+  auto: Tuning;
+  /** The computer's threads, graphics card (if any) with its memory, and memory. */
+  threads: number;
+  card: string;
+  vram: number;
+  ram: number;
+  hasMTP: boolean;
+}
+
+export interface Memory { id: string; text: string; auto?: boolean; created: string }
+/** Chats and coding each have their own list. */
+export interface Memories { chat: Memory[]; coding: Memory[] }
+
+/** A page running on this computer. */
+export interface Site { url: string; title: string; ai: boolean; refuses: boolean }
+/** What the AI's browser shows. image is empty when it hasn't changed. */
+export interface BrowserScreen { open: boolean; url: string; image: string; n: number }
+export interface TerminalOutput { text: string; ended: boolean; code: number }
 
 export interface Settings {
-  memories?: string[];
+  /** The AI may not add to the chat memory by itself. */
+  noAutoMemory?: boolean;
+  /** The paired phone may see this computer's screen. */
+  phoneScreen?: boolean;
+  /** It may click and type on it too. */
+  phoneControl?: boolean;
   sandboxImage?: string;
   /** Pages the AI tests may not load code libraries from the internet. */
   noWebLibraries?: boolean;
@@ -248,6 +301,18 @@ export interface Bootstrap {
   dataDir: string;
 }
 
+/** A command the AI ran, for the side panel. */
+export interface AICommand {
+  id: number;
+  /** The project and the folder in it. */
+  where: string;
+  text: string;
+  output: string;
+  state: "running" | "done" | "stopped" | "slow" | "closed";
+  code: number;
+  seconds: number;
+}
+
 export interface ChatEvent {
   action?: Action;
   change?: Change;
@@ -262,6 +327,8 @@ export interface ChatEvent {
   title?: string;
   used?: number;
   max?: number;
+  /** With a status: what the AI is running. */
+  command?: string;
 }
 
 export interface DownloadProgress {
@@ -293,6 +360,8 @@ export interface Live {
   thinking: string;
   content: string;
   sources: Source[];
+  /** What the AI is running now, which the side panel can show. */
+  command?: string;
   thinkStart?: number;
   thinkEnd?: number;
   compacted?: string;

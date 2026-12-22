@@ -1,7 +1,8 @@
 import { Marked, type Tokens } from "marked";
 import { diagram } from "./diagram";
 import DOMPurify from "dompurify";
-import { editorColours, highlight, highlightGuess, languageOfFence } from "./highlight";
+import { codeBlock, type CodeButtons } from "./codeblock";
+import { editorColours, highlight, languageOfFence } from "./highlight";
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -57,15 +58,13 @@ md.use({
     ...safeText,
     code(token: Tokens.Code) {
       const lang = (token.lang || "").trim().split(/\s+/)[0].toLowerCase();
-      if (lang === "diagram" || lang === "chart") {
-        const visual = diagram(lang, token.text);
+      const unfinished = writing && !/\n\s*[`~]{3,}\s*$/.test(token.raw);
+      if (lang === "mermaid" || lang === "diagram" || lang === "chart") {
+        const visual = diagram(lang, token.text, unfinished);
         if (visual) return visual;
       }
       if (SHEET_LANGS.has(lang)) return renderSheet(token.text);
-      // Coloured by the language the fence names, or by a confident guess.
-      const known = languageOfFence(lang);
-      const body = known ? highlight(token.text, known) : token.text.length <= 4000 ? highlightGuess(token.text) : "";
-      return `<pre><button class="btn small ghost copy-code" data-copy="1">Copy</button><code class="hljs">${body || esc(token.text)}</code></pre>`;
+      return codeBlock(token.text, lang, buttons, unfinished);
     },
   },
   extensions: [
@@ -89,13 +88,18 @@ md.use({
 });
 
 const cache = new Map<string, string>();
+let writing = false; // the reply being rendered isn't finished yet
+let buttons: CodeButtons = "word";
 
-export function renderMarkdown(text: string): string {
-  const hit = cache.get(text);
+export function renderMarkdown(text: string, live = false, code: CodeButtons = "word"): string {
+  const key = (live ? "live" : "done") + code + text;
+  const hit = cache.get(key);
   if (hit) return hit;
+  writing = live;
+  buttons = code;
   const html = DOMPurify.sanitize(md.parse(text) as string, { ADD_ATTR: ["data-cite", "data-copy", "target"], FORBID_TAGS: ["style","image","img","use","iframe","form","video","audio"], FORBID_ATTR: ["style","src","srcset"] });
   if (cache.size > 300) cache.clear();
-  cache.set(text, html);
+  cache.set(key, html);
   return html;
 }
 

@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { drawWind } from "../lib/artwind";
 import { GlowCard } from "./Glow";
 import { ICode, IGlobe, ISheet } from "./Icons";
 
@@ -49,14 +50,18 @@ export const OPENCLOSE_ART = [
   "                   --=====-       =----           ---==-==---   ====-        ----        -=====-=   --=-====----      ====+==-        -======-     -=----=-==-      -+#+=",
 ].join("\n");
 
-/** A heading's text with a light that sweeps across it now and then. */
-export function Glint({ text }: { text: string }) {
-  return <span className="glint">{text}<span className="glint-light" aria-hidden="true">{text}</span></span>;
-}
-
-/** The app's name in art form, with the glint, for the top of the start screens. */
+/** The app's name in art form for the top of the start screens, as a tree in
+ *  an autumn wind. The text itself is unseen and gives the drawing its size. */
 export function ArtTitle() {
-  return <h1 className="ascii-title" role="img" aria-label="OpenClose"><Glint text={OPENCLOSE_ART} /></h1>;
+  const letters = useRef<HTMLSpanElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => drawWind(canvas.current!, letters.current!, OPENCLOSE_ART), []);
+  return (
+    <h1 className="ascii-title" role="img" aria-label="OpenClose">
+      <span ref={letters}>{OPENCLOSE_ART}</span>
+      <canvas ref={canvas} />
+    </h1>
+  );
 }
 
 /** Start screen when at least one model is installed. */

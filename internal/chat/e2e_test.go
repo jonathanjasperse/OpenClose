@@ -16,7 +16,6 @@ import (
 	"openclose/internal/catalog"
 	"openclose/internal/hardware"
 	"openclose/internal/llama"
-	"openclose/internal/paths"
 	"openclose/internal/search"
 	"openclose/internal/store"
 )
@@ -34,16 +33,7 @@ func e2eService(t *testing.T) (*Service, chan Event) {
 			if !m.Installed() {
 				continue
 			}
-			t := llama.Tune(hardware.Detect(), m.TotalSize(), m.ActiveSize())
-			l := llama.Launch{ModelID: m.ID, ModelPath: m.LocalPath("model"), CtxSize: t.CtxSize, UseGPU: t.UseGPU,
-				KVQuant: t.KVQuant, Threads: t.Threads, BatchThreads: t.BatchThreads}
-			if p := m.LocalPath("vision"); paths.Exists(p) {
-				l.VisionPath = p
-			}
-			if p := m.LocalPath("draft"); paths.Exists(p) {
-				l.DraftPath = p
-			}
-			return m.ID, llm.Ensure(ctx, l)
+			return m.ID, llm.Ensure(ctx, llama.Plan(hardware.Detect(), m, llama.Choices{}))
 		}
 		t.Fatal("no model installed in OPENCLOSE_DATA_DIR")
 		return "", nil

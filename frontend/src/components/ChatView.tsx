@@ -4,13 +4,16 @@ import type { Chat, Live } from "../lib/types";
 import { useFollow } from "../lib/follow";
 import { AssistantMessage, ReplyBody, SourcesRow, UserMessage } from "./Message";
 import { Shine, ThinkingLine, ThoughtCard } from "./Thinking";
+import { ITerminal } from "./Icons";
 import { FindBar } from "./Find";
 
 /** The conversation thread, including the reply that is being written. */
 export function ChatView({
-  chat, live, showThinking, onRedo, onImage, onMarkup, onError,
+  chat, live, showThinking, onRedo, onImage, onMarkup, onError, onWatch,
 }: {
   chat: Chat; live?: Live; showThinking: boolean;
+  /** Show the command the AI is running in the side panel. */
+  onWatch?: () => void;
   onRedo: () => void; onImage: (src: string) => void; onError: (m: string) => void;
   onMarkup: (src: string, caption?: string) => void;
 }) {
@@ -64,14 +67,15 @@ export function ChatView({
             )}
           </div>
         ))}
-        {live && <LiveReply key={live.assistantId} live={live} coding={chat.coding} showThinking={showThinking} onImage={onImage} onMarkup={onMarkup} />}
+        {live && <LiveReply key={live.assistantId} live={live} coding={chat.coding} showThinking={showThinking} onImage={onImage} onMarkup={onMarkup} onWatch={onWatch} />}
       </div>
     </div>
   </>);
 }
 
-function LiveReply({ live, coding, showThinking, onImage, onMarkup }: {
+function LiveReply({ live, coding, showThinking, onImage, onMarkup, onWatch }: {
   live: Live; coding?: boolean; showThinking: boolean; onImage: (src: string) => void; onMarkup: (src: string, caption?: string) => void;
+  onWatch?: () => void;
 }) {
   const thinkingNow = !!live.thinking && !live.content;
   const waiting = !live.content && !live.thinking;
@@ -102,6 +106,11 @@ function LiveReply({ live, coding, showThinking, onImage, onMarkup }: {
       ) : waiting ? (
         <ThinkingLine text="Thinking" since={live.started} />
       ) : null}
+      {onWatch && live.command && !live.approval && (
+        <button key={live.command} className="watch" onClick={onWatch} title="Watch this command in the AI terminal">
+          <ITerminal size={14} /><code>{live.command}</code><span>Watch</span>
+        </button>
+      )}
     </div>
   );
 }

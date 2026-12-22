@@ -45,7 +45,8 @@ export function Changes({ actions, reply }: { actions?: Action[]; reply?: string
   const allOpen = files.every((f) => open[f.path]);
   const setAll = (v: boolean) => setOpen(Object.fromEntries(files.map((f) => [f.path, v])));
   return <section className={entry ? `changes ${entry.state}` : "changes"} aria-label="Changed files">
-    <div className="changes-head">
+    {/* The whole bar opens the changes, not just the words on its button. */}
+    <div className="changes-head" onClick={(e) => { if (!(e.target as Element).closest("button")) setAll(!allOpen); }}>
       <span className="changes-title">{summarizeChanges(files)}</span>
       {entry && entry.state !== "done" && <span className="change-tag">{entry.state === "undone" ? "Undone" : "Partly undone"}</span>}
       <Counts added={added} removed={removed} />

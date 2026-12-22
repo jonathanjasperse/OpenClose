@@ -4,10 +4,10 @@ import type { TaskList } from "../lib/tasks";
 import { ModeSwitch } from "./Coding";
 import { Menu } from "./Popover";
 import { api, errText, win } from "../lib/api";
-import { ICheck, IClose, ICode, IFolder, IFolderPlus, IMax, IMin, ISidebar, ITasks } from "./Icons";
+import { ICheck, IClose, ICode, IEye, IFolder, IFolderPlus, IMax, IMin, IPanel, ISidebar, ITasks } from "./Icons";
 
 export function TitleBar({
-  platform, title, onToggleSidebar, mode, onMode, tasks, working, editorProjects, idePicker, onError, onProjectAdded,
+  platform, title, onToggleSidebar, mode, onMode, tasks, working, editorProjects, idePicker, onError, onProjectAdded, panel, onPanel, watched, controlled,
 }: {
   mode: Mode; onMode: (next: Mode) => void; platform: string; title: string; onToggleSidebar: () => void;
   /** The AI's newest task list in the open chat, if it made one. */
@@ -23,6 +23,14 @@ export function TitleBar({
   onError?: (message: string) => void;
   /** A folder was just added, so the app's project list can include it. */
   onProjectAdded?: (project: Project) => void;
+  /** The browser and terminal panel is open. */
+  panel?: boolean;
+  /** Shows or hides that panel. Only coding mode has it. */
+  onPanel?: () => void;
+  /** The paired phone is looking at this computer's screen. */
+  watched?: boolean;
+  /** It may also use the mouse and keyboard. */
+  controlled?: boolean;
 }) {
   const mac = platform === "darwin";
   return (
@@ -37,7 +45,12 @@ export function TitleBar({
         <span className="center-title">{title}</span>
         {editorProjects && (editorProjects.length > 0 || idePicker) && <IDEButton projects={editorProjects} pick={!!idePicker} onError={onError} onProjectAdded={onProjectAdded} />}
       </div>
+      {watched && <span className="tb-watched" role="status" title="You can turn this off in Settings, under Android phone"><IEye size={14} /> {controlled ? "Your phone can see and control this computer" : "Your phone is showing this screen"}</span>}
       {tasks && <TasksButton list={tasks} working={!!working} />}
+      {onPanel && <button className="tb-btn tb-panel" aria-pressed={!!panel} onClick={onPanel} onDoubleClick={(e) => e.stopPropagation()}
+        title="Show or hide the panel with a browser for your local pages and a terminal">
+        <IPanel size={18} />
+      </button>}
       {!mac && (
         <div className="win-controls" onDoubleClick={(e) => e.stopPropagation()}>
           <button onClick={() => win.minimise()} aria-label="Minimize"><IMin size={16} /></button>

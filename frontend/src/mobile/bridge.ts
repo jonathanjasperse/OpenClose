@@ -1,6 +1,7 @@
 import type { ChatEvent, Message, ChatFolder, ChatSummary, EngineState, Project } from "../lib/types";
 
 export interface State {
+  queues?: Record<string,{items:{id:string;preview:string;files:number}[];paused?:string}>;
   chats: ChatSummary[] | null;
   groups: ChatFolder[] | null;
   projects: Project[] | null;
@@ -17,7 +18,7 @@ export interface Live extends Message {
   max?: number;
 }
 export type Feed = Record<string, Live>;
-export type Update = ChatEvent | { type: "sync"; active: Feed } | {type: "ping"};
+export type Update = ChatEvent | { type: "sync"; active: Feed } | {type: "ping"} | {type: "refresh"};
 export interface Notice { type: string; data: any; id: number }
 
 let next = 0;
@@ -63,7 +64,7 @@ export async function call<T = boolean>(op: string, data: object = {}): Promise<
 
 export function apply(feed: Feed, e: Update): Feed {
   if (e.type === "sync") return e.active;
-  if (e.type === "ping" || e.type === "error" || e.type === "title") return feed;
+  if (e.type === "refresh" || e.type === "ping" || e.type === "error" || e.type === "title") return feed;
   const previous = feed[e.chatId];
   if (e.type === "done") {
     if (previous?.id !== e.messageId) return feed;

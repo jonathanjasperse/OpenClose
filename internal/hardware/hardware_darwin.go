@@ -26,6 +26,10 @@ func detectPlatform(info *Info) {
 	if n, err := unix.SysctlUint32("hw.physicalcpu"); err == nil {
 		info.Cores = int(n)
 	}
+	// Apple Silicon mixes fast cores with slower ones that save power.
+	if n, err := unix.SysctlUint32("hw.perflevel0.physicalcpu"); err == nil {
+		info.FastCores = int(n)
+	}
 	if runtime.GOARCH == "arm64" {
 		info.UnifiedMemory = true
 		info.MemType = "Unified"

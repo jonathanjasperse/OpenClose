@@ -30,6 +30,7 @@ type Info struct {
 	CPUName       string  `json:"cpuName"`
 	Threads       int     `json:"threads"` // logical processors
 	Cores         int     `json:"cores"`   // physical cores
+	FastCores     int     `json:"-"`       // cores of the fastest kind (all of them, unless the processor mixes two kinds)
 	RAM           uint64  `json:"ram"`
 	FreeRAM       uint64  `json:"freeRam"`
 	GPUs          []GPU   `json:"gpus"`
@@ -108,6 +109,9 @@ func Detect() Info {
 	sort.SliceStable(info.GPUs, func(a, b int) bool { return info.GPUs[a].VRAM > info.GPUs[b].VRAM })
 	if info.Cores <= 0 || info.Cores > info.Threads {
 		info.Cores = max(1, info.Threads/2) // typical with hyper-threading
+	}
+	if info.FastCores <= 0 || info.FastCores > info.Cores {
+		info.FastCores = info.Cores
 	}
 	if info.MemBandwidth <= 0 {
 		info.MemBandwidth = 40

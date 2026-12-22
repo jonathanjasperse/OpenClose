@@ -3,6 +3,7 @@ package io.openclose.remote;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -16,6 +17,7 @@ import org.json.JSONObject;
 import org.json.JSONTokener;
 import java.io.*;
 import java.net.*;
+import java.util.Map;
 import java.util.concurrent.*;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLException;
@@ -29,6 +31,7 @@ public final class MainActivity extends Activity {
     private WebView web;
     private WebMessagePort port;
     private Voice voice;
+    private final java.util.function.BiConsumer<String,Object> readerUpdates=this::post;
     private boolean resumed;
     private int pickerId;
     private String saveId;
@@ -36,8 +39,18 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         voice = new Voice(getAssets());
+        ReaderService.notifyUI=readerUpdates;
         try { remote = Remote.restore(this); } catch (Exception ignored) { /* Pair again. */ }
-        web = new WebView(this);
+        web = new WebView(this) {
+            // Fields that ask for no suggestions, such as the one for typing
+            // on the computer, may hold passwords the keyboard shouldn't learn.
+            @Override public android.view.inputmethod.InputConnection onCreateInputConnection(android.view.inputmethod.EditorInfo info) {
+                android.view.inputmethod.InputConnection typing = super.onCreateInputConnection(info);
+                if ((info.inputType & android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0)
+                    info.imeOptions |= android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+                return typing;
+            }
+        };
         web.setBackgroundColor(Color.BLACK);
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         WebSettings settings = web.getSettings();
@@ -54,12 +67,14 @@ public final class MainActivity extends Activity {
                     if (url.startsWith(ORIGIN + "/")) {
                         String path = url.substring(ORIGIN.length()+1);
                         if (path.matches("image/[a-f0-9]{18}") && remote != null) {
-                            InputStream body = new BufferedInputStream(remote.file(path.substring(6)));
-                            String type = URLConnection.guessContentTypeFromStream(body);
-                            if (type == null) type = "image/webp";
-                            if (type.startsWith("image/")) return new WebResourceResponse(type, null, body);
+                            HttpsURLConnection c = remote.connect("/file/" + path.substring(6));
+                            InputStream body = Remote.checked(c);
+                            String type = c.getContentType();
+                            if (type != null && type.matches("image/(jpeg|png|gif|webp|bmp|avif)"))
+                                return new WebResourceResponse(type, null, body);
                             body.close();
                         }
+                        if (path.matches(Remote.SCREEN)) return screen(path);
                         if (path.matches("index[.]html|assets/[a-zA-Z0-9_.-]+")) {
                             String mime = path.endsWith(".js") ? "application/javascript" :
                                 path.endsWith(".css") ? "text/css" : path.endsWith(".woff2") ? "font/woff2" : "text/html";
@@ -97,6 +112,38 @@ public final class MainActivity extends Activity {
         web.loadUrl(ORIGIN + "/index.html");
     }
 
+    /** A picture of the computer's screen for the page, or the reason there is
+     *  none. Runs on the WebView's own thread for loading, not the main one. */
+    private WebResourceResponse screen(String path) {
+        Remote desktop = remote;
+        String why;
+        try {
+            if (desktop == null) throw new Remote.Problem("Pair your computer in Settings first.");
+            HttpsURLConnection c = desktop.screen(path);
+            String number = c.getResponseCode() == 200 ? c.getHeaderField("X-Picture") : null;
+            if (number != null && number.matches("[0-9]{1,20}") && "image/jpeg".equals(c.getContentType()))
+                return new WebResourceResponse("image/jpeg",null,200,"OK",
+                    Map.of("X-Picture",number,"X-Control","1".equals(c.getHeaderField("X-Control")) ? "1" : "0","Cache-Control","no-store"),c.getInputStream());
+            why = Remote.problem(c);
+        } catch (Exception e) { why = explain(e); }
+        return new WebResourceResponse("text/plain","utf-8",503,"Unavailable",Map.of("Cache-Control","no-store"),
+            new ByteArrayInputStream(why.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    /** Lies the phone on its side, hides the system bars and keeps it awake. */
+    private void fullScreen(boolean on) {
+        setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController bars = getWindow().getInsetsController();
+            if (bars == null) return;
+            bars.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (on) bars.hide(WindowInsets.Type.systemBars()); else bars.show(WindowInsets.Type.systemBars());
+        } else if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+    }
+
     private void post(String type, Object data) { reply(0, type, data); }
     private void reply(int id, String type, Object value) {
         runOnUiThread(() -> {
@@ -121,12 +168,35 @@ public final class MainActivity extends Activity {
         Remote desktop = remote;
         switch (op) {
             case "address": reply(id,"ok",desktop == null ? "" : desktop.address()); return;
+            case "fullscreen": fullScreen(q.optBoolean("on")); reply(id,"ok",true); return;
             case "retry": stopStream(); startStream(); reply(id,"ok",true); return;
             case "forget":
+                ReaderService.stopReading();
                 stopStream(); remote = null;
                 getSharedPreferences("link",0).edit().clear().apply();
                 reply(id,"ok",true); return;
+            case "readerState":
+                reply(id,"ok",ReaderService.state(this)); return;
+            case "readerSettings":
+                ReaderService.configure(this,q);
+                reply(id,"ok",ReaderService.state(this)); return;
+            case "warmReader":
+                SpeechPlayer.warm(getAssets()); reply(id,"ok",true); return;
+            case "speak":
+                String text=q.optString("text","").trim();
+                String key=q.optString("id","");
+                if (!resumed || key.isEmpty() || text.isEmpty()) {
+                    reply(id,"error","Open a reply with text to listen."); return;
+                }
+                try {
+                    ReaderService.speak(this,key,text);
+                    reply(id,"ok",true);
+                } catch (RuntimeException ex) { reply(id,"error","Open the app and try playback again."); }
+                return;
+            case "toggleReader": ReaderService.toggle(); reply(id,"ok",true); return;
+            case "stopReader": ReaderService.stopReading(); reply(id,"ok",true); return;
             case "start":
+                ReaderService.stopReading();
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},3);
                     reply(id,"ok",""); return;
@@ -248,6 +318,7 @@ public final class MainActivity extends Activity {
         if (!"true".equals(v)) moveTaskToBack(true);
     }); }
     @Override protected void onDestroy() {
+        if (ReaderService.notifyUI==readerUpdates) ReaderService.notifyUI=null;
         stopStream(); voice.close(); io.shutdownNow();
         if (port != null) port.close();
         web.destroy(); super.onDestroy();

@@ -1,77 +1,288 @@
 package llama
 
-import "openclose/internal/hardware"
+import (
+	"os"
 
-// Tuning is how the engine is launched on this computer. All of it is chosen
-// automatically; benchmarks behind each choice are noted below.
-type Tuning struct {
-	CtxSize      int  // conversation memory (tokens)
-	UseGPU       bool // offload to the graphics card
-	KVQuant      bool // store conversation memory at 8-bit
-	Threads      int  // threads while writing (generation)
-	BatchThreads int  // threads while reading (prompt processing)
+	"openclose/internal/catalog"
+	"openclose/internal/hardware"
+)
+
+// Choices are the settings someone fixed for a model under Advanced model
+// settings. Whatever is left at its zero value is Auto, and Tune decides it.
+type Choices struct {
+	Context      int
+	KeyBits      int
+	ValueBits    int
+	Threads      int
+	BatchThreads int
+	Batch        int
+	CacheMB      int    // -1 = keep none
+	GPU          string // "on" or "off"
+	MTP          string // "off" leaves the MTP file unused
+	IdleMinutes  int    // -1 = never unload
 }
 
-// Tune picks the engine settings from the hardware, the size of the model's
-// files and how much of the model is read for each word it writes (all of it
-// for most models; a small share for mixture-of-experts models).
+// Tuning is how the engine is started for a model: what was chosen for it,
+// and the best this computer can do for everything else.
+type Tuning struct {
+	Context      int  `json:"context"`      // conversation length, in tokens
+	KeyBits      int  `json:"keyBits"`      // precision of the conversation memory's keys
+	ValueBits    int  `json:"valueBits"`    // and of its values
+	Threads      int  `json:"threads"`      // processor threads while writing
+	BatchThreads int  `json:"batchThreads"` // and while reading
+	Batch        int  `json:"batch"`        // tokens read at a time
+	CacheMB      int  `json:"cacheMB"`      // memory for conversations read earlier; -1 = none
+	GPU          bool `json:"gpu"`          // use the graphics card
+	MTP          bool `json:"mtp"`          // use the MTP file, which guesses the next words
+	IdleMinutes  int  `json:"idleMinutes"`  // unload after this long without use; -1 = never
+	Checkpoints  int  `json:"-"`            // places in a conversation the engine can go back to
+
+	Memory int64 `json:"memory"` // about how many bytes all this takes, without CacheMB
+	Tight  bool  `json:"tight"`  // more than this computer can spare
+}
+
+// Model is what Tune needs to know about a model.
+type Model struct {
+	catalog.Design
+	Draft  int64 // size of its MTP file, 0 without one
+	Vision int64 // size of its picture reader, 0 without one
+}
+
+// Describe gathers what Tune needs to know from an installed model's files.
+func Describe(m catalog.Model) Model {
+	size := func(role string) int64 {
+		if info, err := os.Stat(m.LocalPath(role)); err == nil {
+			return info.Size()
+		}
+		return 0
+	}
+	return Model{Design: m.Design(), Draft: size("draft"), Vision: size("vision")}
+}
+
+// Plan is how a model is started on this computer with the settings chosen
+// for it.
+func Plan(hw hardware.Info, m catalog.Model, want Choices) Launch {
+	d := Describe(m)
+	l := Launch{ModelID: m.ID, ModelPath: m.LocalPath("model"), Tuning: Tune(hw, d, want), Fixed: want}
+	if d.Vision > 0 {
+		l.VisionPath = m.LocalPath("vision")
+	}
+	if l.MTP {
+		l.DraftPath = m.LocalPath("draft")
+	}
+	return l
+}
+
+const (
+	kib = int64(1 << 10)
+	mib = int64(1 << 20)
+	gib = int64(1 << 30)
+)
+
+// Tune picks the engine settings from the hardware and the model's design,
+// around whatever was chosen for them already. The same input always gives the
+// same answer, so a model is only loaded again when something changed.
 //
-// Measured on a Ryzen 9 7900X (12 cores / 24 threads), CPU only:
-//   - Writing is limited by memory speed: for Qwen 4 35B A3B, which reads about
-//     2 GB per word, ~half the cores is fastest (6 threads 32 t/s vs 12
-//     threads 30 t/s); more threads only add contention.
-//   - A dense model that reads much more per word needs every core to pull it
-//     from memory fast enough: Qwen 3.8 27B at Q3 (13 GB) writes 2.7 t/s on
-//     6 threads and 3.7 t/s on 12. With its MTP file, 12 threads is the same
-//     or up to 5% faster.
-//   - Reading is limited by compute: every hardware thread helps
-//     (24 threads 870 t/s vs 12 threads 569 t/s).
-//   - 8-bit conversation memory costs ~25-30% reading speed on CPU, so it is
-//     only used when memory is tight, or on a graphics card, where the saved
-//     memory lets more of the model fit.
+// Memory comes first. A longer conversation, or one kept more precisely, takes
+// memory that Tune then saves elsewhere: Auto turns to 8-bit, and earlier
+// conversations get less room.
 //
-// End to end (app settings, 4.8k-token document): reading 448 -> 1025 t/s,
-// writing 40.8 -> 42.9 t/s.
-func Tune(hw hardware.Info, modelBytes, activeBytes int64) Tuning {
-	const gib = float64(1 << 30)
-	model := float64(modelBytes)
-	var t Tuning
-	var budget float64
+// These were measured on a Ryzen 9 7900X (12 cores, 24 threads) without a
+// graphics card, on engine b13435:
+//   - Writing wants every core. Without an MTP file, 6 and 12 threads wrote
+//     17.4 and 19.2 tokens a second with Gemma 4 E4B, 14.8 and 15.2 with Qwen 4
+//     35B at Q4, and 14.1 and 15.4 with it at Q6.
+//   - Reading wants every hardware thread: 12 read 89 tokens a second and 24
+//     read 116 (Qwen 4 35B at Q6).
+//   - An MTP file is worth having: 23.2 tokens a second instead of 15.4. The
+//     engine checks its guesses on the reading threads, so with one the writing
+//     threads hardly matter: 22.8 on 6 and 23.2 on 12. On 6 reading threads it
+//     fell to 18.
+//   - The batch hardly matters: reading 512, 1024 and 2048 tokens at a time
+//     gave 124, 127 and 129 tokens a second with Qwen 4 35B at Q6, and no
+//     difference with Gemma 4 E4B. Each doubling takes more memory, about 200
+//     MB and then 400 MB with a conversation of 178,000 tokens.
+//   - 8-bit conversations read as fast as 16-bit ones: 125 and 127 tokens a
+//     second with Qwen 4 35B at Q6, over 2,200 tokens. Earlier engines were a
+//     quarter slower with them.
+//
+// A processor that mixes fast and slow cores writes on the fast ones, because
+// each step waits for the slowest core. With only two of those it also uses
+// slow ones, since two can't keep up with the memory. That is not measured.
+func Tune(hw hardware.Info, m Model, want Choices) Tuning {
+	t := Tuning{
+		Threads:      max(hw.FastCores, min(4, hw.Cores)),
+		BatchThreads: hw.Threads,
+		Batch:        1024,
+		Checkpoints:  8,
+		IdleMinutes:  15,
+		MTP:          m.Draft > 0 && want.MTP != "off",
+	}
+	if t.Threads == 0 {
+		t.Threads = max(1, hw.Threads/2)
+	}
+	t.BatchThreads = max(t.BatchThreads, t.Threads)
+	if want.Threads > 0 {
+		t.Threads = min(want.Threads, t.BatchThreads)
+	}
+	if want.BatchThreads > 0 {
+		t.BatchThreads = min(want.BatchThreads, t.BatchThreads)
+	}
+	if want.Batch > 0 {
+		t.Batch = want.Batch
+	}
+
+	// A small graphics card would only hold a sliver of the model, and passing
+	// work back and forth costs more than that saves.
+	card := hw.BestGPU()
+	t.GPU = want.GPU == "on" || want.GPU == "" && (hw.UnifiedMemory || card != nil && int64(card.VRAM) >= 4*gib)
+
+	// Leave room for the user's other apps.
+	room := int64(hw.RAM) * 60 / 100
+	onCard := int64(0)
 	switch {
+	case !t.GPU:
 	case hw.UnifiedMemory:
-		t.UseGPU = true
-		budget = float64(hw.RAM) * 0.70
-	default:
-		budget = float64(hw.RAM) * 0.6
-		if g := hw.BestGPU(); g != nil && g.VRAM >= 4<<30 {
-			t.UseGPU = true
-			budget += float64(g.VRAM) * 0.9
+		room = int64(hw.RAM) * 70 / 100
+	case card != nil:
+		onCard = int64(card.VRAM) * 90 / 100
+	}
+
+	lengths, long := []int{32768, 16384, 8192}, []int{32768, 16384}
+	if want.Context > 0 {
+		lengths = []int{want.Context}
+		long = lengths
+	}
+	fits := false
+	// try settles on the longest conversation that fits, as precisely as it
+	// can be kept. 8-bit takes half the memory but is a little less exact, so
+	// it comes second.
+	precisions := []int{16, 8}
+	try := func(room int64, lengths []int) {
+		for _, length := range lengths {
+			if m.Context > 0 { // never longer than the model was made for
+				length = min(length, m.Context)
+			}
+			for _, bits := range precisions {
+				if fits {
+					return
+				}
+				t.Context, t.KeyBits, t.ValueBits = length, bits, bits
+				if want.KeyBits > 0 {
+					t.KeyBits = want.KeyBits
+				}
+				if want.ValueBits > 0 {
+					t.ValueBits = want.ValueBits
+				}
+				t.Memory = m.memory(t)
+				fits = t.Memory <= room
+			}
 		}
 	}
-	spare := (budget - model) / gib
-	switch {
-	case spare >= 12:
-		t.CtxSize = 32768
-	case spare >= 4:
-		t.CtxSize = 16384
-	default:
-		t.CtxSize = 8192
+	if onCard > 0 {
+		// All of it on the card is by far the fastest, though not worth the
+		// shortest conversation. If only a part goes there, 8-bit makes that
+		// part bigger.
+		try(onCard, long)
+		precisions = []int{8}
 	}
-	// Uncompressed memory for a full 32k conversation needs a few GB on top
-	// of the model; compress only when that would be tight.
-	t.KVQuant = t.UseGPU || spare < 8
+	try(onCard+room, lengths)
+	if !fits {
+		// The model itself is too big to leave much room. Cutting the
+		// conversation short only helps if that saves a fair bit of memory,
+		// and for many models it doesn't.
+		if want.Batch == 0 {
+			t.Batch = 512
+		}
+		try(m.memory(t)+int64(hw.RAM)/32, lengths)
+	}
 
-	cores, threads := hw.Cores, hw.Threads
-	if cores <= 0 {
-		cores = max(1, threads/2)
+	// Reading a long conversation again takes minutes on a processor, so keep
+	// earlier ones, with room for at least one whole conversation while there
+	// is memory for that. It is never switched off to save memory: the
+	// computer can move what is kept to the disk, and getting it back from
+	// there is still far quicker than reading it again.
+	spare := int64(hw.RAM)*80/100 - max(t.Memory-onCard, 0)
+	keep := max(min(int64(hw.RAM)/8, 8*gib), min(m.conversation(t)+m.checkpoints(t), int64(hw.RAM)/4))
+	t.CacheMB = max(int(min(keep, spare)/(512*mib))*512, 512)
+	if want.CacheMB != 0 {
+		t.CacheMB = max(want.CacheMB, -1)
 	}
-	if threads <= 0 {
-		threads = cores
+
+	// Some models can't take back what they read, so the engine puts
+	// checkpoints in the conversation and returns to the last one that still
+	// holds. A new message needs one of the newest. Older ones help when an
+	// earlier message is changed, but all 32 can take gigabytes.
+	more := t
+	more.Checkpoints = 32
+	if extra := m.memory(more) - t.Memory; spare-int64(max(t.CacheMB, 0))*mib >= extra {
+		t.Checkpoints = more.Checkpoints
+		t.Memory += extra
 	}
-	t.Threads = min(cores, max(4, cores/2))
-	if activeBytes >= 8<<30 {
-		t.Threads = cores
+
+	// Unloading forgets what was read. That is cheap for a short conversation
+	// and not for a long one, so give those longer if the memory isn't needed.
+	if t.Context > 32768 && spare >= keep {
+		t.IdleMinutes = 60
 	}
-	t.BatchThreads = max(threads, t.Threads)
+	if want.IdleMinutes != 0 {
+		t.IdleMinutes = max(want.IdleMinutes, -1)
+	}
+	t.Tight = hw.RAM > 0 && t.Memory-onCard > int64(hw.RAM)*90/100
 	return t
+}
+
+// memory is about how many bytes a model takes with these settings: its
+// weights, the files that help it, the conversation, the engine's working
+// space, and about 1 GB for the engine itself.
+func (m Model) memory(t Tuning) int64 {
+	n := m.Weights + m.Vision + m.conversation(t) + m.checkpoints(t) + gib
+	if t.MTP {
+		n += m.Draft
+	}
+	return n + int64(t.Batch)*(224*kib+2*int64(t.Context))
+}
+
+// conversation is how many bytes a conversation of full length takes. The
+// engine sets them aside when the model loads.
+func (m Model) conversation(t Tuning) int64 {
+	keys, values := m.Keys, m.Values
+	if m.KVLayers == 0 {
+		// The file doesn't say. This is what an 8B model has.
+		keys, values = 32768, 32768
+	}
+	length := int64(t.Context)
+	n := packed(length*keys, t.KeyBits) + packed(length*values, t.ValueBits)
+	if m.Window > 0 {
+		// Both of the engine's slots get a window, and what is being read.
+		window := min(length, 2*m.Window+int64(t.Batch))
+		n += packed(window*m.WindowKeys, t.KeyBits) + packed(window*m.WindowValues, t.ValueBits)
+	}
+	if t.MTP {
+		// An MTP file remembers the conversation too, in one 16-bit layer.
+		n += packed(length*(keys+values)/int64(max(m.KVLayers, 1)), 16)
+	}
+	return n + 2*m.State // one for each slot
+}
+
+// checkpoints is how many bytes the checkpoints of one conversation take. Each
+// holds what the model can't work out again from the rest: its fixed-size state
+// and the tokens in its window.
+func (m Model) checkpoints(t Tuning) int64 {
+	window := min(int64(t.Context), m.Window)
+	return int64(t.Checkpoints) * (m.State + packed(window*m.WindowKeys, t.KeyBits) + packed(window*m.WindowValues, t.ValueBits))
+}
+
+// packed is how many bytes some numbers take at a precision. The compressed
+// kinds come in blocks of 32 with a scale for each.
+func packed(numbers int64, bits int) int64 {
+	switch bits {
+	case 4:
+		return numbers * 18 / 32
+	case 8:
+		return numbers * 34 / 32
+	case 32:
+		return numbers * 4
+	}
+	return numbers * 2
 }

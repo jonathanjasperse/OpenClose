@@ -35,6 +35,7 @@ var (
 	kernel32                               = windows.NewLazySystemDLL("kernel32.dll")
 	procGlobalMemoryStatusEx               = kernel32.NewProc("GlobalMemoryStatusEx")
 	procGetPhysicallyInstalledSystemMemory = kernel32.NewProc("GetPhysicallyInstalledSystemMemory")
+	procGetLogicalProcessorInformationEx   = kernel32.NewProc("GetLogicalProcessorInformationEx")
 )
 
 func detectPlatform(info *Info) {
@@ -67,7 +68,46 @@ func detectPlatform(info *Info) {
 	}
 
 	info.MemBandwidth, info.MemType = memoryBandwidth()
-	info.Cores = physicalCores()
+	if info.Cores, info.FastCores = processorCores(); info.Cores == 0 {
+		info.Cores = physicalCores()
+	}
+}
+
+// processorCores asks Windows for the processor's cores, and how many of them
+// are the fast kind. Some processors mix fast cores with slower ones that save
+// power. Both are 0 if Windows doesn't say.
+func processorCores() (cores, fast int) {
+	const relationProcessorCore = 0
+	var size uint32
+	procGetLogicalProcessorInformationEx.Call(relationProcessorCore, 0, uintptr(unsafe.Pointer(&size)))
+	if size == 0 || size > 1<<20 {
+		return 0, 0
+	}
+	buf := make([]byte, size)
+	if r, _, _ := procGetLogicalProcessorInformationEx.Call(relationProcessorCore, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size))); r == 0 {
+		return 0, 0
+	}
+	return coresIn(buf[:min(int(size), len(buf))])
+}
+
+// coresIn counts the cores in Windows' list of them. Each entry starts with
+// its kind and its length, and the tenth byte grades how fast the core is.
+func coresIn(list []byte) (cores, fast int) {
+	best := -1
+	for len(list) >= 10 {
+		size := int(binary.LittleEndian.Uint32(list[4:]))
+		if size < 10 || size > len(list) {
+			break
+		}
+		if grade := int(list[9]); grade > best {
+			best, fast = grade, 1
+		} else if grade == best {
+			fast++
+		}
+		cores++
+		list = list[size:]
+	}
+	return cores, fast
 }
 
 // registryGPUs reads display adapters and their 64-bit memory size from the

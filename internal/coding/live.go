@@ -44,6 +44,9 @@ type Live struct {
 	// Libraries lets pages load code libraries from libraryHosts. Set it
 	// before the first page is opened.
 	Libraries bool
+	// Commands is where the commands it runs are kept for the user to see.
+	// Set it before the first one runs.
+	Commands *CommandLog
 }
 
 func NewLive() *Live { return &Live{copies: map[string]*box{}, apps: map[string]*app{}} }
@@ -55,6 +58,7 @@ type app struct {
 	command string
 	url     string
 	seen    int64 // how much of its output the model has seen
+	shown   *shownCommand
 }
 
 // Close stops every app, REAPER and the browser, and deletes the copies.
@@ -82,7 +86,14 @@ func (l *Live) Close() {
 }
 
 // stop ends the app's programs. Its copy stays for the reply.
-func (a *app) stop() { a.proc.stop() }
+func (a *app) stop() {
+	if a.exited() {
+		a.shown.end("done", a.proc.exitCode())
+	} else {
+		a.shown.end("closed", 0)
+	}
+	a.proc.stop()
+}
 
 // TakeShot gives the newest screenshot as a data URL, once.
 func (l *Live) TakeShot() string {
@@ -134,7 +145,11 @@ func (l *Live) start(ctx context.Context, project, dir, sub, command string, bud
 	if err != nil {
 		return "", err
 	}
-	a := &app{project: project, box: b, proc: p, command: command}
+	a := &app{project: project, box: b, proc: p, command: command, shown: l.Commands.begin(b.where(work), command, p.out)}
+	go func() { // it may end by itself
+		<-p.done
+		a.shown.end("done", p.exitCode())
+	}()
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()

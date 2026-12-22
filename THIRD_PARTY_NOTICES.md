@@ -22,6 +22,10 @@ Gorilla WebSocket, which lets coding mode talk to the browser it looks at a proj
 
 React, which draws the interface, is released under the MIT License. https://github.com/facebook/react
 
+xterm.js and its fit and web links addons, which draw the terminal in coding mode's side panel, are released under the MIT License. https://github.com/xtermjs/xterm.js
+
+creack/pty, which runs that terminal on macOS and Linux, is released under the MIT License. https://github.com/creack/pty
+
 highlight.js, which colours code by language in coding mode and in replies, is released under the BSD 3-Clause License. https://github.com/highlightjs/highlight.js
 
 Microsoft WebView2 and the Microsoft Visual C++ Redistributable are installed by the Windows installer when a computer does not already have them. They are Microsoft products used under Microsoft's own license terms.

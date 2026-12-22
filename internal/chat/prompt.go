@@ -9,7 +9,13 @@ import (
 	"openclose/internal/store"
 )
 
-func systemPrompt(st store.Settings, chat *store.Chat, sheetMode bool) string {
+// visuals teaches the part of Mermaid the app draws (frontend/src/lib/diagram.ts).
+// Small models copy an example better than they follow a description.
+const visuals = "- When a picture explains something better than words, draw it in a ```mermaid block. Use a flowchart for steps, choices and how parts of a system fit together, a sequenceDiagram for messages back and forth, a stateDiagram-v2 for states, and a mindmap only for a topic and its ideas. Keep simple things simple, and use groups, labels and details when they help. The app picks the layout and colors. A flowchart looks like this:\n" +
+	"```mermaid\nflowchart TD\nsubgraph shop[Shop]\nA[Website] -->|new order| B{In stock?}\nend\nB -->|yes| C[(Orders<br/>kept for a year)]\nB -.->|no| D[Email the customer]\n```\n" +
+	"- For a bar chart, use a ```chart block with one Label | number per line.\n"
+
+func systemPrompt(st store.Settings, mem store.Recall, chat *store.Chat, sheetMode bool) string {
 	// "Turn off the system prompt" applies to normal questions only: spreadsheet
 	// mode still needs the instructions that let it build real Excel files.
 	if st.SystemPromptOff && !sheetMode && !chat.Coding {
@@ -35,12 +41,18 @@ func systemPrompt(st store.Settings, chat *store.Chat, sheetMode bool) string {
 	b.WriteString("- Be brief for simple questions and structured for complex ones.\n")
 	b.WriteString("- Be honest when you are unsure.\n")
 	if !chat.Coding && !sheetMode {
-		b.WriteString("- For a visual diagram or flowchart, use a ```diagram block. Write one path per line like Sun -> Plants -> Animals. Repeat a label to branch or join. Use short labels, up to 20 nodes. For a bar chart, use a ```chart block with one Label | number per line. Close each block with ```. The app draws them in color.\n")
+		b.WriteString(visuals)
 	}
 	// After the app's own rules, so the model can tell the two apart.
-	if len(st.Memories) > 0 {
+	if len(mem.Notes) > 0 {
 		b.WriteString("\nSaved preferences (follow unless the current request says otherwise):\n")
-		for _, v := range st.Memories {
+		for _, v := range mem.Notes {
+			fmt.Fprintf(&b, "- %s\n", v)
+		}
+	}
+	if len(mem.Learned) > 0 {
+		b.WriteString("\nWhat you remember about the user from earlier chats (use it only where it helps, and don't list it back; the current message comes first if they disagree):\n")
+		for _, v := range mem.Learned {
 			fmt.Fprintf(&b, "- %s\n", v)
 		}
 	}

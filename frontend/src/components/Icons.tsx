@@ -23,6 +23,8 @@ export const IStop = ({ size = 14 }: P) => <svg width={size} height={size} viewB
 export const IChevron = make(<path d="m6 9 6 6 6-6" />);
 export const IClose = make(<path d="M18 6 6 18M6 6l12 12" />);
 export const ISidebar = make(<><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /></>);
+export const IPanel = make(<><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M14 4v16" /></>);
+export const ITerminal = make(<><path d="m5 7 5 5-5 5" /><path d="M13 17h6" /></>);
 export const IMore = ({ size = 16 }: P) => <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>;
 export const IDoc = make(<><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></>);
 export const ISheet = make(<><rect x="3" y="3" width="18" height="18" rx="2.5" /><path d="M3 9h18M3 15h18M9 3v18" /></>);

@@ -152,10 +152,13 @@ func customModel(e customEntry) Model {
 		RealName:    name,
 		Maker:       "a file on your computer",
 		Description: "A model file you added yourself. It stays where it is — OpenClose just uses it.",
-		ActiveFrac:  1, // unknown design: assume every weight is read for each word
+		ActiveFrac:  1, // unless its file says otherwise, assume every weight is read for each word
 		Custom:      true,
 		Path:        e.Path,
 		Files:       []File{{Role: "model", Path: name, Size: size}},
+	}
+	if d, ok := designOf(e.Path); ok && size > 0 {
+		m.ActiveFrac, m.OnDisk = float64(d.Active)/float64(size), d.OnDisk
 	}
 	dir, own, family := filepath.Dir(e.Path), HelperDir(e.ID), modelFamily(name)
 	for _, c := range []struct{ role, prefix string }{{"vision", "mmproj"}, {"draft", "mtp"}} {

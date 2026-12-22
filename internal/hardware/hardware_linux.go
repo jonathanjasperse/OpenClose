@@ -64,4 +64,32 @@ func detectPlatform(info *Info) {
 		}
 		info.Cores = len(seen)
 	}
+	info.FastCores = fastCores()
+}
+
+// fastCores counts the fast cores of a processor that mixes two kinds, which
+// Linux lists on their own. It is 0 for any other processor.
+func fastCores() int {
+	b, err := os.ReadFile("/sys/devices/cpu_core/cpus")
+	if err != nil {
+		return 0
+	}
+	seen := map[string]bool{} // the hardware threads of one core share a list
+	for _, part := range strings.Split(strings.TrimSpace(string(b)), ",") {
+		from, to, ranged := strings.Cut(part, "-")
+		first, err := strconv.Atoi(from)
+		if err != nil {
+			continue
+		}
+		last := first
+		if ranged {
+			last, _ = strconv.Atoi(to)
+		}
+		for n := first; n <= last && n-first < 1024; n++ {
+			if s, err := os.ReadFile("/sys/devices/system/cpu/cpu" + strconv.Itoa(n) + "/topology/thread_siblings_list"); err == nil {
+				seen[strings.TrimSpace(string(s))] = true
+			}
+		}
+	}
+	return len(seen)
 }

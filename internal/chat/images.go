@@ -115,8 +115,13 @@ func (s *Service) findImages(ctx context.Context, chatID, query string, status f
 		if err != nil {
 			continue
 		}
+		f, _ := s.Store.GetFile(id)
+		page := r.Page
+		if !strings.HasPrefix(page, "https://") && !strings.HasPrefix(page, "http://") {
+			page = ""
+		}
 		acts = append(acts, store.Action{Label: label, Result: caption,
-			Shot: &store.Shot{File: id, Caption: caption, Width: p.Width, Height: p.Height}})
+			Shot: &store.Shot{File: id, Name: f.Name, Page: page, Caption: caption, Width: p.Width, Height: p.Height}})
 		fmt.Fprintf(&b, "%d. %s\n", len(acts), caption)
 	}
 	if len(acts) == 0 {

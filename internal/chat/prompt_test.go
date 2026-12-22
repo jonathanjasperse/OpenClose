@@ -11,10 +11,11 @@ import (
 // The system prompt says only what the model can't know or wouldn't do by
 // itself, and keeps the user's saved preferences apart from the app's rules.
 func TestSystemPromptKeepsWhatMatters(t *testing.T) {
-	st := store.Settings{Name: "Sam", AboutMe: "Teaches music", Memories: []string{"Answer in British English"}}
+	st := store.Settings{Name: "Sam", AboutMe: "Teaches music"}
+	mem := store.Recall{Notes: []string{"Answer in British English"}, Learned: []string{"The user plays the cello"}}
 	for _, chat := range []store.Chat{{}, {Coding: true}} {
-		p := systemPrompt(st, &chat, false)
-		for _, want := range []string{time.Now().Format("January 2, 2006"), "The user's name is Sam.", "Teaches music", "- Answer in British English", "plain, clear language"} {
+		p := systemPrompt(st, mem, &chat, false)
+		for _, want := range []string{time.Now().Format("January 2, 2006"), "The user's name is Sam.", "Teaches music", "- Answer in British English", "- The user plays the cello", "plain, clear language"} {
 			if !strings.Contains(p, want) {
 				t.Errorf("coding %v: the prompt is missing %q:\n%s", chat.Coding, want, p)
 			}

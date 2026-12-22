@@ -17,6 +17,11 @@ test("title bar owns coding mode and composer owns effort and usage", async () =
     assert.match(title, /class="seg modes" data-on="coding" role="group"[^>]*><span class="modes-thumb" aria-hidden="true"><\/span>/);
     const props = { mode, projects: [{ id: "test", name: "Sample" }], models: [{ installed: true, model: { id: "model" } }], modelId: "model",
       draft: "", queue: [], pending: [], usage: { used: 2048, max: 8192 }, progress: 40 };
+    const { defaultMode } = await server.ssrLoadModule("/src/lib/mode.ts");
+    for (const coding of [false, true]) {
+      const initial = renderToStaticMarkup(createElement(Composer, { ...props, mode: defaultMode(coding) }));
+      assert.match(initial, /aria-label="Thinking: Off"/);
+    }
     const box = renderToStaticMarkup(createElement(Composer, props));
     assert.match(box, /aria-label="Dictate a prompt"/);
     assert.doesNotMatch(box, /Conversation mode|type="range"|Web search/);

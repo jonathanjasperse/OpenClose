@@ -3,6 +3,7 @@ package coding
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,8 +50,9 @@ func (o *cappedOutput) Write(p []byte) (int, error) {
 
 // run tests or builds a project in a container. The container gets a fresh
 // copy made for this run, never the project folder itself, so nothing it does
-// can change the user's files or show it what the AI may not see.
-func run(ctx context.Context, project, image, command string) (string, error) {
+// can change the user's files or show it what the AI may not see. name is the
+// project's, for the log.
+func run(ctx context.Context, log *CommandLog, name, project, image, command string) (string, error) {
 	scratch, err := os.MkdirTemp(paths.Sub("files", "runs"), "run-")
 	if err != nil {
 		return "", errors.New("could not prepare the test run")
@@ -65,22 +67,32 @@ func run(ctx context.Context, project, image, command string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	name := "openclose-" + store.NewID()
+	container := "openclose-" + store.NewID()
 	// A read-only mount plus disposable scratch space prevents generated links
 	// or build scripts from changing anything in the host project.
-	cmd := docker(ctx, "run", "--rm", "--name", name, "--pull=never", "--network=none", "--read-only",
+	cmd := docker(ctx, "run", "--rm", "--name", container, "--pull=never", "--network=none", "--read-only",
 		"--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=128", "--memory=2g", "--cpus=2",
 		"--mount", "type=bind,source="+dir+",target=/project,readonly",
 		"--tmpfs", "/tmp:rw,exec,nosuid,size=1g", "-e", "HOME=/tmp", "--entrypoint", "/bin/sh", image,
 		"-c", `mkdir /tmp/work && cp -R /project/. /tmp/work/ && cd /tmp/work && exec /bin/sh -c "$1"`, "openclose", command)
 	var out cappedOutput
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	live := &output{}
+	cmd.Stdout = io.MultiWriter(&out, live)
+	cmd.Stderr = cmd.Stdout
+	shown := log.begin(name, command, live)
 	err = cmd.Run()
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		shown.end("slow", 0)
+	case ctx.Err() != nil:
+		shown.end("stopped", 0)
+	default:
+		shown.end("done", cmd.ProcessState.ExitCode())
+	}
 	if ctx.Err() != nil {
 		stop, done := context.WithTimeout(context.Background(), 3*time.Second)
 		defer done()
-		_ = docker(stop, "rm", "-f", name).Run()
+		_ = docker(stop, "rm", "-f", container).Run()
 		return "", errors.New("command stopped or reached the 90 second limit")
 	}
 	const gone = "[This ran in a copy of the project that is now deleted: the user's project has nothing it made or changed, and your next command starts without it.]\n"

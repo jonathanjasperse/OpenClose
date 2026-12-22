@@ -47,13 +47,13 @@ test("coding replies show changed files and reviews show the diff", () => load(a
     chat: { id: "c", coding: true, messages: [{ id: "a", role: "assistant", content: "", actions: [{ label: "edit_file 1/src/app.go", result: "Saved", change: edit }] }] },
     showThinking: false,
   }));
-  assert.match(saved, /1 project action.*class="changes".*Edited 1 file.*class="msg assistant/s);
+  assert.match(saved, /class="msg assistant.*class="reply-details".*1 project action.*class="changes".*Edited 1 file/s);
   assert.doesNotMatch(saved, /Before|After/, "the raw before and after text is gone");
 
   const live = { assistantId: "b", thinking: "", content: "", status: "", sources: [], actions: [],
     approval: { type: "approval", requestId: "r", text: "create_file 1/notes.md", detail: "one\ntwo", change: create } };
   const review = renderToStaticMarkup(createElement(ChatView, { chat: { id: "c", coding: true, messages: [] }, live, showThinking: false }));
-  assert.match(review, /Create this file\?.*notes.md.*class="diff create".*one.*two.*Allow once/s);
+  assert.match(review, /Create this file\?.*notes.md.*class="diff create hljs".*one.*two.*Allow once/s);
   assert.doesNotMatch(review, /create_file 1\/notes.md/);
 
   // Commands have no file change, so they keep the plain description.

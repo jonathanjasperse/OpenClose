@@ -3,6 +3,7 @@ package phone
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,9 +21,14 @@ type Live struct {
 	Max      int         `json:"max"`
 }
 
+type reply struct {
+	Live
+	content, thinking strings.Builder
+}
+
 type Events struct {
 	mu      sync.Mutex
-	active  map[string]Live
+	active  map[string]*reply
 	readers map[chan chat.Event]bool
 }
 
@@ -30,24 +36,24 @@ func (h *Events) Publish(e chat.Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.active == nil {
-		h.active = make(map[string]Live)
+		h.active = make(map[string]*reply)
 	}
 	if e.Type == "done" {
-		if h.active[e.ChatID].ID == e.MessageID {
+		if m := h.active[e.ChatID]; m != nil && m.ID == e.MessageID {
 			delete(h.active, e.ChatID)
 		}
 		e.Message = nil // fetch the canonical saved chat on completion
 	} else if e.Type != "title" && e.Type != "error" && e.Type != "refresh" {
 		m := h.active[e.ChatID]
-		if m.ID != e.MessageID {
-			m = Live{Message: store.Message{ID: e.MessageID, Role: "assistant"}}
+		if m == nil || m.ID != e.MessageID {
+			m = &reply{Live: Live{Message: store.Message{ID: e.MessageID, Role: "assistant"}}}
 		}
 		switch e.Type {
 		case "content":
-			m.Content += e.Text
+			m.content.WriteString(e.Text)
 			m.Status = ""
 		case "thinking":
-			m.Thinking += e.Text
+			m.thinking.WriteString(e.Text)
 		case "action":
 			if e.Action != nil {
 				m.Actions = append(m.Actions, *e.Action)
@@ -89,7 +95,9 @@ func (h *Events) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.readers[ch] = true
 	snapshot := map[string]Live{}
 	for k, v := range h.active {
-		snapshot[k] = v
+		m := v.Live
+		m.Content, m.Thinking = v.content.String(), v.thinking.String()
+		snapshot[k] = m
 	}
 	h.mu.Unlock()
 	defer func() { h.mu.Lock(); delete(h.readers, ch); h.mu.Unlock() }()

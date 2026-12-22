@@ -9,7 +9,7 @@ import (
 
 // The Docs section shows the prompt the user would get, even while it is off.
 func TestPromptsShowWhatIsSent(t *testing.T) {
-	p := Prompts(store.Settings{Name: "Sam", SystemPromptOff: true})
+	p := Prompts(store.Settings{Name: "Sam", SystemPromptOff: true}, store.Recall{})
 	if !strings.Contains(p.Chat, "Today is") || !strings.Contains(p.Chat, "Sam") {
 		t.Errorf("the chat prompt is missing: %q", p.Chat)
 	}

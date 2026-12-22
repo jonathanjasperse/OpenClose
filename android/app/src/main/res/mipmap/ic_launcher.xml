@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/black" />
+    <!-- Made from branding/icon.png by tools/iconkit, filling the whole layer
+         so any shape a launcher cuts shows only the picture. -->
+    <foreground android:drawable="@mipmap/ic_launcher_art" />
+    <!-- For Android's themed icons, which are drawn in one colour. -->
+    <monochrome android:drawable="@drawable/ic_launcher_mark" />
+</adaptive-icon>

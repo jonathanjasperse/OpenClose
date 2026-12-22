@@ -46,6 +46,7 @@ func (l *Live) copyFor(project, dir string, packages bool) (*box, error) {
 		b.remove()
 		return nil, ended
 	}
+	b.name, b.log = nameOf(project), l.Commands
 	l.copies[project] = b
 	return b, nil
 }

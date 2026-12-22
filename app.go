@@ -26,9 +26,11 @@ import (
 	"openclose/internal/phone"
 	"openclose/internal/procutil"
 	"openclose/internal/schedule"
+	"openclose/internal/screen"
 	"openclose/internal/search"
 	"openclose/internal/sheets"
 	"openclose/internal/store"
+	"openclose/internal/terminal"
 )
 
 // Version is stamped at build time from wails.json (see scripts/build-windows.ps1).
@@ -47,6 +49,10 @@ type App struct {
 	voice     dictation.Transcriber
 	phone     phone.Server
 	events    phone.Events
+	waiting   phoneQueue
+	watching  watching     // the phone is looking at this screen
+	hands     screen.Hands // and using its mouse and keyboard
+	terminals terminal.Set // the user's own, in the side panel (panel.go)
 }
 
 func NewApp() *App {
@@ -57,6 +63,7 @@ func NewApp() *App {
 	se.CustomURL = func() string { return st.Settings().SearchURL }
 	a.chats = chat.New(st, llm, se)
 	a.chats.EnsureModel = a.ensureModel
+	a.chats.Shell = userShell()
 	a.sched = schedule.New(a.runScheduled)
 	return a
 }
@@ -66,7 +73,12 @@ func (a *App) startup(ctx context.Context) {
 	a.chats.Emit = func(e chat.Event) {
 		a.events.Publish(e)
 		wr.EventsEmit(ctx, "chat", e)
+		if e.Type == "done" {
+			a.phoneFinished(e)
+		}
 	}
+	a.chats.OnMemory = func(saved []string) { wr.EventsEmit(ctx, "memory", saved) }
+	a.chats.LookBackSoon() // chats that ended just before the app was closed
 	a.phone.Restore(ctx, a.phoneAPI())
 	a.llm.OnState = func(s llama.State) { wr.EventsEmit(ctx, "engine", s) }
 	a.downloads.OnEvent = func(p download.Progress) { wr.EventsEmit(ctx, "download", p) }
@@ -87,6 +99,9 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) shutdown(ctx context.Context) {
 	_ = a.phone.Close(false)
+	a.hands.LetGo()
+	a.waiting.clear()
+	a.terminals.CloseAll()
 	a.voice.Stop("")
 	a.sched.Stop()
 	a.chats.StopAll()
@@ -293,33 +308,11 @@ func (a *App) ensureModel(ctx context.Context, id string) (string, error) {
 			return "", errors.New("No AI model is installed yet. Choose one on the Models page to get started.")
 		}
 	}
-	hw := hardware.Detect()
-	t := llama.Tune(hw, m.TotalSize(), m.ActiveSize())
-	l := llama.Launch{
-		ModelID: m.ID, ModelPath: m.LocalPath("model"), CtxSize: t.CtxSize, UseGPU: t.UseGPU, KVQuant: t.KVQuant,
-		Threads: t.Threads, BatchThreads: t.BatchThreads,
-	}
 	opts := a.store.Settings().Models[m.ID]
 	if err := validateOptions(opts); err != nil {
 		return "", err
 	}
-	if opts.Context != 0 {
-		l.CtxSize = opts.Context
-		l.FixedContext = true
-	}
-	// Never ask for a longer conversation than the model was made for. The
-	// dialog cannot go past it, but a length saved earlier might.
-	if limit := m.ContextLimit(); limit > 0 && l.CtxSize > limit {
-		l.CtxSize = limit
-	}
-	l.KeyBits, l.ValueBits = opts.KeyBits, opts.ValueBits
-	if p := m.LocalPath("vision"); p != "" && paths.Exists(p) {
-		l.VisionPath = p
-	}
-	if p := m.LocalPath("draft"); p != "" && paths.Exists(p) {
-		l.DraftPath = p
-	}
-	return m.ID, a.llm.Ensure(ctx, l)
+	return m.ID, a.llm.Ensure(ctx, llama.Plan(hardware.Detect(), m, choices(opts)))
 }
 
 // ---------------------------------------------------------------- chats
@@ -329,7 +322,11 @@ func (a *App) ListChats(query string) []store.ChatSummary { return a.store.Searc
 func (a *App) GetChat(id string) (store.Chat, error) { return a.store.GetChat(id) }
 
 func (a *App) DeleteChat(id string) error {
+	a.waiting.mu.Lock()
+	defer a.waiting.mu.Unlock()
+	delete(a.waiting.chats, id)
 	a.chats.Stop(id)
+	a.chats.ForgetCommands(id)
 	return a.store.DeleteChat(id)
 }
 
@@ -636,44 +633,84 @@ func validateOptions(o store.ModelOptions) error {
 			return errors.New("Choose a cache size from the list.")
 		}
 	}
+	if o.GPU != "" && o.GPU != "on" && o.GPU != "off" || o.MTP != "" && o.MTP != "off" {
+		return errors.New("Choose On, Off or Auto from the list.")
+	}
+	for _, n := range []struct{ value, least, most int }{
+		{o.Threads, 0, 512}, {o.BatchThreads, 0, 512}, {o.Batch, 0, 8192}, {o.CacheMB, -1, 1 << 20}, {o.IdleMinutes, -1, 60 * 24 * 7},
+	} {
+		if n.value < n.least || n.value > n.most {
+			return errors.New("One of the model's advanced settings is out of range. Choose Reset to Auto and try again.")
+		}
+	}
 	return nil
 }
 
-// ContextRange tells the advanced settings dialog how far its context length
-// slider can go for a model, and what Auto would choose on this computer.
-type ContextRange struct {
-	Max  int `json:"max"`
-	Auto int `json:"auto"`
+// choices hands the settings saved for a model to the tuning.
+func choices(o store.ModelOptions) llama.Choices {
+	return llama.Choices{
+		Context: o.Context, KeyBits: o.KeyBits, ValueBits: o.ValueBits,
+		Threads: o.Threads, BatchThreads: o.BatchThreads, Batch: o.Batch,
+		CacheMB: o.CacheMB, GPU: o.GPU, MTP: o.MTP, IdleMinutes: o.IdleMinutes,
+	}
+}
+
+// ModelPlan tells the advanced settings dialog what a model would run with.
+type ModelPlan struct {
+	Max  int          `json:"max"`  // how far the context length slider goes
+	Use  llama.Tuning `json:"use"`  // the settings as chosen, with the rest tuned around them
+	Auto llama.Tuning `json:"auto"` // what Auto picks for each setting, with the others as they are
+
+	Threads int    `json:"threads"` // most threads this computer has
+	Card    string `json:"card"`    // its graphics card, if it has one
+	VRAM    int64  `json:"vram"`    // that card's own memory
+	HasMTP  bool   `json:"hasMTP"`  // the model has an MTP file
+	RAM     int64  `json:"ram"`
 }
 
 // maxContext is the longest context length the app offers for any model.
 const maxContext = 1048576
 
-func (a *App) ModelContext(id string) ContextRange {
-	r := ContextRange{Max: maxContext, Auto: 8192}
-	m, ok := catalog.Get(id)
-	if !ok {
-		return r
+// PlanModel works out what a model would run with if these settings were
+// saved. Nothing is loaded or saved.
+func (a *App) PlanModel(id string, o store.ModelOptions) ModelPlan {
+	hw := hardware.Detect()
+	m, _ := catalog.Get(id)
+	d := llama.Describe(m)
+	p := ModelPlan{Max: maxContext, Use: llama.Tune(hw, d, choices(o)), Threads: hw.Threads, HasMTP: d.Draft > 0, RAM: int64(hw.RAM)}
+	if d.Context > 0 {
+		p.Max = min(max(d.Context, 4096), maxContext)
 	}
-	if limit := m.ContextLimit(); limit > 0 {
-		r.Max = min(max(limit, 4096), maxContext)
+	if g := hw.BestGPU(); g != nil {
+		p.Card, p.VRAM = g.Name, int64(g.VRAM)
+	} else if hw.UnifiedMemory && len(hw.GPUs) > 0 {
+		p.Card = hw.GPUs[0].Name
 	}
-	r.Auto = min(llama.Tune(hardware.Detect(), m.TotalSize(), m.ActiveSize()).CtxSize, r.Max)
-	return r
+	// Take back one choice at a time to see what Auto would do instead.
+	auto := func(clear func(*llama.Choices)) llama.Tuning {
+		c := choices(o)
+		clear(&c)
+		return llama.Tune(hw, d, c)
+	}
+	p.Auto = llama.Tuning{
+		Context:      auto(func(c *llama.Choices) { c.Context = 0 }).Context,
+		KeyBits:      auto(func(c *llama.Choices) { c.KeyBits = 0 }).KeyBits,
+		ValueBits:    auto(func(c *llama.Choices) { c.ValueBits = 0 }).ValueBits,
+		Threads:      auto(func(c *llama.Choices) { c.Threads = 0 }).Threads,
+		BatchThreads: auto(func(c *llama.Choices) { c.BatchThreads = 0 }).BatchThreads,
+		Batch:        auto(func(c *llama.Choices) { c.Batch = 0 }).Batch,
+		CacheMB:      auto(func(c *llama.Choices) { c.CacheMB = 0 }).CacheMB,
+		GPU:          auto(func(c *llama.Choices) { c.GPU = "" }).GPU,
+		MTP:          auto(func(c *llama.Choices) { c.MTP = "" }).MTP,
+		IdleMinutes:  auto(func(c *llama.Choices) { c.IdleMinutes = 0 }).IdleMinutes,
+	}
+	return p
 }
 
 func (a *App) SaveSettings(s store.Settings) (store.Settings, error) {
 	for _, o := range s.Models {
 		if err := validateOptions(o); err != nil {
 			return a.store.Settings(), err
-		}
-	}
-	if len(s.Memories) > 20 {
-		return a.store.Settings(), errors.New("Remove a preference before adding another.")
-	}
-	for _, v := range s.Memories {
-		if len([]rune(v)) > 200 {
-			return a.store.Settings(), errors.New("Shorten each preference to 200 characters.")
 		}
 	}
 	cur := a.store.Settings()
@@ -684,7 +721,16 @@ func (a *App) SaveSettings(s store.Settings) (store.Settings, error) {
 	if s.WebSearch && !cur.WebSearch {
 		a.search.Warm()
 	}
-	return s, a.store.SaveSettings(s)
+	// Control goes with the picture, so showing the screen again later never
+	// brings it back unasked.
+	s.PhoneControl = s.PhoneControl && s.PhoneScreen
+	if err := a.store.SaveSettings(s); err != nil {
+		return s, err
+	}
+	if !s.PhoneControl {
+		a.hands.LetGo()
+	}
+	return s, nil
 }
 
 // SetWebSearch remembers the web toggle and warms up search when turned on.
@@ -694,6 +740,21 @@ func (a *App) SetWebSearch(on bool) {
 		a.search.Warm()
 	}
 }
+
+// ---------------------------------------------------------------- memory
+
+// Memories lists what the AI keeps in mind in chats and in coding.
+func (a *App) Memories() store.Memories { return a.store.Memories() }
+
+func (a *App) AddMemory(coding bool, text string) (store.Memories, error) {
+	return a.store.AddMemory(coding, text)
+}
+
+func (a *App) EditMemory(id, text string) (store.Memories, error) {
+	return a.store.EditMemory(id, text)
+}
+
+func (a *App) ForgetMemory(id string) (store.Memories, error) { return a.store.ForgetMemory(id) }
 
 // ---------------------------------------------------------------- your data
 
@@ -705,11 +766,12 @@ func (a *App) DataUsage() store.Usage { return a.store.Usage() }
 // neither are the user's own files: OpenClose works on copies of them, and
 // coding mode's project folders lose only their link and undo history.
 func (a *App) DeleteAllData() error {
-	if err := a.phone.Close(true); err != nil {
+	if err := a.ForgetPhone(); err != nil {
 		return errors.New("Couldn't forget your phone. Close any program using OpenClose's files and try again.")
 	}
 	a.voice.Stop("")
 	a.chats.StopAll()
+	a.chats.ForgetCommands("")
 	a.sched.Clear()
 	// Stop the engine and search service so their log files can be deleted.
 	a.llm.Stop()

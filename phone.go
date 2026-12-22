@@ -13,8 +13,6 @@ import (
 
 	wr "github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"openclose/internal/catalog"
-	"openclose/internal/chat"
 	"openclose/internal/coding"
 	"openclose/internal/docs"
 	"openclose/internal/paths"
@@ -29,7 +27,12 @@ func (a *App) PairPhone() (phone.Status, error) {
 	}
 	return a.phone.Status(), nil
 }
-func (a *App) ForgetPhone() error { return a.phone.Close(true) }
+func (a *App) ForgetPhone() error {
+	err := a.phone.Close(true)
+	a.waiting.clear()
+	a.screenOff()
+	return err
+}
 
 func (a *App) phoneChanged(id string) {
 	if a.ctx != nil {
@@ -76,6 +79,9 @@ func (a *App) phoneAPI() http.Handler {
 	mux.Handle("GET /events", &a.events)
 	mux.HandleFunc("GET /file/{id}", a.phoneFile)
 	mux.HandleFunc("POST /upload", a.phoneUpload)
+	mux.HandleFunc("POST /screens", endpoint(a.phoneScreens))
+	mux.HandleFunc("GET /screen/{display}", a.phoneScreen)
+	mux.HandleFunc("POST /control", endpoint(a.phoneControl))
 	mux.HandleFunc("POST /state", func(w http.ResponseWriter, r *http.Request) {
 		models := []map[string]string{}
 		for _, m := range a.ListModels() {
@@ -85,7 +91,7 @@ func (a *App) phoneAPI() http.Handler {
 		}
 		s := a.store.Settings()
 		phoneJSON(w, map[string]any{"chats": a.ListChats(""), "groups": a.ChatFolders(), "projects": a.Projects(), "models": models, "model": s.DefaultModel,
-			"web": s.WebSearch, "thinking": s.ShowThinking, "engine": a.EngineState()}, nil)
+			"queues": a.waiting.snapshot(), "web": s.WebSearch, "thinking": s.ShowThinking, "engine": a.EngineState()}, nil)
 	})
 	mux.HandleFunc("POST /chat", endpoint(func(q selection) (any, error) {
 		if !phoneID.MatchString(q.ID) {
@@ -95,7 +101,7 @@ func (a *App) phoneAPI() http.Handler {
 		if err != nil {
 			return nil, errors.New("This chat is no longer available. Open another chat.")
 		}
-		c.Summary = ""
+		c.Summary, c.MemoryIDs = "", nil
 		for i := range c.Messages {
 			for j := range c.Messages[i].Attachments {
 				c.Messages[i].Attachments[j].Path = ""
@@ -106,32 +112,8 @@ func (a *App) phoneAPI() http.Handler {
 		}
 		return c, nil
 	}))
-	mux.HandleFunc("POST /send", endpoint(func(q chat.SendRequest) (any, error) {
-		if q.ChatID != "" && !phoneID.MatchString(q.ChatID) {
-			return nil, errors.New("Choose a chat.")
-		}
-		if q.ModelID != "" {
-			m, ok := catalog.Get(q.ModelID)
-			if !ok || !m.Installed() {
-				return nil, errors.New("Choose an installed model.")
-			}
-		}
-		for _, id := range q.AttachmentIDs {
-			if _, ok := a.store.GetFile(id); !ok {
-				return nil, errors.New("An attachment is missing. Attach it again.")
-			}
-		}
-		if !q.Coding {
-			q.Folders = nil
-			q.Permission = ""
-		}
-		result, err := a.Send(q)
-		if err != nil {
-			return nil, err
-		}
-		a.phoneChanged(result.ChatID)
-		return map[string]string{"id": result.ChatID, "assistant": result.AssistantID}, nil
-	}))
+	mux.HandleFunc("POST /send", endpoint(a.phoneSend))
+	mux.HandleFunc("POST /queue", endpoint(a.changeQueue))
 	mux.HandleFunc("POST /stop", endpoint(func(q selection) (any, error) { a.Stop(q.ID); return true, nil }))
 	mux.HandleFunc("POST /resolve", endpoint(func(q selection) (any, error) { return a.ResolveAction(q.ID, q.Allow), nil }))
 	mux.HandleFunc("POST /browse", endpoint(func(q selection) (any, error) { return coding.Browse(q.Path) }))
@@ -197,6 +179,14 @@ func (a *App) phoneFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer fh.Close()
+	if f.Kind == "image" {
+		// Windows may report a WebP as application/octet-stream. Use the
+		// actual bytes for both uploaded images and search results.
+		var prefix [512]byte
+		n, _ := fh.Read(prefix[:])
+		_, _ = fh.Seek(0, io.SeekStart)
+		w.Header().Set("Content-Type", http.DetectContentType(prefix[:n]))
+	}
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
 	http.ServeContent(w, r, f.Name, f.Created, fh)
 }

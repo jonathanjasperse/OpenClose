@@ -60,11 +60,11 @@ func TestCodingNotesAndPreferences(t *testing.T) {
 	if len(notes) > 330 || !strings.Contains(notes, "edit_file a → Saved") {
 		t.Fatal(notes)
 	}
-	settings := store.Settings{Memories: []string{"Use tabs"}, SystemPromptOff: true}
-	if systemPrompt(settings, &store.Chat{}, false) != "" {
+	settings, mem := store.Settings{SystemPromptOff: true}, store.Recall{Notes: []string{"Use tabs"}}
+	if systemPrompt(settings, mem, &store.Chat{}, false) != "" {
 		t.Fatal("normal prompt is off")
 	}
-	prompt := systemPrompt(settings, &store.Chat{Coding: true, Summary: "Keep tests"}, false)
+	prompt := systemPrompt(settings, mem, &store.Chat{Coding: true, Summary: "Keep tests"}, false)
 	if !strings.Contains(prompt, "Use tabs") || !strings.Contains(prompt, "Keep tests") {
 		t.Fatal(prompt)
 	}
@@ -181,5 +181,25 @@ func TestPastStepsAreRealCalls(t *testing.T) {
 	calls, older := pastCalls(1, acts[:2])
 	if len(older) != 0 || len(calls) != 4 || calls[0].ToolCalls[0].Function.Name != "list_files" || calls[0].ToolCalls[0].Function.Arguments != "{}" {
 		t.Fatalf("old steps %+v", calls)
+	}
+}
+
+// The side panel sees what the AI ran in one chat, until it is deleted.
+func TestCommandsAreKeptPerChat(t *testing.T) {
+	svc := New(nil, nil, nil)
+	if got := svc.Commands("chat1", 0); got.List == nil || len(got.List) != 0 {
+		t.Fatalf("a chat where nothing ran has %+v", got)
+	}
+	log := svc.commandLog("chat1")
+	if svc.commandLog("chat1") != log || svc.commandLog("chat2") == log {
+		t.Fatal("each chat needs one log of its own")
+	}
+	svc.ForgetCommands("chat2")
+	if svc.commands["chat1"] != log || svc.commands["chat2"] != nil {
+		t.Fatal("forgot the wrong chat")
+	}
+	svc.ForgetCommands("")
+	if len(svc.commands) != 0 {
+		t.Fatal("something is left")
 	}
 }

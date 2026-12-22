@@ -4,6 +4,9 @@
 //	build/windows/icon.ico     multi-size Windows icon (app, taskbar, installer)
 //	frontend/public/logo.png   logo used inside the app
 //
+// With -android <res folder> it writes only the Android launcher picture,
+// ic_launcher_art, at each screen density (scripts/build-android.ps1).
+//
 // Source, in order of preference:
 //
 //	branding/icon.png   a finished picture (any size, square). A solid black
@@ -16,10 +19,12 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"flag"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 
@@ -32,10 +37,10 @@ import (
 )
 
 func main() {
-	src := ""
-	if len(os.Args) > 1 {
-		src = os.Args[1]
-	} else {
+	android := flag.String("android", "", "write only the Android launcher picture, into this res folder")
+	flag.Parse()
+	src := flag.Arg(0)
+	if src == "" {
 		for _, c := range []string{"branding/icon.png", "branding/icon.jpg", "branding/icon.webp", "branding/icon.svg"} {
 			if _, err := os.Stat(c); err == nil {
 				src = c
@@ -57,6 +62,11 @@ func main() {
 	}
 	if err != nil {
 		fail(err)
+	}
+	if *android != "" {
+		must(writeAndroid(*android, master))
+		fmt.Printf("Android launcher picture written from %s\n", src)
+		return
 	}
 	must(writePNG("build/appicon.png", master))
 	must(writePNG("frontend/public/logo.png", resize(master, 256)))
@@ -155,6 +165,47 @@ func clearBackground(img *image.RGBA) {
 		img.SetRGBA(x, y, color.RGBA{uint8(int(c.R) * a / 255), uint8(int(c.G) * a / 255), uint8(int(c.B) * a / 255), uint8(a)})
 		stack = append(stack, [2]int{x + 1, y}, [2]int{x - 1, y}, [2]int{x, y + 1}, [2]int{x, y - 1})
 	}
+}
+
+// writeAndroid makes the picture for Android's adaptive icon. A launcher cuts
+// the middle 72 of its 108 units into a circle, a squircle or whatever shape
+// it likes, and may slide the rest into view as icons move. The tile's own
+// rounded rim would be cut unevenly by that, so the picture is only what is
+// inside the rim, with its edges carried out to fill all 108 units.
+func writeAndroid(res string, tile *image.RGBA) error {
+	const (
+		units  = 108.0
+		shown  = 72.0
+		inside = 0.88 // how much of the tile the shown part spans, clear of the rim
+		round  = 0.16 // the rounding of its corners, inside the tile's own
+		large  = 1296 // drawn at this size, then scaled down to each density
+	)
+	size := float64(tile.Bounds().Dx())
+	half, radius := size*inside/2, size*round
+	art := image.NewRGBA(image.Rect(0, 0, large, large))
+	for y := range large {
+		for x := range large {
+			// Where this pixel falls on the tile, from its middle. Past the
+			// edge it takes the colour of the nearest place inside.
+			place := func(i int) float64 { return ((float64(i)+0.5)/large - 0.5) * units * size * inside / shown }
+			px, py := place(x), place(y)
+			dx, dy := math.Abs(px)-(half-radius), math.Abs(py)-(half-radius)
+			if d := math.Hypot(dx, dy); dx > 0 && dy > 0 && d > radius {
+				px = math.Copysign(half-radius+dx/d*radius, px)
+				py = math.Copysign(half-radius+dy/d*radius, py)
+			}
+			px, py = min(max(px, -half), half), min(max(py, -half), half)
+			c := tile.RGBAAt(int(size/2+px), int(size/2+py))
+			c.A = 255 // drawn over black
+			art.SetRGBA(x, y, c)
+		}
+	}
+	for density, n := range map[string]int{"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432} {
+		if err := writePNG(filepath.Join(res, "mipmap-"+density, "ic_launcher_art.png"), resize(art, n)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func render(path string, size int) (*image.RGBA, error) {

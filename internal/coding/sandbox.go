@@ -9,6 +9,7 @@ package coding
 // packages, which then come only from package sites (see gate.go).
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -44,6 +45,8 @@ type box struct {
 	root  string   // removed with everything in it afterwards
 	work  string   // the copy of the project
 	links []string // links to the project's dependency folders
+	name  string   // the project's, as the user knows it
+	log   *CommandLog
 	gate  *gate    // where its downloads go, when it may download packages
 	// have is the project's files as the copy has them, by slash path, and
 	// synced when they were last brought up to date.
@@ -372,6 +375,7 @@ func runIn(ctx context.Context, b *box, dir, command string, budget int, limit t
 	if err != nil {
 		return "", false, err
 	}
+	shown := b.log.begin(b.where(dir), command, p.out)
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	var why string
@@ -384,6 +388,11 @@ func runIn(ctx context.Context, b *box, dir, command string, budget int, limit t
 	}
 	// Whatever it left running in the background stops with it.
 	p.stop()
+	if why != "" {
+		shown.end(why, 0)
+	} else {
+		shown.end("done", p.exitCode())
+	}
 	if why == "stopped" {
 		return "", false, ctx.Err()
 	}
@@ -692,6 +701,22 @@ func (o *output) String() string {
 		return string(o.head) + "\n[… output left out …]\n" + string(tail)
 	}
 	return string(o.head) + string(tail)
+}
+
+// newest is about the last n bytes printed, from the start of a line, and how
+// much was printed in all.
+func (o *output) newest(n int) (string, int64) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	kept := append(append([]byte(nil), o.head...), o.tail...)
+	if len(kept) <= n {
+		return string(kept), o.total
+	}
+	kept = kept[len(kept)-n:]
+	if i := bytes.IndexByte(kept, '\n'); i >= 0 {
+		kept = kept[i+1:]
+	}
+	return "[… earlier output left out …]\n" + string(kept), o.total
 }
 
 // since is what was printed after the first n bytes, and the new total.

@@ -228,7 +228,7 @@ func runEditor(id string) {
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		BackgroundColour: &options.RGBA{R: 18, G: 18, B: 18, A: 255}, // matches --bg in app.css
+		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 255}, // matches --bg in app.css
 		OnStartup:        func(ctx context.Context) { ed.ctx = ctx },
 		OnBeforeClose:    ed.beforeClose,
 		// One window per project: opening it again brings it forward.

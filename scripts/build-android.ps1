@@ -9,7 +9,7 @@ $env:PATH = "$env:JAVA_HOME\bin;$local\gradle\bin;$env:PATH"
 $v = (Get-Content scripts/deps.json -Raw | ConvertFrom-Json).dictation
 $cache = "build/.cache"
 $stage = "android/app/build/phone"
-New-Item -ItemType Directory -Force "$stage/assets","$stage/res/drawable-nodpi","$cache/phone-whisper","dist" | Out-Null
+New-Item -ItemType Directory -Force "$stage/assets","$stage/res","$cache/phone-whisper","dist" | Out-Null
 function Get-VerifiedFile($url, $path, $sha) {
     if (!(Test-Path $path)) {
         if ($Offline) { throw "Missing $path" }
@@ -19,13 +19,34 @@ function Get-VerifiedFile($url, $path, $sha) {
     }
     if ((Get-FileHash $path -Algorithm SHA256).Hash -ne $sha) { throw "Checksum mismatch for $path" }
 }
+$reader = (Get-Content scripts/deps.json -Raw | ConvertFrom-Json).androidReader
+$runtime = $reader.runtime
+$aar = "onnxruntime-android-$runtime.aar"
+Get-VerifiedFile "https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/$runtime/$aar" "$cache/$aar" $reader.aarSHA256
+Copy-Item "$cache/$aar" "$stage/reader.aar" -Force
+New-Item -ItemType Directory -Force "$cache/ort" | Out-Null
+foreach ($notice in "LICENSE","ThirdPartyNotices.txt") {
+    $hash = if ($notice -eq "LICENSE") { $reader.licenseSHA256 } else { $reader.noticesSHA256 }
+    Get-VerifiedFile "https://raw.githubusercontent.com/microsoft/onnxruntime/v$runtime/$notice" "$cache/ort/$notice" $hash
+    Copy-Item "$cache/ort/$notice" "$stage/assets/onnxruntime-$notice" -Force
+}
+Get-VerifiedFile "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$($reader.model)" "$cache/$($reader.model)" $reader.modelSHA256
+$prepared = "$cache/reader-$($reader.modelSHA256)-$((Get-FileHash scripts/prepare-reader.py).Hash)"
+if (!(Test-Path "$prepared/dictionary.bin")) {
+    python scripts/prepare-reader.py "$cache/$($reader.model)" $prepared
+    if ($LASTEXITCODE -ne 0) { throw "Could not prepare Kokoro. Install Python 3.10 or newer." }
+}
+New-Item -ItemType Directory -Force "$stage/assets/reader" | Out-Null
+Copy-Item "$prepared/*" "$stage/assets/reader/" -Force
 $tar = "$cache/whisper-$($v.version).tar.gz"
 Get-VerifiedFile "https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/$($v.version)" $tar $v.sourceSHA256
 Get-VerifiedFile "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$($v.model)" "$cache/$($v.model)" $v.modelSHA256
 tar.exe -xzf $tar --strip-components 1 -C "$cache/phone-whisper"
 if ($LASTEXITCODE -ne 0) { throw "Couldn't extract Whisper." }
 Copy-Item "$cache/$($v.model)" "$stage/assets/speech.bin" -Force
-Copy-Item branding/icon.png "$stage/res/drawable-nodpi/openclose.png" -Force
+# The launcher icon, drawn so every phone's icon shape can cut it cleanly.
+go run ./tools/iconkit -android "$stage/res" branding/icon.png
+if ($LASTEXITCODE -ne 0) { throw "Couldn't draw the app icon." }
 Copy-Item scripts/dictation-LICENSE.txt,LICENSE,THIRD_PARTY_NOTICES.md,EULA.txt "$stage/assets" -Force
 Push-Location frontend
 try {
@@ -48,16 +69,17 @@ if ($Emulator) {
     $variant = "debug"
     $name = "Emulator"
 } else {
+    New-Item -ItemType Directory -Force android/.env-signing | Out-Null
     # Keep this key and password together privately for future updates.
-    if (!(Test-Path android/openclose.jks)) {
+    if (!(Test-Path android/.env-signing/openclose.jks)) {
         $secret = New-Object byte[] 32
         [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($secret)
-        [Convert]::ToBase64String($secret) | Set-Content android/openclose.password -Encoding ASCII
-        $env:OPENCLOSE_APK_PASSWORD = (Get-Content android/openclose.password -Raw).Trim()
-        keytool.exe -genkeypair -keystore android/openclose.jks -storepass:env OPENCLOSE_APK_PASSWORD -keypass:env OPENCLOSE_APK_PASSWORD -keyalg RSA -keysize 3072 -validity 10000 -alias openclose -dname "CN=OpenClose Personal"
+        [Convert]::ToBase64String($secret) | Set-Content android/.env-signing/openclose.password -Encoding ASCII
+        $env:OPENCLOSE_APK_PASSWORD = (Get-Content android/.env-signing/openclose.password -Raw).Trim()
+        keytool.exe -genkeypair -keystore android/.env-signing/openclose.jks -storepass:env OPENCLOSE_APK_PASSWORD -keypass:env OPENCLOSE_APK_PASSWORD -keyalg RSA -keysize 3072 -validity 10000 -alias openclose -dname "CN=OpenClose Personal"
         if ($LASTEXITCODE -ne 0) { throw "Couldn't create the Android signing key." }
     }
-    $env:OPENCLOSE_APK_PASSWORD = (Get-Content android/openclose.password -Raw).Trim()
+    $env:OPENCLOSE_APK_PASSWORD = (Get-Content android/.env-signing/openclose.password -Raw).Trim()
     $gradleArgs += ":app:assembleRelease"
     $variant = "release"
     $name = "OnePlus"

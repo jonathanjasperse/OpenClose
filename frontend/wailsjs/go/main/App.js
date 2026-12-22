@@ -6,6 +6,10 @@ export function AddCustomModel() {
   return window['go']['main']['App']['AddCustomModel']();
 }
 
+export function AddMemory(arg1, arg2) {
+  return window['go']['main']['App']['AddMemory'](arg1, arg2);
+}
+
 export function AddProject() {
   return window['go']['main']['App']['AddProject']();
 }
@@ -32,6 +36,14 @@ export function ChangeHistory() {
 
 export function ChatFolders() {
   return window['go']['main']['App']['ChatFolders']();
+}
+
+export function CheckSite(arg1) {
+  return window['go']['main']['App']['CheckSite'](arg1);
+}
+
+export function CloseTerminal(arg1) {
+  return window['go']['main']['App']['CloseTerminal'](arg1);
 }
 
 export function CreateChatFolder(arg1, arg2) {
@@ -74,8 +86,16 @@ export function DownloadModel(arg1) {
   return window['go']['main']['App']['DownloadModel'](arg1);
 }
 
+export function EditMemory(arg1, arg2) {
+  return window['go']['main']['App']['EditMemory'](arg1, arg2);
+}
+
 export function EngineState() {
   return window['go']['main']['App']['EngineState']();
+}
+
+export function ForgetMemory(arg1) {
+  return window['go']['main']['App']['ForgetMemory'](arg1);
 }
 
 export function ForgetPhone() {
@@ -118,8 +138,12 @@ export function ListSchedules() {
   return window['go']['main']['App']['ListSchedules']();
 }
 
-export function ModelContext(arg1) {
-  return window['go']['main']['App']['ModelContext'](arg1);
+export function LocalSites(arg1, arg2) {
+  return window['go']['main']['App']['LocalSites'](arg1, arg2);
+}
+
+export function Memories() {
+  return window['go']['main']['App']['Memories']();
 }
 
 export function MoveChatToFolder(arg1, arg2) {
@@ -142,6 +166,10 @@ export function OpenProject(arg1) {
   return window['go']['main']['App']['OpenProject'](arg1);
 }
 
+export function OpenTerminal(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['OpenTerminal'](arg1, arg2, arg3, arg4);
+}
+
 export function OpenURL(arg1) {
   return window['go']['main']['App']['OpenURL'](arg1);
 }
@@ -162,12 +190,20 @@ export function PinChat(arg1, arg2) {
   return window['go']['main']['App']['PinChat'](arg1, arg2);
 }
 
+export function PlanModel(arg1, arg2) {
+  return window['go']['main']['App']['PlanModel'](arg1, arg2);
+}
+
 export function PrepareModel(arg1) {
   return window['go']['main']['App']['PrepareModel'](arg1);
 }
 
 export function Projects() {
   return window['go']['main']['App']['Projects']();
+}
+
+export function ReadTerminal(arg1) {
+  return window['go']['main']['App']['ReadTerminal'](arg1);
 }
 
 export function Recommendation() {
@@ -186,12 +222,20 @@ export function RenameChatFolder(arg1, arg2) {
   return window['go']['main']['App']['RenameChatFolder'](arg1, arg2);
 }
 
+export function ResizeTerminal(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ResizeTerminal'](arg1, arg2, arg3);
+}
+
 export function ResolveAction(arg1, arg2) {
   return window['go']['main']['App']['ResolveAction'](arg1, arg2);
 }
 
 export function RevealFile(arg1) {
   return window['go']['main']['App']['RevealFile'](arg1);
+}
+
+export function RunInTerminal(arg1, arg2) {
+  return window['go']['main']['App']['RunInTerminal'](arg1, arg2);
 }
 
 export function RunScheduleNow(arg1) {
@@ -244,4 +288,16 @@ export function UndoChanges(arg1, arg2, arg3) {
 
 export function UnloadModel() {
   return window['go']['main']['App']['UnloadModel']();
+}
+
+export function WatchBrowser(arg1, arg2) {
+  return window['go']['main']['App']['WatchBrowser'](arg1, arg2);
+}
+
+export function WatchCommands(arg1, arg2) {
+  return window['go']['main']['App']['WatchCommands'](arg1, arg2);
+}
+
+export function WriteTerminal(arg1, arg2) {
+  return window['go']['main']['App']['WriteTerminal'](arg1, arg2);
 }

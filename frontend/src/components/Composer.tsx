@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent } from "react";
-import { Effort, Projects, LoadOptions } from "./Coding";
+import { Effort, Projects } from "./Coding";
+import { LoadOptions } from "./LoadOptions";
 import { useDictation } from "./Dictation";
 import type { Mode, Project, Settings, LibFile, ModelInfo, QueuedMessage } from "../lib/types";
 import { api, errText } from "../lib/api";

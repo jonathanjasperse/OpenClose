@@ -31,6 +31,16 @@ settings, and the packages commands download, are stored in OpenClose's
 folders on your computer, and you can erase them at any time with "Delete my
 data".
 
+The browser in coding mode's side panel only opens pages from this computer.
+Those pages are your own, and may load things from the internet as they would
+in any browser. Commands you type into the terminal there, or start with the
+Run button on a command the AI wrote, are yours: they run with your own
+access, and can use the internet and change files.
+
+Chat memory is made on this computer. When it is on, the AI looks back over
+what you wrote in a chat and saves short notes for later chats. You can read,
+change and forget them in Settings, and turn this off there.
+
 Voice dictation uses the microphone when you start recording. OpenClose turns
 speech into editable text on this computer and does not save the recording.
 Dictated text follows the same rules as text you type.
@@ -43,6 +53,18 @@ travel over an encrypted connection through your Tailscale network. Tailscale
 is a separate service with its own account, network connections and terms.
 OpenClose does not publish a public web address. To stop access, choose
 Turn off and forget in Settings on this computer.
+
+If you also turn on "Show this screen on your phone", which is off by
+default, the paired phone can see everything on this computer's displays,
+including other programs, over the same connection. The pictures are not
+saved. OpenClose shows a note at the top of its window while the phone is
+looking.
+
+If you also turn on "Control this computer from your phone", which is off by
+default too, the paired phone can use the mouse and keyboard in the programs
+on this computer while it is looking, as if someone were sitting at it.
+Anyone who can use the unlocked phone can do the same. What is typed is sent
+over the same connection and is not saved by OpenClose.
 
 The Android app transcribes speech on the phone using Whisper. It discards
 the recording and sends the resulting text and selected attachments to your

@@ -6,8 +6,10 @@ import type {
 import { api, errText, offFileDrop, on, onFileDrop } from "./lib/api";
 import { chatDefaults, defaultMode } from "./lib/mode";
 import { playAsk, playDone } from "./lib/sound";
+import { RunContext, type RunCommands } from "./lib/run";
 import { latestTasks } from "./lib/tasks";
-import { LoadOptions } from "./components/Coding";
+import { LoadOptions } from "./components/LoadOptions";
+import { SidePanel, type PanelRequest } from "./components/SidePanel";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar, type View } from "./components/Sidebar";
 import { Composer } from "./components/Composer";
@@ -16,7 +18,8 @@ import { ArtTitle, Home, type Suggestion } from "./components/Home";
 import { UndoProvider } from "./components/History";
 import { Welcome } from "./components/Welcome";
 import { DataPage, LibraryPage, ModelsPage, SettingsPage } from "./components/Pages";
-import { Lightbox, Toasts, type Toast } from "./components/Popover";
+import { IFolder } from "./components/Icons";
+import { Lightbox, Menu, Toasts, type Toast } from "./components/Popover";
 import { Markup } from "./components/Markup";
 import { ScheduleEditor, SchedulePage, friendlyTime, type EditorInit } from "./components/Schedule";
 
@@ -59,6 +62,15 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [prefill, setPrefill] = useState<{ text: string; n: number } | undefined>();
   const [collapsed, setCollapsed] = useState(false);
+  // The browser and terminal panel in coding mode. Once opened it stays
+  // loaded, so hiding it or switching modes stops nothing that runs in it.
+  const [panel, setPanel] = useState(false);
+  const [panelUsed, setPanelUsed] = useState(false);
+  const [panelRequest, setPanelRequest] = useState<PanelRequest | null>(null);
+  // A command the user clicked Run on in a chat with several projects, while
+  // a menu at that button asks where to run it.
+  const [runWhere, setRunWhere] = useState<{ commands: string[]; at: HTMLElement } | null>(null);
+  const [watched, setWatched] = useState(false); // by the paired phone
   const [dragging, setDragging] = useState(false);
   const [adding, setAdding] = useState(0); // files being read after a drop
   const [lightbox, setLightbox] = useState<string | null>(null);
@@ -88,6 +100,21 @@ export default function App() {
     // Errors stay up longer so they can't be missed (click to dismiss).
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "error" ? 15000 : 6500);
   }, []);
+
+  // The Run button on a command in a coding reply, and Watch on one the AI
+  // is running: both show it in the side panel.
+  const chatProjects = useMemo(() => projects.filter((p) => mode.folders.includes(p.id)), [projects, mode.folders]);
+  const askPanel = useCallback((request: { commands: string[]; project: Project } | { watch: true }) => {
+    setRunWhere(null);
+    setPanelUsed(true);
+    setPanel(true);
+    setPanelRequest({ ...request, n: Date.now() });
+  }, []);
+  const runCommands = useCallback<RunCommands>((commands, at) => {
+    if (chatProjects.length > 1) setRunWhere({ commands, at });
+    else if (chatProjects.length) askPanel({ commands, project: chatProjects[0] });
+    else toast("Choose this chat's project folder first, so the command runs in the right place.");
+  }, [chatProjects, askPanel, toast]);
 
   const refreshHistory = useCallback(() => {
     api.changeHistory().then((h) => setHistory(h ?? [])).catch(() => {});
@@ -174,9 +201,9 @@ export default function App() {
             case "approval": n.approval = e; n.status = "Waiting for your review"; break;
             // The user answered: take the card away now, not when the action ends.
             case "resolved": n.approval = undefined; n.status = e.text ?? ""; break;
-            case "action": n.approval = undefined; n.status = ""; if (e.action) n.actions = [...(n.actions ?? []), e.action]; break;
+            case "action": n.approval = undefined; n.status = ""; n.command = undefined; if (e.action) n.actions = [...(n.actions ?? []), e.action]; break;
             case "progress": n.progress = e.used; n.status = e.text ?? ""; break;
-            case "status": n.status = e.text ?? ""; break;
+            case "status": n.status = e.text ?? ""; n.command = e.command; break;
             case "sources": n.sources = e.sources ?? []; break;
             case "compacted": n.compacted = e.text; break;
             case "thinking":
@@ -198,6 +225,8 @@ export default function App() {
         if (next.status === "error") toast(next.hint || "The model couldn't start. If you changed its Advanced model settings, choose Reset to Auto there. Otherwise, try another model on the AI models page.");
       }),
       on<string>("notice", (m) => toast(m)),
+      on<boolean>("phone-screen", setWatched),
+      on<string[]>("memory", (saved) => toast(`Remembered for next time: ${saved.join(" ")} You can change this under Memory in Settings.`, "info")),
       on<ScheduledTask[]>("schedules", (l) => setSchedules(l ?? [])),
       on<{ title: string; chatId: string; error?: string }>("schedule-run", (r) => {
         if (r.error) toast(`Scheduled message "${r.title}" couldn't be sent: ${r.error}`);
@@ -354,7 +383,8 @@ export default function App() {
 
   flushRef.current = (cid: string) => {
     const waiting = queueRef.current[cid];
-    if (!waiting?.length) return;
+    // A follow-up accepted from the phone may already be running.
+    if (!waiting?.length || live[cid]) return;
     const [next, ...rest] = waiting;
     setQueue((qs) => ({ ...qs, [cid]: rest }));
     sendTo({ chatId: cid, mode: next.mode, text: next.text, attachments: next.attachments, web: next.web, sheet: next.sheet });
@@ -515,7 +545,8 @@ export default function App() {
       <>
         <ChatView chat={chat} live={currentLive} showThinking={settings.showThinking}
           onRedo={() => sendTo({ chatId, mode, text: "", attachments: [], web, sheet, regenerate: true })} onImage={setLightbox} onError={toast}
-          onMarkup={(src, caption) => setMarkup({ src, caption, chatId: chat.id })} />
+          onMarkup={(src, caption) => setMarkup({ src, caption, chatId: chat.id })}
+          onWatch={chat.coding ? () => askPanel({ watch: true }) : undefined} />
         {composer}
       </>
     );
@@ -539,7 +570,8 @@ export default function App() {
           : undefined}
         idePicker={view === "chat" && mode.coding && !projects.some((p) => mode.folders.includes(p.id))}
         onError={toast}
-        onProjectAdded={(f) => setProjects((ps) => (ps.some((x) => x.id === f.id) ? ps : [...ps, f]))} />
+        onProjectAdded={(f) => setProjects((ps) => (ps.some((x) => x.id === f.id) ? ps : [...ps, f]))}
+        watched={watched} controlled={!!settings.phoneControl} panel={panel} onPanel={view === "chat" && mode.coding ? () => { setPanel((p) => !p); setPanelUsed(true); } : undefined} />
       <div className={`shell ${collapsed ? "collapsed" : ""}`}>
         <Sidebar
           // Each mode lists only its own chats.
@@ -568,10 +600,16 @@ export default function App() {
           scheduledCount={schedules.filter((t) => t.enabled).length}
         />
         <main className="main">
-          {main}
+          <RunContext value={mode.coding ? runCommands : null}>{main}</RunContext>
           {dragging && view === "chat" && installed.length > 0 && <div className="drop-overlay">Drop files to add them to your message</div>}
         </main>
+        {panelUsed && <SidePanel shown={panel && view === "chat" && mode.coding} sidebar={collapsed ? 0 : 268} chatId={chatId} working={!!currentLive}
+          projects={chatProjects} request={panelRequest} onClose={() => setPanel(false)} onError={toast} />}
       </div>
+      {runWhere && <Menu anchor={runWhere.at} onClose={() => setRunWhere(null)} align="right" width={230}>
+        <div className="menu-title label">Run it in</div>
+        {chatProjects.map((p) => <button key={p.id} title={p.path} onClick={() => askPanel({ commands: runWhere.commands, project: p })}><IFolder size={16} /><span className="grow">{p.name}</span></button>)}
+      </Menu>}
       <Toasts items={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
       {loadId && installed.some((m) => m.model.id === loadId) && <LoadOptions
         p={{ settings, models, modelId: loadId, onLoad: loadModel, busy: busyChats.size > 0, onError: toast }}

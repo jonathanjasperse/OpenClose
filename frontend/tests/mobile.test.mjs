@@ -1,0 +1,31 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "vite";
+
+test("phone restores approvals, streams words and ignores a late finish from an older turn", async () => {
+  const server = await createServer({configFile:false, server:{middlewareMode:true, hmr:false}, optimizeDeps:{noDiscovery:true}});
+  // The Android port stays disconnected. Exercise only the incoming event logic.
+  globalThis.window = { addEventListener() {} };
+  try {
+    const { apply } = await server.ssrLoadModule("/src/mobile/bridge.ts");
+    const event = {chatId:"code", messageId:"new"};
+    const approval = {...event, type:"approval", requestId:"a"};
+    const restored = apply({old:{}}, {type:"sync", active:{
+      code:{id:"new", content:"", approval},
+      other:{id:"other", content:"Reading"}
+    }});
+    assert.equal(restored.old, undefined);
+    assert.equal(apply(restored, {type:"refresh", chatId:"code"}), restored);
+    assert.equal(restored.code.approval.requestId, "a");
+    let feed = apply(restored, {...event, type:"resolved", text:"Allowed"});
+    assert.equal(feed.code.approval, undefined);
+    for (const text of ["Hello", " world"]) feed = apply(feed, {...event, type:"content", text});
+    assert.equal(feed.code.content, "Hello world");
+    assert.equal(restored.code.content, "");
+    assert.equal(apply(feed, {...event, type:"done", messageId:"old"}), feed);
+    assert.deepEqual(apply(feed, {...event, type:"done"}), {other:restored.other});
+  } finally {
+    delete globalThis.window;
+    await server.close();
+  }
+});

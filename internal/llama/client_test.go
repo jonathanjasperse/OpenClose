@@ -27,6 +27,43 @@ func TestEmptyTextPartKeepsText(t *testing.T) {
 	}
 }
 
+func TestThinkingIsOptIn(t *testing.T) {
+	for _, effort := range []string{"", "off", "auto", "low", "medium", "high"} {
+		t.Run("effort="+effort, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				template, _ := body["chat_template_kwargs"].(map[string]any)
+				on, level := template["enable_thinking"], body["reasoning_effort"]
+				switch effort {
+				case "", "off":
+					if on != false || level != nil {
+						t.Error("expected thinking to be explicitly disabled")
+					}
+				case "auto":
+					if on != nil || level != nil {
+						t.Error("Auto should leave thinking up to the model")
+					}
+				default:
+					if on != true || level != effort {
+						t.Error("explicit thinking level was lost")
+					}
+				}
+				fmt.Fprint(w, "data: [DONE]\n\n")
+			}))
+			defer ts.Close()
+			_, port, _ := net.SplitHostPort(ts.Listener.Addr().String())
+			s := &Server{http: ts.Client()}
+			fmt.Sscan(port, &s.port)
+			if _, err := s.Stream(context.Background(), Request{Effort: effort}, nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // The engine streams a tool call in pieces; Stream must put it back together
 // and send the offered tools along with the request.
 func TestStreamToolCalls(t *testing.T) {

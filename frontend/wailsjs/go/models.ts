@@ -220,6 +220,62 @@ export namespace coding {
 	        this.required = source["required"];
 	    }
 	}
+	export class Command {
+	    id: number;
+	    where: string;
+	    text: string;
+	    output: string;
+	    state: string;
+	    code: number;
+	    seconds: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Command(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.where = source["where"];
+	        this.text = source["text"];
+	        this.output = source["output"];
+	        this.state = source["state"];
+	        this.code = source["code"];
+	        this.seconds = source["seconds"];
+	    }
+	}
+	export class Commands {
+	    n: number;
+	    list: Command[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Commands(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.n = source["n"];
+	        this.list = this.convertValues(source["list"], Command);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class EntryFile {
 	    project: string;
 	    path: string;
@@ -350,6 +406,24 @@ export namespace coding {
 	        this.changed = source["changed"];
 	    }
 	}
+	export class Screen {
+	    open: boolean;
+	    url: string;
+	    image: string;
+	    n: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Screen(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.open = source["open"];
+	        this.url = source["url"];
+	        this.image = source["image"];
+	        this.n = source["n"];
+	    }
+	}
 	export class SearchHit {
 	    path: string;
 	    line: number;
@@ -399,6 +473,24 @@ export namespace coding {
 		    }
 		    return a;
 		}
+	}
+	export class Site {
+	    url: string;
+	    title: string;
+	    ai: boolean;
+	    refuses: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Site(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.url = source["url"];
+	        this.title = source["title"];
+	        this.ai = source["ai"];
+	        this.refuses = source["refuses"];
+	    }
 	}
 	export class ToolDoc {
 	    name: string;
@@ -590,6 +682,40 @@ export namespace llama {
 	        this.vision = source["vision"];
 	    }
 	}
+	export class Tuning {
+	    context: number;
+	    keyBits: number;
+	    valueBits: number;
+	    threads: number;
+	    batchThreads: number;
+	    batch: number;
+	    cacheMB: number;
+	    gpu: boolean;
+	    mtp: boolean;
+	    idleMinutes: number;
+	    memory: number;
+	    tight: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Tuning(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.context = source["context"];
+	        this.keyBits = source["keyBits"];
+	        this.valueBits = source["valueBits"];
+	        this.threads = source["threads"];
+	        this.batchThreads = source["batchThreads"];
+	        this.batch = source["batch"];
+	        this.cacheMB = source["cacheMB"];
+	        this.gpu = source["gpu"];
+	        this.mtp = source["mtp"];
+	        this.idleMinutes = source["idleMinutes"];
+	        this.memory = source["memory"];
+	        this.tight = source["tight"];
+	    }
+	}
 
 }
 
@@ -737,20 +863,6 @@ export namespace main {
 		    return a;
 		}
 	}
-	export class ContextRange {
-	    max: number;
-	    auto: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ContextRange(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.max = source["max"];
-	        this.auto = source["auto"];
-	    }
-	}
 	export class EditorInfo {
 	    id: string;
 	    name: string;
@@ -766,6 +878,51 @@ export namespace main {
 	        this.name = source["name"];
 	        this.platform = source["platform"];
 	    }
+	}
+	
+	export class ModelPlan {
+	    max: number;
+	    use: llama.Tuning;
+	    auto: llama.Tuning;
+	    threads: number;
+	    card: string;
+	    vram: number;
+	    hasMTP: boolean;
+	    ram: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ModelPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.max = source["max"];
+	        this.use = this.convertValues(source["use"], llama.Tuning);
+	        this.auto = this.convertValues(source["auto"], llama.Tuning);
+	        this.threads = source["threads"];
+	        this.card = source["card"];
+	        this.vram = source["vram"];
+	        this.hasMTP = source["hasMTP"];
+	        this.ram = source["ram"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }
@@ -889,6 +1046,8 @@ export namespace store {
 	export class Shot {
 	    file: string;
 	    caption?: string;
+	    name?: string;
+	    page?: string;
 	    width: number;
 	    height: number;
 	
@@ -900,6 +1059,8 @@ export namespace store {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.file = source["file"];
 	        this.caption = source["caption"];
+	        this.name = source["name"];
+	        this.page = source["page"];
 	        this.width = source["width"];
 	        this.height = source["height"];
 	    }
@@ -1151,6 +1312,7 @@ export namespace store {
 	    activeSheet?: string;
 	    sheetMode?: boolean;
 	    lastTokens?: number;
+	    memoryIds: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Chat(source);
@@ -1173,6 +1335,7 @@ export namespace store {
 	        this.activeSheet = source["activeSheet"];
 	        this.sheetMode = source["sheetMode"];
 	        this.lastTokens = source["lastTokens"];
+	        this.memoryIds = source["memoryIds"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1274,11 +1437,88 @@ export namespace store {
 		}
 	}
 	
+	export class Memory {
+	    id: string;
+	    text: string;
+	    auto?: boolean;
+	    // Go type: time
+	    created: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Memory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.text = source["text"];
+	        this.auto = source["auto"];
+	        this.created = this.convertValues(source["created"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Memories {
+	    chat: Memory[];
+	    coding: Memory[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Memories(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.chat = this.convertValues(source["chat"], Memory);
+	        this.coding = this.convertValues(source["coding"], Memory);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	
 	export class ModelOptions {
 	    context: number;
 	    keyBits: number;
 	    valueBits: number;
+	    threads?: number;
+	    batchThreads?: number;
+	    batch?: number;
+	    cacheMB?: number;
+	    gpu?: string;
+	    mtp?: string;
+	    idleMinutes?: number;
 	    cacheBits?: number;
 	
 	    static createFrom(source: any = {}) {
@@ -1290,6 +1530,13 @@ export namespace store {
 	        this.context = source["context"];
 	        this.keyBits = source["keyBits"];
 	        this.valueBits = source["valueBits"];
+	        this.threads = source["threads"];
+	        this.batchThreads = source["batchThreads"];
+	        this.batch = source["batch"];
+	        this.cacheMB = source["cacheMB"];
+	        this.gpu = source["gpu"];
+	        this.mtp = source["mtp"];
+	        this.idleMinutes = source["idleMinutes"];
 	        this.cacheBits = source["cacheBits"];
 	    }
 	}
@@ -1308,6 +1555,9 @@ export namespace store {
 	    onboardingDone: boolean;
 	    noPackageDownloads?: boolean;
 	    pluginTesting?: boolean;
+	    noAutoMemory?: boolean;
+	    phoneScreen?: boolean;
+	    phoneControl?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -1329,6 +1579,9 @@ export namespace store {
 	        this.onboardingDone = source["onboardingDone"];
 	        this.noPackageDownloads = source["noPackageDownloads"];
 	        this.pluginTesting = source["pluginTesting"];
+	        this.noAutoMemory = source["noAutoMemory"];
+	        this.phoneScreen = source["phoneScreen"];
+	        this.phoneControl = source["phoneControl"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1366,6 +1619,27 @@ export namespace store {
 	        this.chats = source["chats"];
 	        this.files = source["files"];
 	        this.bytes = source["bytes"];
+	    }
+	}
+
+}
+
+export namespace terminal {
+	
+	export class Output {
+	    text: string;
+	    ended: boolean;
+	    code: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Output(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.text = source["text"];
+	        this.ended = source["ended"];
+	        this.code = source["code"];
 	    }
 	}
 

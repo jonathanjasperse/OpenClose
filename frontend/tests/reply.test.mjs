@@ -41,11 +41,12 @@ test("screenshots stay between the words written before and after them", () => l
   assert.deepEqual(replyParts("Just words.", []), [{ text: "Just words." }]);
 }));
 
-test("coding mode starts with thinking off and YOLO permission", () => load(async (server) => {
+test("both modes start with thinking off and keep their own permissions", () => load(async (server) => {
   const { chatDefaults, codingDefaults, defaultMode } = await server.ssrLoadModule("/src/lib/mode.ts");
   assert.deepEqual(codingDefaults, { coding: true, folders: [], permission: "yolo", effort: "off" });
   assert.deepEqual(defaultMode(true, ["project"]), { coding: true, folders: ["project"], permission: "yolo", effort: "off" });
   assert.equal(chatDefaults.permission, "ask");
-  assert.equal(chatDefaults.effort, "");
+  assert.equal(chatDefaults.effort, "off");
+  assert.equal(defaultMode(false).effort, "off");
   assert.equal(defaultMode(false).permission, "ask");
 }));

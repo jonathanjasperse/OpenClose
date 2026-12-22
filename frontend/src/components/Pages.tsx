@@ -1,5 +1,5 @@
-import { Preferences } from "./Coding";
 import { DocsSection } from "./Docs";
+import { MemorySection } from "./Memory";
 import { useEffect, useMemo, useState } from "react";
 import type { DataUsage, DownloadProgress, Hardware, LibFile, ModelInfo, Settings } from "../lib/types";
 import { api, errText } from "../lib/api";
@@ -265,7 +265,7 @@ export function ModelsPage({
 
 /* ------------------------------------------------------------------ Settings */
 
-function PhoneSection({ onError }: { onError: (message: string) => void }) {
+function PhoneSection({ settings, save, onError }: { settings: Settings; save: (v: Partial<Settings>) => void; onError: (message: string) => void }) {
   const [phone, setPhone] = useState<Awaited<ReturnType<typeof api.phoneStatus>>>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -279,7 +279,7 @@ function PhoneSection({ onError }: { onError: (message: string) => void }) {
   async function change() {
     setBusy(true);
     try {
-      if (enabled) await api.forgetPhone();
+      if (enabled) { await api.forgetPhone(); save({ phoneScreen: false, phoneControl: false }); }
       else await api.pairPhone();
       setPhone(await api.phoneStatus());
     } catch (e) { onError(errText(e)); }
@@ -302,6 +302,16 @@ function PhoneSection({ onError }: { onError: (message: string) => void }) {
           <p><code>{phone.code.match(/.{4}/g)?.join(" ")}</code></p>
         </>}
         {phone?.problem && <div className="d">{phone.problem}</div>}
+      </div>}
+      {enabled && <div className="setting">
+        <div><div className="t">Show this screen on your phone</div>
+          <div className="d">Lets the paired phone see everything on this computer's displays, live, from Screen at the bottom of the app. A note at the top of this window shows while it is looking. Works on Windows for now.</div></div>
+        <Toggle on={!!settings.phoneScreen} onChange={(v) => save({ phoneScreen: v, phoneControl: false })} label="Show this screen on your phone" />
+      </div>}
+      {enabled && settings.phoneScreen && <div className="setting">
+        <div><div className="t">Control this computer from your phone</div>
+          <div className="d">Lets the paired phone use the mouse and keyboard in every program here, as if someone were sitting at this computer. Anyone holding the phone while it is unlocked can do the same, so keep a screen lock on it.</div></div>
+        <Toggle on={!!settings.phoneControl} onChange={(v) => save({ phoneControl: v })} label="Control this computer from your phone" />
       </div>}
     </div>
   </div>;
@@ -336,9 +346,10 @@ export function SettingsPage({
               <div className="d" style={{ marginBottom: 10 }}>Your job, how you like answers, things to keep in mind. For example: “I'm new to this, so keep answers simple and explain any technical words.”</div>
               <textarea className="field" value={s.aboutMe} onChange={(e) => setS({ ...s, aboutMe: e.target.value })} onBlur={() => onSave(s)} />
             </div>
-            <Preferences settings={s} save={save} />
           </div>
         </div>
+
+        <MemorySection settings={s} save={save} onError={onError} />
 
         <div className="section">
           <span className="label">Coding</span>
@@ -404,7 +415,7 @@ export function SettingsPage({
           </div>
         </div>
 
-        <PhoneSection onError={onError} />
+        <PhoneSection settings={s} save={save} onError={onError} />
         <DocsSection />
 
         <div className="section">

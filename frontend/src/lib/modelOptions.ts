@@ -3,7 +3,25 @@
 /** Cache precisions offered for keys and values; 0 is Auto. */
 export const CACHE_BITS = [0, 4, 8, 16, 32];
 
-export const bitsName = (bits: number) => (bits ? `${bits} bit` : "Auto");
+export const bitsName = (bits: number) => `${bits} bit`;
+
+/** How many tokens may be read at a time; 0 is Auto. */
+export const BATCHES = [0, 256, 512, 1024, 2048, 4096];
+
+/** Sizes offered for the prompt cache, in MB: Auto, none, and up to half of this computer's memory. */
+export const cacheSizes = (ram: number) => [0, -1, ...[512, 1024, 2048, 4096, 8192, 16384, 32768, 65536].filter((mb) => mb * 1048576 <= ram / 2)];
+
+export const cacheName = (mb: number) => (mb < 0 ? "None" : mb < 1024 ? `${mb} MB` : `${Math.round(mb / 102.4) / 10} GB`);
+
+/** Minutes without use before a model is unloaded; 0 is Auto and -1 never. */
+export const IDLE_MINUTES = [0, 5, 15, 30, 60, 240, -1];
+
+export const idleName = (minutes: number) =>
+  minutes < 0 ? "Never" : minutes < 60 ? `${minutes} minutes` : minutes === 60 ? "1 hour" : `${Math.round(minutes / 6) / 10} hours`;
+
+export const onOff = (value: boolean | string) => (value === true || value === "on" ? "On" : "Off");
+
+export const gigabytes = (bytes: number) => `${Math.round(bytes / 2 ** 30)} GB`;
 
 /** The shortest context length offered. */
 export const MIN_CONTEXT = 4096;

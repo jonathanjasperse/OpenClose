@@ -3,6 +3,8 @@ package coding
 import (
 	"strings"
 	"testing"
+
+	"openclose/internal/llama"
 )
 
 // Every tool the model can be given is explained in the Docs section, and
@@ -40,7 +42,32 @@ func TestEveryToolIsExplained(t *testing.T) {
 			}
 		}
 	}
-	if p := CodingPrompt(); !strings.Contains(p, "How to work:") || !strings.Contains(p, "1 = \"Your project\"\nHow to work:") {
+	if p := CodingPrompt(Shell{Name: "zsh", Fence: "bash"}); !strings.Contains(p, "How to work:") || !strings.Contains(p, "1 = \"Your project\"\nHow to work:") {
 		t.Error("the coding introduction is missing")
+	}
+}
+
+// The AI writes commands for the shell the user has, and is told that it
+// can't see what they do.
+func TestTheAIKnowsTheUsersShell(t *testing.T) {
+	s := Session{Permission: "read", Shell: Shell{Name: "zsh", Fence: "bash"}}
+	if got := s.Instructions(); !strings.Contains(got, "alone in a ```bash block") || !strings.Contains(got, "their own terminal, which is zsh and opens") || !strings.Contains(got, "can't see what it prints") {
+		t.Error(got)
+	}
+	s.Shell = Shell{}
+	if got := s.Instructions(); strings.Contains(got, "their own terminal") {
+		t.Error(got)
+	}
+}
+
+func TestCommandIn(t *testing.T) {
+	call := func(name, args string) string {
+		return CommandIn(llama.ToolCall{Function: llama.ToolCallFunction{Name: name, Arguments: args}})
+	}
+	if got := call("run_command", `{"path":"1","command":"npm test"}`); got != "npm test" {
+		t.Errorf("%q", got)
+	}
+	if call("read_file", `{"path":"1/a.go"}`) != "" || call("run_command", `{`) != "" || call("test_plugin", `{"path":"1"}`) != "" {
+		t.Error("found a command where there is none")
 	}
 }

@@ -38,6 +38,11 @@ type Event struct {
 	Title     string         `json:"title,omitempty"`
 	Used      int            `json:"used,omitempty"`
 	Max       int            `json:"max,omitempty"`
+	// Command is what the AI is running, with a status. The side panel
+	// shows what it prints.
+	Command string `json:"command,omitempty"`
+
+	Interrupted bool `json:"-"` // stop or failure pauses automatic follow-ups
 }
 
 type SendRequest struct {
@@ -67,14 +72,21 @@ type Service struct {
 	Search      *search.Engine
 	EnsureModel func(ctx context.Context, modelID string) (string, error)
 	Emit        func(Event)
+	Shell       coding.Shell // the user's own terminal, see coding.Session
 
 	mu        sync.Mutex
 	running   map[string]context.CancelFunc
+	lives     map[string]*coding.Live       // what each reply being written has open
+	commands  map[string]*coding.CommandLog // what the AI ran in each chat since the app started
 	approvals map[string]chan bool
 	sendMu    sync.Mutex
 	textMu    sync.Mutex
 	images    map[string]string
 	promptTPS float64 // measured reading speed of the loaded model (tokens/s)
+
+	// OnMemory hears what the AI saved to memory after a chat (memory.go).
+	OnMemory func(saved []string)
+	review   review
 }
 
 // readingBudget is how many tokens of extra material (web pages) fit into
@@ -91,7 +103,9 @@ func (s *Service) readingBudget(nCtx int, seconds float64) int {
 }
 
 func New(st *store.Store, llm *llama.Server, se *search.Engine) *Service {
-	return &Service{Store: st, LLM: llm, Search: se, running: map[string]context.CancelFunc{}, images: map[string]string{}}
+	s := &Service{Store: st, LLM: llm, Search: se, running: map[string]context.CancelFunc{}, lives: map[string]*coding.Live{}, commands: map[string]*coding.CommandLog{}, images: map[string]string{}}
+	s.review.ask = s.askModel
+	return s
 }
 
 func (s *Service) emit(e Event) {
@@ -113,6 +127,58 @@ func (s *Service) Writing() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.running) > 0
+}
+
+// WatchBrowser shows the browser the AI is using for the reply being written
+// in a chat, for the side panel. after is the last picture the panel has.
+func (s *Service) WatchBrowser(chatID string, after int) coding.Screen {
+	if live := s.live(chatID); live != nil {
+		return live.Watch(after)
+	}
+	return coding.Screen{}
+}
+
+// AIAddresses are the web apps the AI has running for that reply.
+func (s *Service) AIAddresses(chatID string) []string {
+	if live := s.live(chatID); live != nil {
+		return live.Addresses()
+	}
+	return nil
+}
+
+// Commands is what the AI ran in a chat, for the side panel. after is the
+// last change the panel has.
+func (s *Service) Commands(chatID string, after int) coding.Commands {
+	s.mu.Lock()
+	log := s.commands[chatID]
+	s.mu.Unlock()
+	return log.Since(after)
+}
+
+// commandLog is where a chat's commands are kept, from its first reply on.
+func (s *Service) commandLog(chatID string) *coding.CommandLog {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.commands[chatID] == nil {
+		s.commands[chatID] = &coding.CommandLog{}
+	}
+	return s.commands[chatID]
+}
+
+// ForgetCommands forgets what the AI ran in a chat, or in all with "".
+func (s *Service) ForgetCommands(chatID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if chatID == "" {
+		clear(s.commands)
+	}
+	delete(s.commands, chatID)
+}
+
+func (s *Service) live(chatID string) *coding.Live {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lives[chatID]
 }
 
 // Stop interrupts the reply being written in a chat.
@@ -137,10 +203,11 @@ func (s *Service) StopAll() {
 		n := len(s.running)
 		s.mu.Unlock()
 		if n == 0 {
-			return
+			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	s.review.stop()
 }
 
 // Send starts a reply in the background and returns immediately.
@@ -205,6 +272,9 @@ func (s *Service) Send(req SendRequest) (SendResult, error) {
 		}
 		chat.Messages = append(chat.Messages, user)
 	}
+	if !chat.Coding && chat.MemoryIDs == nil {
+		chat.MemoryIDs = s.Store.LearnedIDs()
+	}
 	chat.Updated = time.Now()
 	if chat.Title == "" {
 		chat.Title = quickTitle(req.Text, user.Attachments)
@@ -218,6 +288,7 @@ func (s *Service) Send(req SendRequest) (SendResult, error) {
 	s.mu.Lock()
 	s.running[chat.ID] = cancel
 	s.mu.Unlock()
+	s.review.pause() // a reply always comes before looking back
 	go s.run(ctx, chat.ID, user.ID, asstID, req, isNew)
 	return SendResult{ChatID: chat.ID, UserMessage: user, AssistantID: asstID, IsNew: isNew}, nil
 }
@@ -244,6 +315,7 @@ func (s *Service) release(chatID string) {
 	s.mu.Lock()
 	delete(s.running, chatID)
 	s.mu.Unlock()
+	s.LookBackSoon()
 }
 
 func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req SendRequest, isNew bool) {
@@ -259,14 +331,14 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		chat, gerr := s.Store.GetChat(chatID)
 		if gerr != nil {
 			s.release(chatID)
-			emit(Event{Type: "done"})
+			emit(Event{Type: "done", Interrupted: true})
 			return
 		}
 		m := store.Message{ID: asstID, Role: "assistant", Error: msg, Actions: actions, Created: time.Now()}
 		chat.Messages = append(chat.Messages, m)
 		_ = s.Store.SaveChat(chat)
 		s.release(chatID)
-		s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "done", Message: &m})
+		s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "done", Message: &m, Interrupted: true})
 		if msg != "" {
 			s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "error", Text: msg})
 		}
@@ -468,11 +540,24 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	// this reply ends.
 	live := coding.NewLive()
 	live.Libraries = !settings.NoWebLibraries
+	if chat.Coding {
+		live.Commands = s.commandLog(chatID)
+	}
 	defer live.Close()
+	s.mu.Lock()
+	s.lives[chatID] = live
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.lives[chatID] == live {
+			delete(s.lives, chatID)
+		}
+		s.mu.Unlock()
+	}()
 	// One tool result may fill about an eighth of what the model can hold.
 	session := coding.Session{Folders: req.Folders, Permission: req.Permission, Image: settings.SandboxImage, Chat: chatID, Reply: asstID,
 		Budget: max(6000, min(24000, nCtx*42/100)), Live: live, Vision: s.LLM.Vision(), Packages: !settings.NoPackageDownloads,
-		Plugins: settings.PluginTesting, SendShot: s.shotSaver(chatID)}
+		Plugins: settings.PluginTesting, SendShot: s.shotSaver(chatID), Shell: s.Shell}
 	session.Approve = func(label, detail string, change *store.Change) bool {
 		return s.approve(ctx, chatID, asstID, label, detail, change)
 	}
@@ -655,7 +740,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 				if ctx.Err() != nil {
 					break
 				}
-				status("Working on the project…")
+				s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "status", Text: "Working on the project…", Command: coding.CommandIn(call)})
 				action := session.Call(ctx, call)
 				// Remember where in the reply the AI was when it acted, so
 				// screenshots show between the words written before and after.
@@ -793,9 +878,10 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	_ = s.Store.SaveChat(chat)
 	if !chat.Coding {
 		saveToolLog(chatID, userID, toolLog)
+		s.Store.LookBackLater(chatID)
 	}
 	s.release(chatID)
-	s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "done", Message: &m, Used: chat.LastTokens, Max: nCtx})
+	s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "done", Message: &m, Interrupted: stopped, Used: chat.LastTokens, Max: nCtx})
 
 	if !chat.Coding && (isNew || len(chat.Messages) <= 2) && !stopped && final != "" {
 		go s.makeTitle(chatID, user.Content, final)
@@ -839,7 +925,7 @@ var sheetBlockRe = regexp.MustCompile("(?s)```+\\s*(?:sheet|xlsx|excel|spreadshe
 // buildMessages assembles the model's view of the conversation. Earlier user
 // messages are replayed exactly as they were first sent.
 func (s *Service) buildMessages(chat store.Chat, userIdx int, current string, st store.Settings) ([]llama.Message, int) {
-	sys := systemPrompt(st, &chat, chat.SheetMode)
+	sys := systemPrompt(st, s.Store.Recall(&chat), &chat, chat.SheetMode)
 	msgs := []llama.Message{}
 	est := 0
 	if sys != "" {

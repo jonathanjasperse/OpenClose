@@ -16,6 +16,7 @@ android/app/build/
 android/build/
 android/*.jks
 android/*.password
+android/.env-signing/
 android/*.keystore
 
 # Private maintainer notes

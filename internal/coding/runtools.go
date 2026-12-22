@@ -58,7 +58,11 @@ func (s Session) runCommand(ctx context.Context, name, dir, sub string, index in
 	var err error
 	switch {
 	case docker:
-		out, err = run(ctx, dir, s.Image, command)
+		var log *CommandLog
+		if s.Live != nil {
+			log = s.Live.Commands
+		}
+		out, err = run(ctx, log, where, dir, s.Image, command)
 	case name == "run_command":
 		out, err = runHere(ctx, s.Live, s.Folders[index-1], dir, sub, command, s.budget(), limit, s.Packages)
 	default:
@@ -69,12 +73,20 @@ func (s Session) runCommand(ctx context.Context, name, dir, sub string, index in
 
 // projectName is the name of project index, as the user sees it.
 func (s Session) projectName(index int) string {
+	if name := nameOf(s.Folders[index-1]); name != "" {
+		return name
+	}
+	return "project " + strconv.Itoa(index)
+}
+
+// nameOf is the name of the project with an ID, or "" when it is gone.
+func nameOf(project string) string {
 	for _, f := range List() {
-		if f.ID == s.Folders[index-1] {
+		if f.ID == project {
 			return f.Name
 		}
 	}
-	return "project " + strconv.Itoa(index)
+	return ""
 }
 
 // sendShot takes a screenshot of a page or window and saves it for the user,

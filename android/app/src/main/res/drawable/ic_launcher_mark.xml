@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The </> from branding/icon.png, traced at the picture's own size and placed
+     where the launcher picture shows it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="1721" android:viewportHeight="1721">
+    <group android:translateX="233.5" android:translateY="233.5">
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M482,477 L482,545 L315,649 L478,759 L477,832 L232,671 L232,628 Z M691,400 L750,400 L575,884 L513,884 Z M779,476 L1017,630 L1016,672 L781,833 L779,759 L935,647 L778,544 Z"/>
+    </group>
+</vector>

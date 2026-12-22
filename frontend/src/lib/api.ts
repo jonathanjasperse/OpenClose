@@ -3,7 +3,7 @@ import * as Go from "../../wailsjs/go/main/App";
 import * as Ed from "../../wailsjs/go/main/Editor";
 import * as RT from "../../wailsjs/runtime/runtime";
 import type {
-  AppDocs, Mode, Project, HistoryEntry, UndoOutcome, Bootstrap, CatalogModel, Chat, ChatFolder, ChatSummary, ContextRange, DataUsage, EngineState, Grid, LibFile, ModelInfo, ScheduledTask, Settings, EditorInfo, FileView, ProjectTree, SaveResult, SearchResults,
+  AICommand, AppDocs, BrowserScreen, Mode, Project, HistoryEntry, UndoOutcome, Bootstrap, CatalogModel, Chat, ChatFolder, ChatSummary, DataUsage, EngineState, Grid, LibFile, Memories, ModelInfo, ModelOptions, ModelPlan, ScheduledTask, Settings, EditorInfo, FileView, ProjectTree, SaveResult, SearchResults, Site, TerminalOutput,
 } from "./types";
 
 const cast = <T,>(p: Promise<unknown>) => p as Promise<T>;
@@ -26,7 +26,7 @@ export const api = {
   setDefaultModel: (id: string) => cast<Settings>(Go.SetDefaultModel(id)),
   prepareModel: (id: string) => Go.PrepareModel(id),
   unloadModel: () => Go.UnloadModel(),
-  modelContext: (id: string) => cast<ContextRange>(Go.ModelContext(id)),
+  planModel: (id: string, options: ModelOptions) => cast<ModelPlan>(Go.PlanModel(id, options as any)),
   engineState: () => cast<EngineState>(Go.EngineState()),
 
   listChats: (q = "") => cast<ChatSummary[]>(Go.ListChats(q)),
@@ -82,11 +82,30 @@ export const api = {
   getDocs: () => cast<AppDocs>(Go.GetDocs()),
   saveSettings: (s: Settings) => cast<Settings>(Go.SaveSettings(s as any)),
   setWebSearch: (on: boolean) => Go.SetWebSearch(on),
+  memories: () => cast<Memories>(Go.Memories()),
+  addMemory: (coding: boolean, text: string) => cast<Memories>(Go.AddMemory(coding, text)),
+  editMemory: (id: string, text: string) => cast<Memories>(Go.EditMemory(id, text)),
+  forgetMemory: (id: string) => cast<Memories>(Go.ForgetMemory(id)),
   openDataFolder: () => Go.OpenDataFolder(),
   dataUsage: () => cast<DataUsage>(Go.DataUsage()),
   /** Permanently deletes chats, files, scheduled messages and logs. Models are kept. */
   deleteAllData: () => Go.DeleteAllData(),
   openURL: (u: string) => Go.OpenURL(u),
+
+  /** Web apps running on this computer. known are addresses terminals printed. */
+  localSites: (chatId: string, known: string[]) => cast<Site[] | null>(Go.LocalSites(chatId, known)),
+  checkSite: (address: string) => cast<Site>(Go.CheckSite(address)),
+  watchBrowser: (chatId: string, after: number) => cast<BrowserScreen>(Go.WatchBrowser(chatId, after)),
+  /** What the AI ran in a chat, as far as it changed after change `after`. */
+  watchCommands: (chatId: string, after: number) => cast<{ n: number; list: AICommand[] | null }>(Go.WatchCommands(chatId, after)),
+  /** Runs commands from a reply in a terminal. False when a program is running there. */
+  runInTerminal: (id: string, commands: string[]) => Go.RunInTerminal(id, commands),
+  openTerminal: (id: string, project: string, cols: number, rows: number) => Go.OpenTerminal(id, project, cols, rows),
+  /** Waits until the terminal prints something. */
+  readTerminal: (id: string) => cast<TerminalOutput>(Go.ReadTerminal(id)),
+  writeTerminal: (id: string, text: string) => Go.WriteTerminal(id, text),
+  resizeTerminal: (id: string, cols: number, rows: number) => Go.ResizeTerminal(id, cols, rows),
+  closeTerminal: (id: string) => Go.CloseTerminal(id),
 };
 
 export const on = <T,>(name: string, cb: (data: T) => void) => RT.EventsOn(name, cb as any);
@@ -111,6 +130,8 @@ export const editorApi = {
   /** Closes the window even with changes that aren't saved. */
   close: () => Ed.CloseEditor(),
 };
+
+export const clipboard = { read: () => RT.ClipboardGetText(), write: (s: string) => { void RT.ClipboardSetText(s); } };
 
 export const win = {
   minimise: () => RT.WindowMinimise(),

@@ -132,7 +132,7 @@ final class Remote {
     }
 
     String request(String route, String json) throws IOException {
-        if (!route.matches("state|chat|send|stop|resolve|browse|link|tree|read|history|undo")) throw new IOException();
+        if (!route.matches("state|screens|control|chat|send|queue|stop|resolve|browse|link|tree|read|history|undo")) throw new IOException();
         HttpsURLConnection c = connect("/" + route);
         byte[] data = json.getBytes(UTF_8);
         c.setDoOutput(true);
@@ -148,6 +148,18 @@ final class Remote {
         c.setChunkedStreamingMode(64 * 1024);
         try (OutputStream out = c.getOutputStream()) { copy(input, out); }
         return response(c);
+    }
+
+    /** The next picture of a display, or why there isn't one. */
+    HttpsURLConnection screen(String path) throws IOException {
+        if (!path.matches(SCREEN)) throw new IOException();
+        return connect("/" + path);
+    }
+    static final String SCREEN = "screen/[0-9]{1,2}[?]w=[0-9]{3,4}&after=[0-9]{1,20}";
+
+    static String problem(HttpsURLConnection c) throws IOException {
+        try { checked(c).close(); return ""; }
+        catch (Problem p) { return p.getMessage(); }
     }
 
     InputStream file(String id) throws IOException {

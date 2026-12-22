@@ -146,24 +146,20 @@ func codingService(t *testing.T) (*Service, chan Event) {
 	if n, err := strconv.Atoi(os.Getenv("OPENCLOSE_TEST_CTX")); err == nil && n > 0 {
 		ctxSize = n
 	}
-	var size int64
-	matches, _ := filepath.Glob(filepath.Join(filepath.Dir(model), "*.gguf"))
-	for _, m := range matches {
-		if info, err := os.Stat(m); err == nil && !strings.Contains(filepath.Base(m), "mmproj") && !strings.Contains(filepath.Base(m), "mtp") {
-			size += info.Size()
-		}
+	// Tuned the way the app tunes it.
+	design, err := catalog.ReadDesign(model)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A built-in model is tuned as the app tunes it; any other file is
-	// taken to read all of itself for each word, as the app assumes.
-	active := size
-	for _, m := range catalog.All {
-		if f := m.File("model"); f != nil && strings.EqualFold(filepath.Base(f.Path), filepath.Base(model)) {
-			active = m.ActiveSize()
-		}
-	}
-	tune := llama.Tune(hardware.Detect(), size, active)
 	launch := llama.Launch{ModelID: "test", ModelPath: model, DraftPath: os.Getenv("OPENCLOSE_TEST_DRAFT"), VisionPath: os.Getenv("OPENCLOSE_TEST_VISION"),
-		CtxSize: ctxSize, FixedContext: true, UseGPU: tune.UseGPU, KVQuant: tune.KVQuant, Threads: tune.Threads, BatchThreads: tune.BatchThreads}
+		Fixed: llama.Choices{Context: ctxSize}}
+	size := func(path string) int64 {
+		if info, err := os.Stat(path); err == nil {
+			return info.Size()
+		}
+		return 0
+	}
+	launch.Tuning = llama.Tune(hardware.Detect(), llama.Model{Design: design, Draft: size(launch.DraftPath), Vision: size(launch.VisionPath)}, launch.Fixed)
 	llm := llama.NewServer()
 	t.Cleanup(llm.Stop)
 	svc := New(store.Open(), llm, nil)

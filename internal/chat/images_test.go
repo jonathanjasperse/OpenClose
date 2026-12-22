@@ -13,8 +13,8 @@ func TestVisualsInChat(t *testing.T) {
 		}
 	}
 	for _, coding := range []bool{true, false} {
-		p := systemPrompt(store.Settings{}, &store.Chat{Coding: coding}, false)
-		if strings.Contains(p, "```diagram") == coding || strings.Contains(p, "```chart") == coding {
+		p := systemPrompt(store.Settings{}, store.Recall{}, &store.Chat{Coding: coding}, false)
+		if strings.Contains(p, "```mermaid") == coding || strings.Contains(p, "```chart") == coding {
 			t.Errorf("diagram instructions for coding=%t", coding)
 		}
 	}

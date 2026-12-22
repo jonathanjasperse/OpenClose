@@ -1,26 +1,31 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { Action, Grid, LibFile, Message, Source } from "../lib/types";
 import { api, errText } from "../lib/api";
+import { COPIED } from "../lib/codeblock";
 import { renderMarkdown } from "../lib/markdown";
 import { replyParts } from "../lib/reply";
 import { streamHtml } from "../lib/reveal";
+import { RunContext } from "../lib/run";
+import { enlarge } from "../lib/enlarge";
 import { seconds, size } from "../lib/format";
 import { GlowCard, Tip } from "./Glow";
 import { ICheck, ICopy, IExternal, IFolder, IRedo, ISave, ISheet, IWarn, fileClass, fileIcon } from "./Icons";
 import { ThoughtCard } from "./Thinking";
 import { ReplyDetails, Shots } from "./Coding";
 
-/** Markdown with clickable citations, links and copy buttons. */
+/** Markdown with clickable citations, links and buttons on its code. */
 export function Markdown({ text, sources, stream }: { text: string; sources?: Source[]; stream?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
+  const run = useContext(RunContext);
+  const buttons = run ? "run" : "icons";
   // A finished message is dropped in whole, as part of the page. Filling it
   // in afterwards left the page briefly shorter when a reply finished, which
   // pulled the scroll position up.
-  const html = useMemo(() => (stream ? undefined : { __html: renderMarkdown(text) }), [text, stream]);
+  const html = useMemo(() => (stream ? undefined : { __html: renderMarkdown(text, false, buttons) }), [text, stream, buttons]);
   // While the reply is being written, patch the DOM so each new word pops in.
   useLayoutEffect(() => {
-    if (stream && box.current) streamHtml(box.current, renderMarkdown(text));
-  }, [text, stream]);
+    if (stream && box.current) streamHtml(box.current, renderMarkdown(text, true, buttons));
+  }, [text, stream, buttons]);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement;
@@ -33,17 +38,29 @@ export function Markdown({ text, sources, stream }: { text: string; sources?: So
     }
     const copy = t.closest("[data-copy]") as HTMLElement | null;
     if (copy) {
-      const code = copy.parentElement?.querySelector("code")?.textContent ?? "";
-      navigator.clipboard.writeText(code);
-      copy.textContent = "Copied";
-      setTimeout(() => (copy.textContent = "Copy"), 1400);
+      navigator.clipboard.writeText(copy.closest("pre")?.querySelector("code")?.textContent ?? "");
+      if (copy.dataset.copy === "done") return;
+      const icon = copy.innerHTML;
+      copy.dataset.copy = "done";
+      copy.innerHTML = COPIED;
+      setTimeout(() => { copy.dataset.copy = "1"; copy.innerHTML = icon; }, 1400);
+      return;
+    }
+    const go = t.closest("[data-run]") as HTMLElement | null;
+    if (go) {
+      if (e.detail < 2) run?.(JSON.parse(go.dataset.run!), go); // a double click runs it once
       return;
     }
     const a = t.closest("a[href]") as HTMLAnchorElement | null;
     if (a) {
       e.preventDefault();
       api.openURL(a.href);
+      return;
     }
+    enlarge(t);
+  };
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" && (e.target as HTMLElement).matches("figure.diagram")) enlarge(e.target as HTMLElement);
   };
   // Hovering a citation shows which source it points to.
   const onOver = (e: MouseEvent<HTMLDivElement>) => {
@@ -53,7 +70,7 @@ export function Markdown({ text, sources, stream }: { text: string; sources?: So
       if (s) cite.title = `${s.title}\n${s.site}`;
     }
   };
-  return <div className="md" ref={box} onClick={onClick} onMouseOver={onOver} dangerouslySetInnerHTML={html} />;
+  return <div className="md" ref={box} onClick={onClick} onKeyDown={onKey} onMouseOver={onOver} dangerouslySetInnerHTML={html} />;
 }
 
 export function SourcesRow({ sources }: { sources: Source[] }) {

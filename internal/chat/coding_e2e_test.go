@@ -25,7 +25,8 @@ func TestE2ECoding(t *testing.T) {
 	t.Cleanup(llm.Stop)
 	svc := New(store.Open(), llm, nil)
 	svc.EnsureModel = func(ctx context.Context, id string) (string, error) {
-		return "test", llm.Ensure(ctx, llama.Launch{ModelID: "test", ModelPath: model, CtxSize: 8192, FixedContext: true, KeyBits: 16, ValueBits: 16, UseGPU: true})
+		return "test", llm.Ensure(ctx, llama.Launch{ModelID: "test", ModelPath: model,
+			Tuning: llama.Tuning{Context: 8192, KeyBits: 16, ValueBits: 16, GPU: true}, Fixed: llama.Choices{Context: 8192}})
 	}
 	events := make(chan Event, 10000)
 	svc.Emit = func(e Event) { events <- e }

@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import type { Action, ChatEvent, ContextRange, Mode, ModelOptions, Permission, Project, Settings } from "../lib/types";
-import { CACHE_BITS, MIN_CONTEXT, SLIDER_STEPS, bitsName, fullLength, lengthAt, positionOf, shortLength } from "../lib/modelOptions";
+import { useMemo, useState } from "react";
+import type { Action, ChatEvent, Mode, Permission, Project, Settings } from "../lib/types";
 import type { ComposerProps } from "./Composer";
 import { api, errText } from "../lib/api";
 import { Confirm, Picker, type Choice } from "./Popover";
@@ -35,7 +34,7 @@ function Bars({ n }: { n: number }) {
 }
 
 const efforts: Choice[] = [
-  { value: "", name: "Auto", note: "Let the AI decide", icon: <ISpark size={15} /> },
+  { value: "auto", name: "Auto", note: "Let the AI decide", icon: <ISpark size={15} /> },
   { value: "off", name: "Off", note: "Answer right away", icon: <Bars n={0} /> },
   { value: "low", name: "Low", note: "Think briefly first", icon: <Bars n={1} /> },
   { value: "medium", name: "Medium", note: "Think it through", icon: <Bars n={2} /> },
@@ -44,7 +43,7 @@ const efforts: Choice[] = [
 
 export function Effort({ mode, change }: { mode: Mode; change: (m: Mode) => void }) {
   return <Picker label="Thinking" choices={efforts} value={mode.effort} icon={<IBrain size={15} />}
-    className={mode.effort ? "effort set" : "effort"} onPick={(effort) => change({ ...mode, effort })}
+    className={mode.effort !== "off" ? "effort set" : "effort"} onPick={(effort) => change({ ...mode, effort })}
     foot="Not every model can change this." />;
 }
 
@@ -130,67 +129,6 @@ export function Projects({ p }: { p: ComposerProps }) {
   </div>;
 }
 
-export function LoadOptions({ p, close }: { p: Pick<ComposerProps, "settings" | "modelId" | "models" | "onLoad" | "onError" | "busy">; close: () => void }) {
-  const installed = p.models.filter((m) => m.installed);
-  const [id, setId] = useState(installed.find((m) => m.model.id === p.modelId)?.model.id ?? installed[0].model.id);
-  const [options, setOptions] = useState(p.settings.modelOptions ?? {});
-  const current: ModelOptions = options[id] ?? { context: 0, keyBits: 0, valueBits: 0 };
-  const patch = (change: Partial<ModelOptions>) => setOptions({ ...options, [id]: { ...current, ...change } });
-  const [saving, setSaving] = useState(false);
-
-  // The slider's range depends on the model, so it is asked for each one.
-  const [range, setRange] = useState<ContextRange | null>(null);
-  useEffect(() => {
-    let live = true;
-    setRange(null);
-    api.modelContext(id).then((r) => live && setRange(r)).catch(() => live && setRange({ max: 1048576, auto: 8192 }));
-    return () => { live = false; };
-  }, [id]);
-  const shown = range ? Math.min(current.context || range.auto, range.max) : 0;
-  const at = range ? positionOf(shown, range.max) : 0;
-  const fill = (at / SLIDER_STEPS) * 100;
-
-  const cache = (label: string, key: "keyBits" | "valueBits") => (
-    <label>{label}<select className="field" value={current[key]} onChange={(e) => patch({ [key]: Number(e.target.value) })}>
-      {CACHE_BITS.map((b) => <option value={b} key={b}>{bitsName(b)}</option>)}
-    </select></label>
-  );
-
-  return <Dialog title="Advanced model settings" close={close}>
-    <label>Model<select className="field" value={id} onChange={(e) => setId(e.target.value)}>
-      {installed.map(({ model }) => <option key={model.id} value={model.id}>{model.realName || model.title}</option>)}
-    </select></label>
-    <div className="ctx-field">
-      <div className="ctx-head">
-        <label htmlFor="ctx-slider">Context length</label>
-        <span className="ctx-value">
-          {current.context > 0 && range && <button className="ctx-auto" onClick={() => patch({ context: 0 })}>Use Auto</button>}
-          {!range ? "…" : current.context ? fullLength(shown) : `Auto · ${fullLength(shown)}`}
-        </span>
-      </div>
-      {/* In Auto the thumb shows what Auto picks, in grey; moving it sets a length. */}
-      <input id="ctx-slider" type="range" className={`slider ${current.context ? "" : "auto"}`} disabled={!range}
-        min={0} max={SLIDER_STEPS} step={1} value={at} style={{ "--fill": `${fill}%` } as CSSProperties}
-        aria-valuetext={range ? (current.context ? fullLength(shown) : `Auto, ${fullLength(shown)}`) : "Loading"}
-        onChange={(e) => range && patch({ context: lengthAt(Number(e.target.value), range.max) })} />
-      <div className="ctx-scale" aria-hidden="true"><span>{shortLength(MIN_CONTEXT)}</span><span>{range ? shortLength(range.max) : ""}</span></div>
-    </div>
-    <div className="field-pair">
-      {cache("Key cache", "keyBits")}
-      {cache("Value cache", "valueBits")}
-    </div>
-    {p.busy && <p>Wait for the current reply to finish before loading a model.</p>}
-    <p>Saved per model. Longer context and higher precision use more memory. If loading fails, try Auto.</p>
-    <div className="modal-actions">
-      <button className="btn ghost" onClick={() => setOptions({ ...options, [id]: { context: 0, keyBits: 0, valueBits: 0 } })}>Reset to Auto</button>
-      <button disabled={saving || p.busy} className="btn primary" onClick={async () => {
-        setSaving(true);
-        try { await p.onLoad(id, options); close(); } catch (e) { p.onError(errText(e)); setSaving(false); }
-      }}>Save and load</button>
-    </div>
-  </Dialog>;
-}
-
 /** What a project action gave back. Numbered file lines, as from reading a
  *  file, are coloured by the file's language with the numbers dimmed. */
 function ActionOutput({ action: a }: { action: Action }) {
@@ -247,6 +185,7 @@ export function Shots({ actions, onImage, onMarkup }: {
           onClick={() => onImage?.(src)} title="Open full size" />
         {(s.caption || onMarkup) && <figcaption>
           <span>{s.caption}</span>
+          {s.page && <button className="btn small ghost" onClick={() => api.openURL(s.page!)}>Source</button>}
           {onMarkup && <button className="btn small ghost" onClick={() => onMarkup(src, s.caption)}
             title="Draw on this picture and send it back with a note">
             <IEdit size={14} /> Mark up
@@ -294,25 +233,5 @@ export function ReplyDetails({ actions, reply }: { actions?: Action[]; reply?: s
   return <div className="reply-details">
     <ProjectActions actions={actions} />
     <Changes actions={actions} reply={reply} />
-  </div>;
-}
-
-export function Preferences({ settings, save }: { settings: Settings; save: (v: Partial<Settings>) => void }) {
-  const [draft, setDraft] = useState("");
-  const items = settings.memories ?? [];
-  return <div className="setting" style={{ display: "block" }}>
-    <div className="t">Personal memory</div>
-    <div className="d">Save preferences for future chats and coding tasks on this computer. Only you can add or remove them.</div>
-    {items.map((item, i) => <div className="project-row" key={i}>
-      <span>{item}</span>
-      <button className="btn small ghost danger" onClick={() => save({ memories: items.filter((_, j) => i !== j) })}>Forget</button>
-    </div>)}
-    <form className="project-row" onSubmit={(e) => {
-      e.preventDefault();
-      if (draft.trim() && items.length < 20) { save({ memories: [...items, draft.trim()] }); setDraft(""); }
-    }}>
-      <input className="field" maxLength={200} placeholder="Prefer TypeScript and include tests" value={draft} onChange={(e) => setDraft(e.target.value)} />
-      <button className="btn small" disabled={!draft.trim() || items.length >= 20}>Remember</button>
-    </form>
   </div>;
 }

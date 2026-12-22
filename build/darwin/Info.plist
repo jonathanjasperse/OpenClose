@@ -61,5 +61,11 @@
           {{end}}
         </array>
         {{end}}
+        <!-- The side panel in coding mode shows pages running on this Mac. -->
+        <key>NSAppTransportSecurity</key>
+        <dict>
+            <key>NSAllowsLocalNetworking</key>
+            <true/>
+        </dict>
     </dict>
 </plist>

@@ -30,6 +30,7 @@ type Model struct {
 	Description string  `json:"description"`
 	Tier        int     `json:"tier"`            // 1 = lightest … 8 = most capable
 	ActiveFrac  float64 `json:"-"`               // share of weights read per word (MoE models read few)
+	OnDisk      int64   `json:"-"`               // bytes of word tables the engine leaves on the disk until a word needs them
 	Vision      bool    `json:"vision"`
 	Thinks      bool    `json:"thinks"`
 	License     string  `json:"license"`
@@ -112,12 +113,25 @@ func (m Model) ModelSize() int64 {
 	return t
 }
 
-// ActiveSize is how much of the main model is read for each word it writes:
-// all of it, except for mixture-of-experts models. A model file the user
-// added counts as reading all of it, since its design is unknown.
-func (m Model) ActiveSize() int64 {
-	return int64(float64(m.ModelSize()) * m.ActiveFrac)
+// Design is what decides how much memory a model needs and how fast it runs.
+// An installed model's own file says it best. Until then, and for a file that
+// can't be read, it comes from what the catalog knows.
+func (m Model) Design() Design {
+	d := Design{}
+	if p := m.LocalPath("model"); p != "" {
+		var ok bool
+		if d, ok = designOf(p); ok {
+			return d
+		}
+	}
+	size := m.ModelSize()
+	d.Weights, d.OnDisk, d.Active = size-m.OnDisk, m.OnDisk, int64(float64(size)*m.ActiveFrac)
+	return d
 }
+
+// ContextLimit is the longest conversation the installed model supports, in
+// tokens, or 0 when its file does not say.
+func (m Model) ContextLimit() int { return m.Design().Context }
 
 // HelperDir is OpenClose's own folder for files that help a model file the
 // user added, such as a picture reader it downloaded. It is in the data
@@ -309,7 +323,7 @@ const comfortableSpeed = 9.0 // tokens per second that feel responsive
 func Evaluate(m Model, hw hardware.Info) Fit {
 	const gib = float64(1 << 30)
 	size := float64(m.TotalSize())
-	need := size*1.08 + 0.8*gib // working memory for the conversation
+	need := (size-float64(m.OnDisk))*1.08 + 0.8*gib // working memory for the conversation
 	active := float64(m.ModelSize()) * m.ActiveFrac
 
 	ramBudget := float64(hw.RAM) * 0.6 // leave room for the user's other apps

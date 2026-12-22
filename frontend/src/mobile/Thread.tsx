@@ -4,6 +4,8 @@ import type { Action, Change, LibFile, Source } from "../lib/types";
 import { renderMarkdown } from "../lib/markdown";
 import { replyParts } from "../lib/reply";
 import { streamHtml } from "../lib/reveal";
+import { enlarge } from "../lib/enlarge";
+import { ReadReply } from "./Reader";
 import { call, type Live } from "./bridge";
 
 export type Picture = { id: string; name: string; caption?: string };
@@ -20,12 +22,12 @@ function Diff({change: c}: {change: Change}) {
 function Markdown({text, sources, live}: {text:string; sources?: Source[]; live:boolean}) {
   const node = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (live && node.current) streamHtml(node.current, renderMarkdown(text));
+    if (live && node.current) streamHtml(node.current, renderMarkdown(text, true));
   },[live,text]);
   return <div ref={node} className="md" dangerouslySetInnerHTML={live ? undefined : {__html:renderMarkdown(text)}}
     onClick={e => {
       const target = (e.target as Element).closest("a, [data-copy]");
-      if (!target) return;
+      if (!target) { enlarge(e.target as Element); return; }
       e.preventDefault();
       if (target.hasAttribute("data-copy")) {
         navigator.clipboard.writeText(target.parentElement?.querySelector("code")?.textContent ?? "");
@@ -45,12 +47,12 @@ function Attachment({file, zoom}: {file:LibFile; zoom:(p:Picture)=>void}) {
 }
 
 function Shot({s, zoom}:{s:NonNullable<Action["shot"]>; zoom:(p:Picture)=>void}) {
-  const p={id:s.file,name:"OpenClose-"+s.file+".png",caption:s.caption};
+  const p={id:s.file,name:s.name || "OpenClose-"+s.file+".png",caption:s.caption};
   return <figure>
     <button className="picture" onClick={()=>zoom(p)}>
       <img src={imageURL(p.id)} alt={s.caption || "Picture"} loading="lazy"/>
     </button>
-    {s.caption && <figcaption>{s.caption}</figcaption>}
+    {s.caption && <figcaption>{s.caption} {s.page && <button className="source" onClick={()=>call("open",{url:s.page})}>Source ↗</button>}</figcaption>}
   </figure>;
 }
 
@@ -100,6 +102,7 @@ export const Row = memo(function Row({m,live=false,thinking,zoom,redo,coding=fal
       {m.content && <button aria-label="Copy reply" onClick={()=>navigator.clipboard.writeText(m.content).then(()=>{
         setCopied(true);setTimeout(()=>setCopied(false),1400);
       })}>{copied?<ICheck/>:<ICopy/>}</button>}
+      {!!(m.content || m.actions?.length || m.files?.length || m.sources?.length) && <ReadReply message={m}/>}
       {redo && <button aria-label="Try again" onClick={redo}><IRedo/></button>}
       {m.stats && <small>{Math.round(m.stats.seconds)}s</small>}
     </div>}

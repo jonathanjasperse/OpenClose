@@ -93,6 +93,8 @@ type Action struct {
 type Shot struct {
 	File    string `json:"file"` // the library file's ID
 	Caption string `json:"caption,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Page    string `json:"page,omitempty"`
 	Width   int    `json:"width"`
 	Height  int    `json:"height"`
 }
@@ -136,6 +138,9 @@ type Chat struct {
 	ActiveSheet string    `json:"activeSheet,omitempty"`
 	SheetMode   bool      `json:"sheetMode,omitempty"`
 	LastTokens  int       `json:"lastTokens,omitempty"`
+	// MemoryIDs are the memories the AI had saved when this chat began, which
+	// are the ones it uses (see LearnedIDs). Null in chats from before that.
+	MemoryIDs []string `json:"memoryIds"`
 }
 
 type ChatSummary struct {
@@ -148,13 +153,20 @@ type ChatSummary struct {
 	Folder  string    `json:"folder,omitempty"` // the chat folder it is filed in
 }
 
-// ModelOptions are the advanced settings saved for one model. 0 means Auto.
-// KeyBits and ValueBits set the precision of the conversation memory's two
-// halves separately: 4, 8, 16 or 32.
+// ModelOptions are the advanced settings saved for one model. 0 or nothing
+// means Auto. KeyBits and ValueBits set the precision of the conversation
+// memory's two halves separately: 4, 8, 16 or 32.
 type ModelOptions struct {
-	Context   int `json:"context"`
-	KeyBits   int `json:"keyBits"`
-	ValueBits int `json:"valueBits"`
+	Context      int    `json:"context"`
+	KeyBits      int    `json:"keyBits"`
+	ValueBits    int    `json:"valueBits"`
+	Threads      int    `json:"threads,omitempty"`      // while writing
+	BatchThreads int    `json:"batchThreads,omitempty"` // while reading
+	Batch        int    `json:"batch,omitempty"`        // tokens read at a time
+	CacheMB      int    `json:"cacheMB,omitempty"`      // memory for earlier conversations; -1 is none
+	GPU          string `json:"gpu,omitempty"`          // "on" or "off"
+	MTP          string `json:"mtp,omitempty"`          // "off" leaves the MTP file unused
+	IdleMinutes  int    `json:"idleMinutes,omitempty"`  // unload after this long without use; -1 is never
 	// CacheBits is the older single setting for both halves. It is only read
 	// from existing settings files and moved into KeyBits and ValueBits.
 	CacheBits int `json:"cacheBits,omitempty"`
@@ -174,6 +186,8 @@ func upgradeModelOptions(m map[string]ModelOptions) {
 
 type Settings struct {
 	Models          map[string]ModelOptions `json:"modelOptions,omitempty"`
+	// Memories is the older single list. It is only read from existing
+	// settings files and moved into the chat and coding lists (memory.go).
 	Memories        []string                `json:"memories,omitempty"`
 	SandboxImage    string                  `json:"sandboxImage,omitempty"`
 	NoWebLibraries  bool                    `json:"noWebLibraries,omitempty"` // pages the AI tests may not load code libraries from the internet
@@ -192,6 +206,12 @@ type Settings struct {
 	// It is off until the user turns it on, so other chats aren't given tools
 	// they won't use.
 	PluginTesting bool `json:"pluginTesting,omitempty"`
+	// NoAutoMemory stops the AI saving things to the chat memory by itself.
+	NoAutoMemory bool `json:"noAutoMemory,omitempty"`
+	// PhoneScreen lets the paired phone see this computer's screen.
+	PhoneScreen bool `json:"phoneScreen,omitempty"`
+	// PhoneControl lets it use the mouse and keyboard too, while it is looking.
+	PhoneControl bool `json:"phoneControl,omitempty"`
 }
 
 type Store struct {
@@ -200,6 +220,7 @@ type Store struct {
 	settings Settings
 	library  []File
 	folders  chatFolders
+	memory   memoryFile
 }
 
 func Open() *Store {
@@ -223,6 +244,7 @@ func Open() *Store {
 		s.rebuildIndex()
 	}
 	s.loadFolders()
+	s.loadMemory()
 	return s
 }
 
@@ -242,7 +264,7 @@ func (s *Store) chatFile(id string) string {
 func (s *Store) rebuildIndex() {
 	entries, _ := os.ReadDir(paths.ChatsDir())
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || e.Name() == "index.json" || e.Name() == "folders.json" {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || e.Name() == "index.json" || e.Name() == "folders.json" || e.Name() == "memory.json" {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(paths.ChatsDir(), e.Name()))
@@ -340,6 +362,7 @@ func (s *Store) DeleteChat(id string) error {
 		delete(s.folders.Chats, id)
 		_ = s.saveFoldersLocked()
 	}
+	s.forgetChatLocked(id)
 	_ = os.RemoveAll(ContextDir(id))
 	return os.Remove(s.chatFile(id))
 }
@@ -464,9 +487,6 @@ func wipeDirs() []string {
 func (s *Store) Usage() Usage {
 	s.mu.Lock()
 	u := Usage{Chats: len(s.index)}
-	for _, m := range s.settings.Memories {
-		u.Bytes += int64(len(m))
-	}
 	u.Bytes += int64(len(s.settings.Name) + len(s.settings.AboutMe) + len(s.settings.SandboxImage))
 	for _, f := range s.library {
 		if _, err := os.Stat(f.Path); err == nil {
@@ -508,6 +528,7 @@ func (s *Store) Wipe() error {
 	s.index = map[string]ChatSummary{}
 	s.folders = chatFolders{Chats: map[string]string{}}
 	s.library = nil
+	s.memory = memoryFile{}
 	s.settings.Name, s.settings.AboutMe = "", ""
 	s.settings.Memories, s.settings.SandboxImage = nil, ""
 	if err := writeJSON(paths.SettingsFile(), s.settings); err != nil {

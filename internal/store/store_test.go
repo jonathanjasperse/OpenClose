@@ -38,11 +38,13 @@ func TestWipeKeepsModelsAndRemovesPersonalData(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.UpdateSettings(func(st *Settings) {
-		st.Memories = []string{"Use tabs"}
 		st.SandboxImage = "local"
 		st.Name, st.AboutMe, st.DefaultModel, st.WebSearch = "Sam", "likes short answers", "some-model", true
 	})
 
+	if _, err := s.AddMemory(false, "I teach music"); err != nil {
+		t.Fatal(err)
+	}
 	if u := s.Usage(); u.Chats != 1 || u.Files != 1 || u.Bytes == 0 {
 		t.Fatalf("usage before wipe = %+v", u)
 	}
@@ -51,7 +53,7 @@ func TestWipeKeepsModelsAndRemovesPersonalData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, p := range []string{upload, logFile, s.chatFile("c1"), ContextDir("c1"), s.libraryFile()} {
+	for _, p := range []string{upload, logFile, s.chatFile("c1"), ContextDir("c1"), s.libraryFile(), memoryPath()} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Errorf("%s should be gone (err=%v)", p, err)
 		}
@@ -66,7 +68,7 @@ func TestWipeKeepsModelsAndRemovesPersonalData(t *testing.T) {
 		t.Errorf("library after wipe: %v", got)
 	}
 	st := s.Settings()
-	if st.Name != "" || st.AboutMe != "" || len(st.Memories) != 0 || st.SandboxImage != "" {
+	if st.Name != "" || st.AboutMe != "" || len(s.Memories().Chat) != 0 || st.SandboxImage != "" {
 		t.Errorf("personal details should be cleared: %+v", st)
 	}
 	if st.DefaultModel != "some-model" || !st.WebSearch {

@@ -166,7 +166,8 @@ func (s *Server) Stream(ctx context.Context, r Request, onDelta func(Delta)) (Re
 	if r.SerialTools && len(r.Tools) > 0 {
 		body["parallel_tool_calls"] = false
 	}
-	if r.NoThinking || r.Effort == "off" {
+	// An omitted effort (including scheduled prompts) is off. Only explicit Auto uses the model default.
+	if r.NoThinking || r.Effort == "" || r.Effort == "off" {
 		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
 	}
 	if !r.NoThinking && (r.Effort == "low" || r.Effort == "medium" || r.Effort == "high") {
@@ -197,8 +198,8 @@ func (s *Server) Stream(ctx context.Context, r Request, onDelta func(Delta)) (Re
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		// Templates may explicitly reject a level. Retry only this pre-stream
 		// failure with the model's default, before any tools have been run.
-		if resp.StatusCode == 400 && r.Effort != "" && strings.Contains(strings.ToLower(string(b)), "reasoning_effort") {
-			r.Effort = ""
+		if resp.StatusCode == 400 && body["reasoning_effort"] != nil && strings.Contains(strings.ToLower(string(b)), "reasoning_effort") {
+			r.Effort = "auto"
 			return s.Stream(ctx, r, onDelta)
 		}
 		var e chunk

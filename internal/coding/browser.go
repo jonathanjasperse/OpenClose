@@ -111,6 +111,7 @@ type browser struct {
 	downloads map[string]*download // by the browser's name for each
 	finished  []*download          // downloads done since the model last looked
 	staged    int                  // files copied in for file pickers
+	cast      screencast           // pictures for the side panel, see watch.go
 	closed    chan struct{}
 }
 
@@ -469,12 +470,18 @@ func (b *browser) event(method string, params json.RawMessage) {
 		var p struct {
 			Frame struct {
 				ParentID string `json:"parentId"`
+				URL      string `json:"url"`
 			} `json:"frame"`
 		}
 		_ = json.Unmarshal(params, &p)
 		if p.Frame.ParentID != "" {
 			return // only the page itself counts, not frames in it
 		}
+		b.mu.Lock()
+		b.cast.url = p.Frame.URL
+		b.mu.Unlock()
+	case "Page.screencastFrame":
+		b.frame(params)
 	case "Page.fileChooserOpened":
 		b.mu.Lock()
 		b.picker = true

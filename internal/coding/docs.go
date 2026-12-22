@@ -154,10 +154,10 @@ func ArgsOf(schema map[string]any) []ArgDoc {
 }
 
 // CodingPrompt is the introduction coding mode adds to the system prompt,
-// as it would read for a reply with every tool this computer allows and one
-// project.
-func CodingPrompt() string {
-	s := Session{Permission: "yolo", Live: NewLive(), Vision: true, Packages: true, Plugins: true,
+// as it would read for a reply with every tool this computer allows, one
+// project and the user's shell.
+func CodingPrompt(shell Shell) string {
+	s := Session{Permission: "yolo", Live: NewLive(), Vision: true, Packages: true, Plugins: true, Shell: shell,
 		SendShot: func([]byte, string, string) (string, error) { return "", nil }}
 	// The projects of a real chat go after "Active projects:"; one is made
 	// up here to show where.

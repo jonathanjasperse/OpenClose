@@ -43,11 +43,26 @@ test("context slider moves finely, spaced by doublings", () => load(async (serve
   assert.deepEqual([4096, 131072, 40960, 1048576].map(shortLength), ["4K", "128K", "40K", "1M"]);
 }));
 
-test("home screen offers the spreadsheet and research ideas only", () => load(async (server) => {
+test("the other settings read well, and offer only what the computer has room for", () => load(async (server) => {
+  const o = await server.ssrLoadModule("/src/lib/modelOptions.ts");
+  const gb = 2 ** 30;
+  assert.deepEqual(o.cacheSizes(8 * gb), [0, -1, 512, 1024, 2048, 4096]);
+  assert.equal(o.cacheSizes(63 * gb).at(-1), 16384);
+  assert.deepEqual([-1, 512, 1024, 4608, 8192].map(o.cacheName), ["None", "512 MB", "1 GB", "4.5 GB", "8 GB"]);
+  assert.deepEqual([-1, 5, 60, 90, 240].map(o.idleName), ["Never", "5 minutes", "1 hour", "1.5 hours", "4 hours"]);
+  assert.deepEqual([true, false, "on", "off"].map(o.onOff), ["On", "Off", "On", "Off"]);
+  assert.equal(o.bitsName(16), "16 bit");
+  assert.equal(o.gigabytes(38.8 * gb), "39 GB");
+  // Every list starts with Auto.
+  for (const list of [o.CACHE_BITS, o.BATCHES, o.IDLE_MINUTES, o.cacheSizes(0)]) assert.equal(list[0], 0);
+}));
+
+test("home screen offers spreadsheet, research and coding shortcuts", () => load(async (server) => {
   const { Home, SUGGESTIONS } = await server.ssrLoadModule("/src/components/Home.tsx");
-  assert.deepEqual(SUGGESTIONS.map((s) => s.title), ["Make a spreadsheet", "Research a topic"]);
-  const html = renderToStaticMarkup(createElement(Home, { greeting: "Hello", onPick() {}, children: null }));
+  assert.deepEqual(SUGGESTIONS.map((s) => s.title), ["Make a spreadsheet", "Research a topic", "Code"]);
+  assert.equal(SUGGESTIONS[2].code, true);
+  const html = renderToStaticMarkup(createElement(Home, { onPick() {}, children: null }));
   assert.doesNotMatch(html, /Summarize/);
-  // The greeting glints; the lit copy is hidden from screen readers.
-  assert.match(html, /<h1><span class="glint">Hello<span class="glint-light" aria-hidden="true">Hello<\/span><\/span><\/h1>/);
+  // The title has a readable name, and the drawing over it is a picture only.
+  assert.match(html, /<h1 class="ascii-title" role="img" aria-label="OpenClose"><span>[^<]+<\/span><canvas><\/canvas><\/h1>/);
 }));
