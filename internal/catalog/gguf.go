@@ -43,6 +43,9 @@ var ggufSizes = map[uint32]int64{
 type Design struct {
 	Context int // longest conversation the model was trained for, in tokens
 	Layers  int // layers a graphics card can take a share of
+	// MTP is set when the file has a layer of its own that guesses the next
+	// words, so the model needs no separate MTP file.
+	MTP bool
 
 	Weights int64 // bytes of the model kept in memory while it runs
 	OnDisk  int64 // bytes of word tables the engine reads from the disk as needed
@@ -316,10 +319,13 @@ func (h ggufHeader) design(tensors []ggufTensor) Design {
 	if n, used := h.of("expert_count", 0, 0), h.of("expert_used_count", 0, 0); n > 0 && used > 0 && used < n {
 		share = float64(used) / float64(n)
 	}
-	separate := false
+	separate, guesses := false, false
 	for _, t := range tensors {
 		separate = separate || t.name == "output.weight"
+		guesses = guesses || strings.Contains(t.name, ".nextn.")
 	}
+	// Some files still name the layer after it was left out.
+	d.MTP = guesses && h.of("nextn_predict_layers", 0, 0) > 0
 	for _, t := range tensors {
 		switch {
 		case strings.HasPrefix(t.name, "per_layer_token_embd."):

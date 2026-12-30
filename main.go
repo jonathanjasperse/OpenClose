@@ -26,6 +26,11 @@ func main() {
 		runEditor(os.Args[2])
 		return
 	}
+	// So are the windows of a chat, a terminal or the browser (see popout.go).
+	if len(os.Args) == 2 && os.Args[1] == windowFlag {
+		runWindow()
+		return
+	}
 	app := NewApp()
 
 	err := wails.Run(&options.App{
@@ -40,10 +45,11 @@ func main() {
 		// native traffic lights on macOS.
 		Frameless: runtime.GOOS == "windows",
 		AssetServer: &assetserver.Options{
-			Assets:  assets,
-			Handler: app.fileHandler(),
+			Assets:     assets,
+			Handler:    app.fileHandler(),
+			Middleware: page(app.look),
 		},
-		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 255}, // matches --bg in app.css
+		BackgroundColour: app.look().background(),
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
 		DragAndDrop: &options.DragAndDrop{
@@ -59,17 +65,17 @@ func main() {
 				}
 			},
 		},
-		// Editor is bound here too so its methods get bindings; with no
-		// project they do nothing.
-		Bind: []interface{}{app, &Editor{}},
+		// Editor and Window are bound here too so their methods get bindings;
+		// in this window they do nothing.
+		Bind: []interface{}{app, &Editor{}, &Window{}},
 		Windows: &windows.Options{
-			Theme:                windows.Dark,
+			Theme:                app.look().windows(),
 			WebviewIsTransparent: false,
 			WindowIsTranslucent:  false,
 		},
 		Mac: &mac.Options{
 			TitleBar:   mac.TitleBarHiddenInset(),
-			Appearance: mac.NSAppearanceNameDarkAqua,
+			Appearance: app.look().mac(),
 			About: &mac.AboutInfo{
 				Title:   "OpenClose",
 				Message: "AI that runs on your own computer.\nBy Jonathan Jasperse.",

@@ -1,3 +1,4 @@
+import { AgentSection, AppsSection } from "./Agent";
 import { DocsSection } from "./Docs";
 import { MemorySection } from "./Memory";
 import { useEffect, useMemo, useState } from "react";
@@ -7,7 +8,7 @@ import { gb, memGB, size, when } from "../lib/format";
 import { GlowCard, Tip, Toggle } from "./Glow";
 import { IBrain, ICheck, IDownload, IExternal, IEye, IFolder, ILibrary, IPlus, ISave, ISearch, ITrash, IWarn, fileIcon } from "./Icons";
 import { Confirm } from "./Popover";
-import { DownloadBar, Power, hardwareLine } from "./Welcome";
+import { DownloadBar, Power, hardwareLine, pickName, withStrata } from "./Welcome";
 
 /* ------------------------------------------------------------------ Library */
 
@@ -60,7 +61,7 @@ export function LibraryPage({ onImage, onError }: { onImage: (src: string) => vo
                 </div>
                 <div className="info">
                   <b title={f.name}>{f.name}</b>
-                  <span>{f.origin === "created" ? "Made by AI" : "Shared by you"} · {size(f.size)} · {when(f.created)}</span>
+                  <span>{f.origin === "created" ? "Made by AI" : f.origin === "found" ? "Found by the agent" : "Shared by you"} · {size(f.size)} · {when(f.created)}</span>
                 </div>
                 <div className="acts">
                   <Tip tip="Open"><button className="icon-btn" onClick={() => act(api.openFile(f.id))} aria-label="Open"><IExternal size={16} /></button></Tip>
@@ -75,7 +76,7 @@ export function LibraryPage({ onImage, onError }: { onImage: (src: string) => vo
         )}
       </div>
       {confirm && (
-        <Confirm title="Delete this file?" body={<>“{confirm.name}” will be removed from your library{confirm.origin === "uploaded" ? " (your original file is not touched)" : ""}.</>}
+        <Confirm title="Delete this file?" body={<>“{confirm.name}” will be removed from your library{confirm.origin !== "created" ? " (your original file is not touched)" : ""}.</>}
           onCancel={() => setConfirm(null)}
           onConfirm={() => { act(api.deleteFile(confirm.id).then(load)); setConfirm(null); }} />
       )}
@@ -105,7 +106,7 @@ function Caution({ text }: { text: string }) {
 }
 
 export function ModelsPage({
-  models, hardware, downloads, defaultId, onDownload, onCancel, onDelete, onDefault, onAddOwn, onLoad, onHelper,
+  models, hardware, downloads, defaultId, onDownload, onCancel, onDelete, onDefault, onAddOwn, onLoad, onHelper, onStrata,
 }: {
   models: ModelInfo[]; hardware: Hardware; downloads: Record<string, DownloadProgress>; defaultId: string;
   onDownload: (id: string) => void; onCancel: (id: string) => void; onDelete: (id: string) => void; onDefault: (id: string) => void;
@@ -115,7 +116,13 @@ export function ModelsPage({
   /** Download a helper file offered for a model file the user added:
    *  "vision" for its picture reader, "draft" for its MTP file. */
   onHelper: (id: string, role: "vision" | "draft") => void;
+  /** Download Strata, the engine that is faster with this model here. */
+  onStrata: (id: string) => void;
 }) {
+  const faster = (m: ModelInfo) => !!m.strata && (
+    <button className="btn small primary" title="Strata is an engine made for models like this one on a graphics card like yours. Part of it is downloaded when the model first starts."
+      onClick={() => onStrata(m.model.id)}><IDownload size={14} /> Faster engine · {gb(m.strata)}</button>
+  );
   const [confirm, setConfirm] = useState<ModelInfo | null>(null);
   const [adding, setAdding] = useState(false);
   const g = (hardware.gpus ?? []).filter((x) => x.discrete).sort((a, b) => b.vram - a.vram)[0];
@@ -157,7 +164,8 @@ export function ModelsPage({
                     {m.model.vision && <SeesPictures />}
                     {m.note && !m.installed && <Caution text={m.note} />}
                     {repo && <HuggingFace repo={repo} />}
-                    {m.recommended && <span className="pill accent">Recommended</span>}
+                    {(m.recommended || m.forCoding) && <span className="pill accent">{pickName(m)}</span>}
+                    {m.model.terms && <Tip tip={m.model.terms}><span className="pill" aria-label={`License terms: ${m.model.terms}`}>License terms</span></Tip>}
                     {m.installed && <span className="pill green">Installed</span>}
                     {isDefault && m.installed && <span className="pill">Default</span>}
                   </div>
@@ -165,8 +173,14 @@ export function ModelsPage({
                 </div>
                 <div className="tile-foot">
                   <Power tier={m.model.tier} />
-                  {m.installed ? (
+                  {m.installed && m.strata && downloading ? (
+                    <div>
+                      <DownloadBar p={p} />
+                      <button className="btn ghost small" style={{ marginTop: 6 }} onClick={() => onCancel(m.model.id)}>Cancel</button>
+                    </div>
+                  ) : m.installed ? (
                     <>
+                      {faster(m)}
                       <button className="btn small" onClick={() => onLoad(m.model.id)}>Load with settings…</button>
                       <div className="tile-pair">
                         {!isDefault && <button className="btn small" onClick={() => onDefault(m.model.id)}><ICheck size={14} /> Use by default</button>}
@@ -179,9 +193,12 @@ export function ModelsPage({
                       <button className="btn ghost small" style={{ marginTop: 6 }} onClick={() => onCancel(m.model.id)}>Cancel</button>
                     </div>
                   ) : (
-                    <button className={`btn small ${m.recommended ? "primary" : ""}`} disabled={!m.enoughDisk} onClick={() => onDownload(m.model.id)}>
-                      <IDownload size={14} /> Download
-                    </button>
+                    <>
+                      {m.strata && <div className="tile-offer">{withStrata(m.strata)}</div>}
+                      <button className={`btn small ${m.recommended || m.forCoding ? "primary" : ""}`} disabled={!m.enoughDisk} onClick={() => onDownload(m.model.id)}>
+                        <IDownload size={14} /> Download
+                      </button>
+                    </>
                   )}
                 </div>
               </GlowCard>
@@ -200,6 +217,7 @@ export function ModelsPage({
               const speedUp = m.installed ? m.model.speedUp : undefined;
               const p = downloads[m.model.id];
               const fetching = m.downloading || p?.state === "downloading";
+              const offers = reader || speedUp || m.installed && m.strata;
               return (
                 <GlowCard key={m.model.id} className="model-tile">
                   <div className="tile-head">
@@ -212,19 +230,20 @@ export function ModelsPage({
                       {m.installed && m.note && <Caution text={m.note} />}
                       {isDefault && m.installed && <span className="pill">Default</span>}
                     </div>
-                    {(reader || speedUp) && p?.state === "error" && <div className="note"><IWarn size={14} /> {p.error}</div>}
+                    {offers && p?.state === "error" && <div className="note"><IWarn size={14} /> {p.error}</div>}
                   </div>
                   <div className="tile-foot">
-                    {(reader || speedUp) && (fetching ? (
+                    {offers && (fetching ? (
                       <div>
                         <DownloadBar p={p} />
                         <button className="btn ghost small" style={{ marginTop: 6 }} onClick={() => onCancel(m.model.id)}>Cancel</button>
                       </div>
                     ) : (
                       <>
-                        <div className="tile-offer">Files made for {(reader ?? speedUp)!.from}:</div>
+                        {(reader || speedUp) && <div className="tile-offer">Files made for {(reader ?? speedUp)!.from}:</div>}
                         {reader && <button className="btn small primary" onClick={() => onHelper(m.model.id, "vision")}><IDownload size={14} /> Let it see pictures · {size(reader.file.size)}</button>}
                         {speedUp && <button className="btn small primary" title="Multi-token prediction: lets the model write several words at a time, so replies come faster" onClick={() => onHelper(m.model.id, "draft")}><IDownload size={14} /> MTP file · {size(speedUp.file.size)}</button>}
+                        {faster(m)}
                       </>
                     ))}
                     {m.installed && <button className="btn small" onClick={() => onLoad(m.model.id)}>Load with settings…</button>}
@@ -290,7 +309,7 @@ function PhoneSection({ settings, save, onError }: { settings: Settings; save: (
     <div className="card">
       <div className="setting">
         <div><div className="t">Private access over Tailscale</div>
-          <div className="d">Connect both devices to the same Tailscale network. One paired phone can read chats and files, choose project folders, send prompts and approve changes while OpenClose is running.</div>
+          <div className="d">Connect both devices to the same Tailscale network. One paired phone can read chats and files, choose project folders, send prompts and approve changes while OpenClose is running. For the sources of a reply, the phone shows website icons, which this computer downloads from those websites.</div>
         </div>
         <button className="btn small" disabled={busy || !phone} onClick={change}>{enabled ? "Turn off and forget" : "Pair phone"}</button>
       </div>
@@ -313,6 +332,40 @@ function PhoneSection({ settings, save, onError }: { settings: Settings; save: (
           <div className="d">Lets the paired phone use the mouse and keyboard in every program here, as if someone were sitting at this computer. Anyone holding the phone while it is unlocked can do the same, so keep a screen lock on it.</div></div>
         <Toggle on={!!settings.phoneControl} onChange={(v) => save({ phoneControl: v })} label="Control this computer from your phone" />
       </div>}
+      {enabled && <StorageSetting onError={onError} />}
+    </div>
+  </div>;
+}
+
+/** The folder that Drive on the phone keeps its files in. */
+const room = (bytes: number) => bytes >= 9.995e11 ? (bytes / 1e12).toFixed(1) + " TB" : gb(bytes);
+
+function StorageSetting({ onError }: { onError: (message: string) => void }) {
+  const [drive, setDrive] = useState<Awaited<ReturnType<typeof api.driveStatus>>>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    // The phone can choose the folder too, so this keeps up with it.
+    const refresh = () => api.driveStatus().then((d) => { if (mounted) setDrive(d); });
+    refresh();
+    const timer = setInterval(refresh, 4000);
+    return () => { mounted = false; clearInterval(timer); };
+  }, []);
+  async function change(act: () => ReturnType<typeof api.driveStatus>) {
+    setBusy(true);
+    try { setDrive(await act()); } catch (e) { onError(errText(e)); }
+    finally { setBusy(false); }
+  }
+  return <div className="setting">
+    <div style={{ minWidth: 0 }}><div className="t">Storage</div>
+      <div className="d">The folder Drive uses at the bottom of the phone app. The paired phone can open, add, edit and delete files in it from anywhere, and nothing goes through a cloud service. Deleted files wait in Drive's trash, in a hidden folder inside this one.</div>
+      {drive?.folder && <div className="d" style={{ userSelect: "text", overflowWrap: "anywhere" }}><b>{drive.folder}</b>{" · "}
+        {drive.missing ? "This folder can't be opened. Connect the disk it is on, or choose another folder." : drive.total ? `${room(drive.free)} free of ${room(drive.total)}` : ""}</div>}
+    </div>
+    <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+      {drive?.folder && <button className="btn small ghost" disabled={busy} title="Your files stay where they are" onClick={() => change(api.forgetDriveFolder)}>Stop using</button>}
+      {drive?.folder && !drive.missing && <button className="btn small" onClick={() => api.openDriveFolder().catch((e) => onError(errText(e)))}>Open</button>}
+      <button className="btn small" disabled={busy || !drive} onClick={() => change(api.chooseDriveFolder)}>{drive?.folder ? "Change…" : "Choose folder…"}</button>
     </div>
   </div>;
 }
@@ -349,6 +402,16 @@ export function SettingsPage({
           </div>
         </div>
 
+        <div className="section">
+          <span className="label">Look</span>
+          <div className="card">
+            <div className="setting">
+              <div><div className="t">Light mode</div><div className="d">Dark text on a light background, in every OpenClose window. The sun or moon in the title bar switches it too. The phone app has its own switch.</div></div>
+              <Toggle on={s.theme === "light"} onChange={(v) => save({ theme: v ? "light" : "" })} label="Light mode" />
+            </div>
+          </div>
+        </div>
+
         <MemorySection settings={s} save={save} onError={onError} />
 
         <div className="section">
@@ -363,6 +426,10 @@ export function SettingsPage({
               <Toggle on={!s.noPackageDownloads} onChange={(v) => save({ noPackageDownloads: !v })} label="Let commands download packages and tools" />
             </div>
             <div className="setting">
+              <div><div className="t">Let the AI search the web</div><div className="d">While it codes, the AI can look up how a library works or what an error means. It writes the search words itself and is told to keep your code and passwords out of them. Search engines see those words, and OpenClose downloads the best pages for the AI to read. You see each search in the reply. Web search in the message box is the same switch.</div></div>
+              <Toggle on={!s.noCodingSearch} onChange={(v) => save({ noCodingSearch: !v })} label="Let the AI search the web" />
+            </div>
+            <div className="setting">
               <div><div className="t">Audio plugin testing</div><div className="d">For people making audio plugins, the effects and instruments music programs use. The AI can load the plugins it builds in REAPER, out of sight, play test sounds through them, listen to what comes out and try their windows. You need REAPER installed, and its own license terms apply. Works on Windows for now. Leave it off otherwise, so the AI isn't given tools it won't use.</div></div>
               <Toggle on={!!s.pluginTesting} onChange={(v) => save({ pluginTesting: v })} label="Audio plugin testing" />
             </div>
@@ -373,6 +440,9 @@ export function SettingsPage({
             </div>
           </div>
         </div>
+
+        <AgentSection settings={s} save={save} onError={onError} />
+        <AppsSection settings={s} save={save} />
 
         <div className="section">
           <span className="label">Answers</span>
@@ -400,7 +470,7 @@ export function SettingsPage({
           <span className="label">Web search</span>
           <div className="card">
             <div className="setting">
-              <div><div className="t">Search the web by default</div><div className="d">When on, new questions are looked up on the web and every source is cited, and the AI can show pictures it finds online. Searches go through a search service built into OpenClose — no account or key needed.</div></div>
+              <div><div className="t">Search the web by default</div><div className="d">When on, new questions in chats are looked up on the web and every source is cited, and the AI can show pictures it finds online. Searches go through a search service built into OpenClose — no account or key needed.</div></div>
               <Toggle on={s.webSearch} onChange={(v) => save({ webSearch: v })} label="Search the web by default" />
             </div>
             {advanced ? (
@@ -482,7 +552,7 @@ export function DataPage({ onDeleted, onError }: { onDeleted: () => void; onErro
             <div className="setting"><div><div className="t">Your chats</div><div className="d">Every conversation, including pinned ones.</div></div></div>
             <div className="setting"><div><div className="t">Your files</div><div className="d">Your Library, the list of project folders and their undo history, and the copies made when the AI tests a project. The project folders and the files in them stay as they are.</div></div></div>
             <div className="setting"><div><div className="t">Scheduled messages</div><div className="d">All of them, including ones that haven't run yet.</div></div></div>
-            <div className="setting"><div><div className="t">Logs and saved details</div><div className="d">Activity logs, saved memories, your name and notes in Settings.</div></div></div>
+            <div className="setting"><div><div className="t">Logs and saved details</div><div className="d">Activity logs, saved memories, skills, your name and notes in Settings.</div></div></div>
           </div>
         </div>
 

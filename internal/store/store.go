@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,7 +35,7 @@ type File struct {
 	Size     int64     `json:"size"`
 	Created  time.Time `json:"created"`
 	ChatID   string    `json:"chatId,omitempty"`
-	Origin   string    `json:"origin"` // uploaded or created
+	Origin   string    `json:"origin"` // uploaded, created, or found on this computer by the AI
 	Preview  string    `json:"preview,omitempty"`
 	Sheets   int       `json:"sheets,omitempty"`
 	Rows     int       `json:"rows,omitempty"`
@@ -120,10 +122,17 @@ type Message struct {
 	Created       time.Time `json:"created"`
 	Compacted     bool      `json:"compacted,omitempty"` // covered by the summary
 	Notice        string    `json:"notice,omitempty"`    // plain-language note shown under a reply
+	// Skills are the names of the skills the user chose for this message, or
+	// that this reply used.
+	Skills []string `json:"skills,omitempty"`
+	// Auto is a message the app wrote to go on with a goal (chat/goals.go). It
+	// is never taken for the user's own words.
+	Auto bool `json:"auto,omitempty"`
 }
 
 type Chat struct {
 	Coding      bool      `json:"coding,omitempty"`
+	Agent       bool      `json:"agent,omitempty"`
 	Folders     []string  `json:"folders,omitempty"`
 	Compactions int       `json:"compactions,omitempty"`
 	LastLimit   int       `json:"lastLimit,omitempty"`
@@ -141,16 +150,36 @@ type Chat struct {
 	// MemoryIDs are the memories the AI had saved when this chat began, which
 	// are the ones it uses (see LearnedIDs). Null in chats from before that.
 	MemoryIDs []string `json:"memoryIds"`
+	// SkillList is the list of skills this chat began with, SkillsAt is the
+	// message that told of a later one, if any, and SkillsSum stands for what
+	// that one said (see chat/skills.go).
+	SkillList string `json:"skillList,omitempty"`
+	SkillsAt  string `json:"skillsAt,omitempty"`
+	SkillsSum string `json:"skillsSum,omitempty"`
+	// Day is the date the start of the prompt gives, and DayAt the message that
+	// told of a later one, DayTold, if any (see chat/prompt.go).
+	Day     string `json:"day,omitempty"`
+	DayAt   string `json:"dayAt,omitempty"`
+	DayTold string `json:"dayTold,omitempty"`
+	// CanSearch says that this coding chat's tools include web search. It stays
+	// listed when the user switches that off, and then only says so.
+	CanSearch bool `json:"canSearch,omitempty"`
+	// Effort is how hard the AI thinks in this chat. A new chat starts with
+	// the one its first message was sent with, and then only SetEffort
+	// changes it.
+	Effort string `json:"effort,omitempty"`
 }
 
 type ChatSummary struct {
 	Coding  bool      `json:"coding,omitempty"`
+	Agent   bool      `json:"agent,omitempty"`
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
 	Updated time.Time `json:"updated"`
 	Pinned  bool      `json:"pinned"`
 	Preview string    `json:"preview"`
 	Folder  string    `json:"folder,omitempty"` // the chat folder it is filed in
+	Effort  string    `json:"effort,omitempty"`
 }
 
 // ModelOptions are the advanced settings saved for one model. 0 or nothing
@@ -165,8 +194,9 @@ type ModelOptions struct {
 	Batch        int    `json:"batch,omitempty"`        // tokens read at a time
 	CacheMB      int    `json:"cacheMB,omitempty"`      // memory for earlier conversations; -1 is none
 	GPU          string `json:"gpu,omitempty"`          // "on" or "off"
-	MTP          string `json:"mtp,omitempty"`          // "off" leaves the MTP file unused
+	MTP          string `json:"mtp,omitempty"`          // "off" writes one word at a time
 	IdleMinutes  int    `json:"idleMinutes,omitempty"`  // unload after this long without use; -1 is never
+	Engine       string `json:"engine,omitempty"`       // "llama" or "strata"
 	// CacheBits is the older single setting for both halves. It is only read
 	// from existing settings files and moved into KeyBits and ValueBits.
 	CacheBits int `json:"cacheBits,omitempty"`
@@ -185,20 +215,20 @@ func upgradeModelOptions(m map[string]ModelOptions) {
 }
 
 type Settings struct {
-	Models          map[string]ModelOptions `json:"modelOptions,omitempty"`
+	Models map[string]ModelOptions `json:"modelOptions,omitempty"`
 	// Memories is the older single list. It is only read from existing
 	// settings files and moved into the chat and coding lists (memory.go).
-	Memories        []string                `json:"memories,omitempty"`
-	SandboxImage    string                  `json:"sandboxImage,omitempty"`
-	NoWebLibraries  bool                    `json:"noWebLibraries,omitempty"` // pages the AI tests may not load code libraries from the internet
-	DefaultModel    string                  `json:"defaultModel"`
-	WebSearch       bool                    `json:"webSearch"`
-	Name            string                  `json:"name"`
-	AboutMe         string                  `json:"aboutMe"`
-	SearchURL       string                  `json:"searchUrl,omitempty"`
-	ShowThinking    bool                    `json:"showThinking"`
-	SystemPromptOff bool                    `json:"systemPromptOff"`
-	OnboardingDone  bool                    `json:"onboardingDone"`
+	Memories        []string `json:"memories,omitempty"`
+	SandboxImage    string   `json:"sandboxImage,omitempty"`
+	NoWebLibraries  bool     `json:"noWebLibraries,omitempty"` // pages the AI tests may not load code libraries from the internet
+	DefaultModel    string   `json:"defaultModel"`
+	WebSearch       bool     `json:"webSearch"`
+	Name            string   `json:"name"`
+	AboutMe         string   `json:"aboutMe"`
+	SearchURL       string   `json:"searchUrl,omitempty"`
+	ShowThinking    bool     `json:"showThinking"`
+	SystemPromptOff bool     `json:"systemPromptOff"`
+	OnboardingDone  bool     `json:"onboardingDone"`
 	// NoPackageDownloads keeps the commands the AI runs from downloading
 	// packages and tools from package sites.
 	NoPackageDownloads bool `json:"noPackageDownloads,omitempty"`
@@ -206,8 +236,23 @@ type Settings struct {
 	// It is off until the user turns it on, so other chats aren't given tools
 	// they won't use.
 	PluginTesting bool `json:"pluginTesting,omitempty"`
+	// AppControl lets the AI use the apps on this computer, each once the user
+	// has allowed it in that chat. It is off until the user turns it on here:
+	// neither the AI nor the phone can.
+	AppControl bool `json:"appControl,omitempty"`
 	// NoAutoMemory stops the AI saving things to the chat memory by itself.
 	NoAutoMemory bool `json:"noAutoMemory,omitempty"`
+	// NoAutoSkills stops the AI writing and changing skills by itself.
+	NoAutoSkills bool `json:"noAutoSkills,omitempty"`
+	// NoCodingSearch keeps the AI from searching the web while it codes.
+	NoCodingSearch bool `json:"noCodingSearch,omitempty"`
+	// NoAgentSearch keeps the AI from searching the web in agent mode.
+	NoAgentSearch bool `json:"noAgentSearch,omitempty"`
+	// MailContacts lets the AI email people in the contacts without asking.
+	// It is off until the user turns it on.
+	MailContacts bool `json:"mailContacts,omitempty"`
+	// Theme is "light", or empty for the dark look.
+	Theme string `json:"theme,omitempty"`
 	// PhoneScreen lets the paired phone see this computer's screen.
 	PhoneScreen bool `json:"phoneScreen,omitempty"`
 	// PhoneControl lets it use the mouse and keyboard too, while it is looking.
@@ -221,6 +266,9 @@ type Store struct {
 	library  []File
 	folders  chatFolders
 	memory   memoryFile
+	skills   skillFile
+	contacts []Contact
+	goals    map[string]Goal
 	ran      ranCommands
 }
 
@@ -246,6 +294,9 @@ func Open() *Store {
 	}
 	s.loadFolders()
 	s.loadMemory()
+	s.loadSkills()
+	s.loadContacts()
+	s.loadGoals()
 	s.loadRan()
 	return s
 }
@@ -263,10 +314,13 @@ func (s *Store) chatFile(id string) string {
 	return filepath.Join(paths.ChatsDir(), id+".json")
 }
 
+// notChats are the files in the chats folder that aren't a chat.
+var notChats = []string{"index.json", "folders.json", "memory.json", "ran.json", "skills.json", "contacts.json", "goals.json", "gmail.json"}
+
 func (s *Store) rebuildIndex() {
 	entries, _ := os.ReadDir(paths.ChatsDir())
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || e.Name() == "index.json" || e.Name() == "folders.json" || e.Name() == "memory.json" || e.Name() == "ran.json" {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || slices.Contains(notChats, e.Name()) {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(paths.ChatsDir(), e.Name()))
@@ -293,7 +347,7 @@ func summarize(c Chat) ChatSummary {
 	if len([]rune(preview)) > 90 {
 		preview = string([]rune(preview)[:90]) + "…"
 	}
-	return ChatSummary{Coding: c.Coding, ID: c.ID, Title: c.Title, Updated: c.Updated, Pinned: c.Pinned, Preview: preview}
+	return ChatSummary{Coding: c.Coding, Agent: c.Agent, ID: c.ID, Title: c.Title, Updated: c.Updated, Pinned: c.Pinned, Preview: preview, Effort: c.Effort}
 }
 
 func writeJSON(path string, v any) error {
@@ -347,12 +401,40 @@ func (s *Store) GetChat(id string) (Chat, error) {
 func (s *Store) SaveChat(c Chat) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A reply saves the chat it read when it began. The user may have chosen
+	// another thinking level since.
+	if e := s.index[c.ID].Effort; e != "" {
+		c.Effort = e
+	}
+	return s.saveChatLocked(c)
+}
+
+func (s *Store) saveChatLocked(c Chat) error {
 	if err := writeJSON(s.chatFile(c.ID), c); err != nil {
 		return err
 	}
 	s.index[c.ID] = summarize(c)
 	s.saveIndexLocked()
 	return nil
+}
+
+// SetEffort changes how hard the AI thinks in a chat.
+func (s *Store) SetEffort(id, effort string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.GetChat(id)
+	if err != nil {
+		return err
+	}
+	c.Effort = effort
+	return s.saveChatLocked(c)
+}
+
+// Effort is how hard the AI thinks in a chat, or "" when that was never set.
+func (s *Store) Effort(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.index[id].Effort
 }
 
 func (s *Store) DeleteChat(id string) error {
@@ -366,8 +448,17 @@ func (s *Store) DeleteChat(id string) error {
 	}
 	s.forgetChatLocked(id)
 	s.forgetRanLocked(id)
+	s.dropGoalLocked(id)
 	_ = os.RemoveAll(ContextDir(id))
 	return os.Remove(s.chatFile(id))
+}
+
+// HasChat reports whether there is a chat with this ID.
+func (s *Store) HasChat(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.index[id]
+	return ok
 }
 
 // SearchChats finds chats whose title or messages contain the query.
@@ -532,8 +623,11 @@ func (s *Store) Wipe() error {
 	s.folders = chatFolders{Chats: map[string]string{}}
 	s.library = nil
 	s.memory = memoryFile{}
+	s.skills = skillFile{}
+	s.contacts, s.goals = nil, nil
 	s.ran = nil
 	s.settings.Name, s.settings.AboutMe = "", ""
+	s.settings.MailContacts = false
 	s.settings.Memories, s.settings.SandboxImage = nil, ""
 	if err := writeJSON(paths.SettingsFile(), s.settings); err != nil {
 		errs = append(errs, err)
@@ -574,6 +668,7 @@ type ChatFolder struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
 	Coding  bool      `json:"coding,omitempty"` // a folder for Coding mode chats
+	Agent   bool      `json:"agent,omitempty"`  // or for Agent mode ones
 	Created time.Time `json:"created"`
 }
 
@@ -611,7 +706,7 @@ func (s *Store) separateFoldersLocked() bool {
 	for chatID, folder := range s.folders.Chats {
 		if c, ok := s.index[chatID]; ok && c.Coding {
 			coding[folder] = true
-		} else if ok {
+		} else if ok && !c.Agent { // agent chats came after modes had their own
 			chat[folder] = true
 		}
 	}
@@ -655,11 +750,21 @@ func (s *Store) saveFoldersLocked() error {
 func (s *Store) folderOfLocked(c ChatSummary) string {
 	id := s.folders.Chats[c.ID]
 	for _, f := range s.folders.Folders {
-		if f.ID == id && f.Coding == c.Coding {
+		if f.ID == id && f.Coding == c.Coding && f.Agent == c.Agent {
 			return id
 		}
 	}
 	return ""
+}
+
+func modeName(coding, agent bool) string {
+	switch {
+	case coding:
+		return "Coding"
+	case agent:
+		return "Agent"
+	}
+	return "Chat"
 }
 
 // folderName tidies a folder name: one line, not too long, never empty.
@@ -683,12 +788,12 @@ func (s *Store) ChatFolders() []ChatFolder {
 	return list
 }
 
-// CreateChatFolder makes a folder for Chat mode, or for Coding mode when
-// coding is true.
-func (s *Store) CreateChatFolder(name string, coding bool) (ChatFolder, error) {
+// CreateChatFolder makes a folder for the chats of a mode: chat, coding or
+// agent.
+func (s *Store) CreateChatFolder(name, mode string) (ChatFolder, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := ChatFolder{ID: NewID(), Name: folderName(name), Coding: coding, Created: time.Now()}
+	f := ChatFolder{ID: NewID(), Name: folderName(name), Coding: mode == "coding", Agent: mode == "agent", Created: time.Now()}
 	s.folders.Folders = append(s.folders.Folders, f)
 	return f, s.saveFoldersLocked()
 }
@@ -739,11 +844,8 @@ func (s *Store) FileChat(chatID, folderID string) error {
 	}
 	for _, f := range s.folders.Folders {
 		if f.ID == folderID {
-			if f.Coding != c.Coding {
-				if f.Coding {
-					return errors.New("That folder is for Coding chats. Choose a folder made in Chat mode.")
-				}
-				return errors.New("That folder is for Chat mode. Choose a folder made in Coding mode.")
+			if f.Coding != c.Coding || f.Agent != c.Agent {
+				return fmt.Errorf("That folder is for %s mode. Choose a folder made in %s mode.", modeName(f.Coding, f.Agent), modeName(c.Coding, c.Agent))
 			}
 			s.folders.Chats[chatID] = folderID
 			return s.saveFoldersLocked()

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import { editorApi, errText, on, win } from "../lib/api";
 import { size } from "../lib/format";
 import { languageOfPath } from "../lib/highlight";
+import { setTheme } from "../lib/theme";
 import { buildTree, filterTree, markMatch, parentsOf, type TreeNode } from "../lib/tree";
 import type { EditorInfo, FileView, SearchHit } from "../lib/types";
 import { CodeArea, type CodeHandle, type CodeReveal } from "./CodeArea";
@@ -339,7 +340,10 @@ export function EditorWindow() {
       }
     };
     const id = setInterval(() => check(false), 3000);
-    const focus = () => check(true);
+    const focus = () => {
+      check(true);
+      editorApi.light().then((light) => setTheme(light ? "light" : "")).catch(() => {});
+    };
     window.addEventListener("focus", focus);
     return () => { clearInterval(id); window.removeEventListener("focus", focus); };
   }, [loadTree, load]);

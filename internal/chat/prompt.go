@@ -3,6 +3,7 @@ package chat
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,9 @@ const visuals = "- When a picture explains something better than words, draw it 
 	"- For a bar chart, use a ```chart block with one Label | number per line.\n"
 
 func systemPrompt(st store.Settings, mem store.Recall, chat *store.Chat, sheetMode bool) string {
+	if chat.Agent {
+		return agentPrompt(st, mem, chat)
+	}
 	// "Turn off the system prompt" applies to normal questions only: spreadsheet
 	// mode still needs the instructions that let it build real Excel files.
 	if st.SystemPromptOff && !sheetMode && !chat.Coding {
@@ -27,7 +31,7 @@ func systemPrompt(st store.Settings, mem store.Recall, chat *store.Chat, sheetMo
 	// do, such as writing Markdown. Coding mode adds its own introduction
 	// (coding.Session.Instructions).
 	var b strings.Builder
-	fmt.Fprintf(&b, "Today is %s.\n", time.Now().Format("Monday, January 2, 2006"))
+	fmt.Fprintf(&b, "Today is %s.\n", dateOf(chat.Day))
 	if n := strings.TrimSpace(st.Name); n != "" {
 		fmt.Fprintf(&b, "The user's name is %s.\n", n)
 	}
@@ -43,28 +47,71 @@ func systemPrompt(st store.Settings, mem store.Recall, chat *store.Chat, sheetMo
 	if !chat.Coding && !sheetMode {
 		b.WriteString(visuals)
 	}
-	// After the app's own rules, so the model can tell the two apart.
+	writeMemory(&b, mem)
+	writeSummary(&b, chat)
+	if sheetMode {
+		b.WriteString(sheetInstructions)
+	}
+	return b.String()
+}
+
+const (
+	dayFormat  = "2006-01-02"
+	longFormat = "Monday, January 2, 2006"
+)
+
+// dateOf writes out a chat's day, or today's date for a chat without one.
+func dateOf(day string) string {
+	t, err := time.ParseInLocation(dayFormat, day, time.Local)
+	if err != nil {
+		t = time.Now()
+	}
+	return t.Format(longFormat)
+}
+
+// newDay keeps the date a chat began with at the start of its prompt, so that
+// the engine can reuse what it has read. With today's date there, a chat went
+// on the next day only after the engine had read all of it again, which takes
+// a processor minutes. So a new day is told with the message it comes with.
+func newDay(chat *store.Chat, userIdx int, now time.Time) string {
+	today := now.Format(dayFormat)
+	if userIdx == 0 || chat.Day == "" {
+		chat.Day = today
+	}
+	told := chat.Day
+	if slices.ContainsFunc(chat.Messages[:userIdx], func(m store.Message) bool { return m.ID == chat.DayAt && !m.Compacted }) {
+		told = chat.DayTold
+	}
+	if told == today {
+		return ""
+	}
+	chat.DayAt, chat.DayTold = chat.Messages[userIdx].ID, today
+	return "\n\n[Note from the app: today is now " + now.Format(longFormat) + ".]"
+}
+
+// writeMemory comes after the app's own rules, so the model can tell the two
+// apart.
+func writeMemory(b *strings.Builder, mem store.Recall) {
 	if len(mem.Notes) > 0 {
 		b.WriteString("\nSaved preferences (follow unless the current request says otherwise):\n")
 		for _, v := range mem.Notes {
-			fmt.Fprintf(&b, "- %s\n", v)
+			fmt.Fprintf(b, "- %s\n", v)
 		}
 	}
 	if len(mem.Learned) > 0 {
 		b.WriteString("\nWhat you remember about the user from earlier chats (use it only where it helps, and don't list it back; the current message comes first if they disagree):\n")
 		for _, v := range mem.Learned {
-			fmt.Fprintf(&b, "- %s\n", v)
+			fmt.Fprintf(b, "- %s\n", v)
 		}
 	}
+}
+
+func writeSummary(b *strings.Builder, chat *store.Chat) {
 	if s := strings.TrimSpace(chat.Summary); s != "" {
 		b.WriteString("\nSummary of the earlier part of this conversation (older messages were condensed to save memory):\n")
 		b.WriteString(s)
 		b.WriteString("\n")
 	}
-	if sheetMode {
-		b.WriteString(sheetInstructions)
-	}
-	return b.String()
 }
 
 const sheetInstructions = "\nSPREADSHEETS\n" +

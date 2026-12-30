@@ -73,6 +73,10 @@ func (e *Editor) EditorInfo() (EditorInfo, error) {
 }
 
 // ProjectTree lists the project's files and folders.
+// LightLook reports whether the user has the light look on. The window asks
+// each time it comes to the front, as it hears nothing from the main one.
+func (e *Editor) LightLook() bool { return bool(savedLook()) }
+
 func (e *Editor) ProjectTree() (coding.Tree, error) {
 	id, err := e.id()
 	if err != nil {
@@ -198,15 +202,19 @@ func (e *Editor) beforeClose(ctx context.Context) bool {
 // front brings the window forward when the editor is opened again for the
 // same project.
 func (e *Editor) front() {
-	if e.ctx == nil {
-		return
+	if e.ctx != nil {
+		bringForward(e.ctx)
 	}
-	wr.WindowUnminimise(e.ctx)
-	wr.WindowShow(e.ctx)
+}
+
+// bringForward puts this program's window in front of the others.
+func bringForward(ctx context.Context) {
+	wr.WindowUnminimise(ctx)
+	wr.WindowShow(ctx)
 	// Windows lets only the program in front take the focus, so lift the
 	// window over the others for a moment instead.
-	wr.WindowSetAlwaysOnTop(e.ctx, true)
-	wr.WindowSetAlwaysOnTop(e.ctx, false)
+	wr.WindowSetAlwaysOnTop(ctx, true)
+	wr.WindowSetAlwaysOnTop(ctx, false)
 }
 
 // runEditor runs the editor window for a project until the user closes it.
@@ -218,6 +226,7 @@ func runEditor(id string) {
 			title = f.Name + " — OpenClose"
 		}
 	}
+	light := savedLook()
 	err := wails.Run(&options.App{
 		Title:     title,
 		Width:     1200,
@@ -226,9 +235,10 @@ func runEditor(id string) {
 		MinHeight: 420,
 		Frameless: runtime.GOOS == "windows", // like the main window
 		AssetServer: &assetserver.Options{
-			Assets: assets,
+			Assets:     assets,
+			Middleware: page(savedLook),
 		},
-		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 255}, // matches --bg in app.css
+		BackgroundColour: light.background(),
 		OnStartup:        func(ctx context.Context) { ed.ctx = ctx },
 		OnBeforeClose:    ed.beforeClose,
 		// One window per project: opening it again brings it forward.
@@ -237,10 +247,10 @@ func runEditor(id string) {
 			OnSecondInstanceLaunch: func(options.SecondInstanceData) { ed.front() },
 		},
 		Bind:    []interface{}{ed},
-		Windows: &windows.Options{Theme: windows.Dark},
+		Windows: &windows.Options{Theme: light.windows()},
 		Mac: &mac.Options{
 			TitleBar:   mac.TitleBarHiddenInset(),
-			Appearance: mac.NSAppearanceNameDarkAqua,
+			Appearance: light.mac(),
 		},
 	})
 	if err != nil {

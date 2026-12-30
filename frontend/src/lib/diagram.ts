@@ -8,7 +8,7 @@ import { esc, label, measure, round, write } from "./diagrams/text";
 interface Drawn { w: number; h: number; body: string }
 /** The room there is for a diagram: beside a desktop chat, and on a phone or
  *  in a narrow window. The page shows the one that suits it (.wide, .narrow). */
-const wide = { w: 730, h: 500 }, narrow = { w: 336, h: 470 };
+const wide = { w: 730, h: 900 }, narrow = { w: 336, h: 1250 };
 
 function chart(lines: string[], space: { w: number }): Drawn | undefined {
   const bars = lines.map((l) => l.split("|").map((s) => s.trim()));

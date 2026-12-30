@@ -22,6 +22,7 @@ type GPU struct {
 	Vendor   string `json:"vendor"`
 	VRAM     uint64 `json:"vram"`
 	Discrete bool   `json:"discrete"`
+	Driver   string `json:"-"` // version of an NVIDIA card's driver, if known
 }
 
 type Info struct {
@@ -68,7 +69,7 @@ func GPUBandwidth(g *GPU) float64 {
 	}{
 		{"RTX 5090", 1790}, {"RTX 5080", 960}, {"RTX 5070", 670}, {"RTX 5060", 450},
 		{"RTX 4090", 1000}, {"RTX 4080", 720}, {"RTX 4070", 500}, {"RTX 4060", 280},
-		{"RTX 3090", 930}, {"RTX 3080", 760}, {"RTX 3070", 450}, {"RTX 3060", 360},
+		{"RTX 3090", 930}, {"RTX 3080", 760}, {"RTX 3070", 450}, {"RTX 3060 TI", 448}, {"RTX 3060", 360},
 		{"RTX 20", 400}, {"GTX 16", 260}, {"GTX 10", 220}, {"GTX 9", 140},
 		{"RX 9070", 640}, {"RX 7900", 900}, {"RX 7800", 620}, {"RX 7700", 430}, {"RX 7600", 280},
 		{"RX 6", 420}, {"ARC B", 450}, {"ARC A7", 500}, {"ARC A", 300},
@@ -158,7 +159,7 @@ func mergeNvidiaSMI(info *Info) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits")
+	cmd := exec.CommandContext(ctx, path, "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits")
 	procutil.Prepare(cmd)
 	out, err := cmd.Output()
 	if err != nil {
@@ -191,16 +192,21 @@ func mergeNvidiaSMI(info *Info) {
 		name := strings.TrimSpace(row[0])
 		mib, _ := strconv.ParseFloat(strings.TrimSpace(row[1]), 64)
 		vram := uint64(mib * 1024 * 1024)
+		driver := ""
+		if len(row) > 2 {
+			driver = strings.TrimSpace(row[2])
+		}
 		found := false
 		for k := range info.GPUs {
 			if strings.EqualFold(info.GPUs[k].Name, name) {
 				info.GPUs[k].VRAM = vram
 				info.GPUs[k].Discrete = true
+				info.GPUs[k].Driver = driver
 				found = true
 			}
 		}
 		if !found {
-			info.GPUs = append(info.GPUs, GPU{Name: name, Vendor: "NVIDIA", VRAM: vram, Discrete: true})
+			info.GPUs = append(info.GPUs, GPU{Name: name, Vendor: "NVIDIA", VRAM: vram, Discrete: true, Driver: driver})
 		}
 	}
 }

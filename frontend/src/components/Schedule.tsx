@@ -3,22 +3,13 @@ import { createPortal } from "react-dom";
 import type { Repeat, ScheduledTask } from "../lib/types";
 import { api, errText } from "../lib/api";
 import { when } from "../lib/format";
+import { friendlyTime } from "../lib/goal";
+import { AgentMark } from "./AgentMark";
 import { GlowCard, Toggle } from "./Glow";
 import { ICalendar, IClock, IEdit, IExternal, IGlobe, IPlay, IPlus, ISheet, ITrash, IWarn } from "./Icons";
 import { Confirm } from "./Popover";
 
 const REPEATS: [Repeat, string][] = [["once", "Once"], ["daily", "Every day"], ["weekdays", "Weekdays"], ["weekly", "Every week"]];
-
-/** "Tomorrow at 8:00 AM", "Tue, Dec 2 at 8:00 AM" … */
-export function friendlyTime(d: Date): string {
-  const now = new Date();
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
-  if (d.toDateString() === now.toDateString()) return `Today at ${time}`;
-  if (d.toDateString() === tomorrow.toDateString()) return `Tomorrow at ${time}`;
-  const sameYear = d.getFullYear() === now.getFullYear();
-  return `${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: sameYear ? undefined : "numeric" })} at ${time}`;
-}
 
 export function repeatLabel(r: Repeat, d: Date): string {
   const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -65,6 +56,8 @@ export interface EditorInit {
   chatTitle?: string;
   web?: boolean;
   sheet?: boolean;
+  /** From agent mode, so the agent does it. */
+  agent?: boolean;
   modelId?: string;
 }
 
@@ -82,6 +75,7 @@ export function ScheduleEditor({ init, onClose, onSaved }: {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const chatId = t?.chatId ?? init.chatId ?? "";
+  const agent = t?.agent ?? init.agent ?? false;
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -103,6 +97,7 @@ export function ScheduleEditor({ init, onClose, onSaved }: {
         chatId: inChat && chatId ? chatId : "",
         webSearch: web,
         sheetMode: t?.sheetMode ?? init.sheet ?? false,
+        agent,
         modelId: t?.modelId ?? init.modelId ?? "",
         enabled: t?.enabled ?? true,
       });
@@ -150,10 +145,10 @@ export function ScheduleEditor({ init, onClose, onSaved }: {
         </div>
         {inChat && chatId && init.chatTitle && <div className="muted small-note">Posts into “{init.chatTitle}”.</div>}
 
-        <div className="option-row">
+        {!agent && <div className="option-row">
           <span><IGlobe size={15} /> Search the web</span>
           <Toggle on={web} onChange={setWeb} label="Search the web" />
-        </div>
+        </div>}
 
         <div className="schedule-summary">
           <IClock size={15} />
@@ -213,7 +208,8 @@ export function SchedulePage({ tasks, chats, onNew, onEdit, onOpenChat, onError 
                     ? <>{t.repeat === "once" ? friendlyTime(next) : `${repeatLabel(t.repeat, next)} · next ${friendlyTime(next)}`}</>
                     : t.repeat === "once" && t.lastRun ? <>Sent {when(t.lastRun)}</> : <>Paused</>}
                   <span className="dot-sep">·</span> {where}
-                  {t.webSearch && <><span className="dot-sep">·</span><IGlobe size={13} /> web</>}
+                  {t.agent && <><span className="dot-sep">·</span><AgentMark size={14} /> agent</>}
+                  {t.webSearch && !t.agent && <><span className="dot-sep">·</span><IGlobe size={13} /> web</>}
                   {t.sheetMode && <><span className="dot-sep">·</span><ISheet size={13} /> spreadsheet</>}
                 </div>
                 {t.lastError && <div className="note"><IWarn size={13} /> Last time: {t.lastError}</div>}

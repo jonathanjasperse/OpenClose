@@ -2,6 +2,7 @@
 // flowcharts, states and mind maps, and the app's older format of one path
 // per line such as Sun -> Plants -> Animals. Labels are only ever text.
 import { folded, layered, tree, type Link, type Placed, type Point } from "./layout";
+import { packed, type Way } from "./pack";
 import { esc, label, measure, round, write, type Label } from "./text";
 
 type Shape = "box" | "round" | "pill" | "circle" | "decision" | "store" | "start" | "end";
@@ -215,15 +216,25 @@ export function drawFlow(flow: Flow): (space: { w: number; h: number }) => Drawn
   const links: Link[] = flow.edges.map((e, i) => ({ from: e.from, to: e.to, tail: e.tail, label: words[i] && { w: words[i]!.w + 14, h: words[i]!.h + 4 } }));
   const titles = flow.groups.map((t) => measure(t, 12.5, 600));
   const map = flow.nodes[0].branch !== undefined;
-  const ways: Placed[] = map ? [tree(boxes, links, 1), tree(boxes, links, 2)] : [layered(boxes, links, titles, false), layered(boxes, links, titles, true)];
+  const whole: Placed[] = map ? [tree(boxes, links, 1), tree(boxes, links, 2)] : [layered(boxes, links, titles, false), layered(boxes, links, titles, true)];
   if (!map && !flow.groups.length && boxes.length > 3) for (let k = 2; k < Math.min(boxes.length, 8); k++) {
     const way = folded(boxes, links, k);
-    if (way) ways.push(way);
+    if (way) whole.push(way);
   }
+  const ways: Way[] = whole.map((p) => ({ w: p.w, h: p.h, place: () => p }));
+  if (!map) ways.push(...packed(boxes, links, titles, [270, 320, 370, 430, 500, 580, 680, 800], flow.nodes.map((n) => n.shape === "box" || n.shape === "round")));
   // The one shown largest wins, and between equals the one that takes less
   // of the page.
-  const score = (p: Placed, space: { w: number; h: number }) => Math.min(1, space.w / (p.w + MARGIN * 2), space.h / (p.h + MARGIN * 2)) - 0.16 * Math.min(1, p.h / space.h);
-  return (space) => paint(flow, ways.reduce((a, b) => score(b, space) > score(a, space) + 0.02 ? b : a), boxes, labels, words);
+  const score = (p: Way, space: { w: number; h: number }) => Math.min(1, space.w / (p.w + MARGIN * 2), space.h / (p.h + MARGIN * 2)) - 0.16 * Math.min(1, p.h / space.h);
+  return (space) => {
+    // The plain ways come first in the list, and need no arrows worked out.
+    const left = [...ways];
+    for (;;) {
+      const way = left.reduce((a, b) => score(b, space) > score(a, space) + 0.02 ? b : a), p = way.place();
+      if (p) return paint(flow, p, boxes, labels, words);
+      left.splice(left.indexOf(way), 1);
+    }
+  };
 }
 
 function size(shape: Shape, l: Label, room: number): { w: number; h: number } {
@@ -265,6 +276,21 @@ function paint(flow: Flow, p: Placed, boxes: { w: number; h: number }[], labels:
       const dx = Math.sign(round(other[0] - x)), dy = Math.sign(round(other[1] - y));
       return Math.abs(other[0] - x) > Math.abs(other[1] - y) ? [cx + dx * (rx + room), y] : [x, cy + dy * (ry + room)];
     };
+    if (p.links[i].square) {
+      const line = points.map((q) => [...q] as Point), l = words[i];
+      const back = (k: number, other: Point, by: number): Point => {
+        const [x, y] = line[k], far = Math.hypot(other[0] - x, other[1] - y) || 1;
+        return [x + (other[0] - x) / far * by, y + (other[1] - y) / far * by];
+      };
+      const tip = back(last, points[last - 1], 3), foot = back(0, points[1], 3);
+      if (e.head) body += arrow(tip, points[last - 1]);
+      if (e.tail) body += arrow(foot, points[1]);
+      if (e.head) line[last] = back(last, points[last - 1], 9);
+      if (e.tail) line[0] = back(0, points[1], 9);
+      body += `<path d="${corners(line)}" fill="none" stroke="${LINE}" stroke-width="${e.thick ? 2.8 : 1.6}"${e.dashed ? ' stroke-dasharray="5 5"' : ""}/>`;
+      if (l && spot) said += tag(l, spot);
+      return;
+    }
     const a = clip(e.from, 0, points[1], e.tail ? 3 : 0), b = clip(e.to, last, points[last - 1], e.head ? 3 : 0);
     const sideways = Math.abs(points[1][0] - points[0][0]) > Math.abs(points[1][1] - points[0][1]), axis = sideways ? 0 : 1;
     const way = Math.sign(points[last][axis] - points[0][axis]) || 1;
@@ -277,10 +303,25 @@ function paint(flow: Flow, p: Placed, boxes: { w: number; h: number }[], labels:
     if (e.head) body += arrow(b, towards(b, -9));
     if (e.tail) body += arrow(a, towards(a, 9));
     const l = words[i];
-    if (l && spot) said += `<rect x="${round(spot[0] - l.w / 2 - 5)}" y="${round(spot[1] - l.h / 2 - 1)}" width="${l.w + 10}" height="${l.h + 2}" rx="6" fill="${CARD}"/>` + write(l, spot[0], spot[1]);
+    if (l && spot) said += tag(l, spot);
   });
   flow.nodes.forEach((n, i) => { body += outline(n.shape, p.at[i], boxes[i], colour(i)) + (n.text.trim() ? write(labels[i], p.at[i][0], p.at[i][1] + (n.shape === "store" ? 5 : 0)) : ""); });
   return { w: p.w + MARGIN * 2, h: p.h + MARGIN * 2, body: `<g transform="translate(${MARGIN} ${MARGIN})">${body}${said}</g>` };
+}
+
+/** The words on an arrow. */
+const tag = (l: Label, [x, y]: Point) => `<rect x="${round(x - l.w / 2 - 5)}" y="${round(y - l.h / 2 - 1)}" width="${l.w + 10}" height="${l.h + 2}" rx="6" fill="${CARD}"/>` + write(l, x, y);
+
+/** Straight lines with rounded corners. */
+function corners(line: Point[]): string {
+  let d = `M${round(line[0][0])} ${round(line[0][1])}`;
+  for (let i = 1; i < line.length; i++) {
+    const [x, y] = line[i], next = line[i + 1];
+    if (!next) { d += `L${round(x)} ${round(y)}`; break; }
+    const [px, py] = line[i - 1], a = Math.hypot(x - px, y - py) || 1, b = Math.hypot(next[0] - x, next[1] - y) || 1, r = Math.min(9, a / 2, b / 2);
+    d += `L${round(x - (x - px) / a * r)} ${round(y - (y - py) / a * r)}Q${round(x)} ${round(y)} ${round(x + (next[0] - x) / b * r)} ${round(y + (next[1] - y) / b * r)}`;
+  }
+  return d;
 }
 
 /** A smooth line through the points that sets out and arrives straight. */

@@ -1,14 +1,19 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Mode, Project } from "../lib/types";
 import type { TaskList } from "../lib/tasks";
 import { ModeSwitch } from "./Coding";
 import { Menu } from "./Popover";
 import { api, errText, win } from "../lib/api";
-import { ICheck, IClose, ICode, IEye, IFolder, IFolderPlus, IMax, IMin, IPanel, ISidebar, ITasks } from "./Icons";
+import { IBack, ICheck, IClose, ICode, IEye, IFolder, IFolderPlus, IMax, IMin, IMoon, IPanel, ISidebar, ISun, ITasks } from "./Icons";
 
 export function TitleBar({
-  platform, title, onToggleSidebar, mode, onMode, tasks, working, editorProjects, idePicker, onError, onProjectAdded, panel, onPanel, watched, controlled,
+  platform, title, onToggleSidebar, mode, onMode, tasks, working, editorProjects, idePicker, onError, onProjectAdded, panel, onPanel, watched, controlled, onBack, light, onLight,
 }: {
+  /** Which look the app has, and the switch for it. */
+  light: boolean;
+  onLight: (light: boolean) => void;
+  /** This is a chat's own window; puts it back in the main one. */
+  onBack?: () => void;
   mode: Mode; onMode: (next: Mode) => void; platform: string; title: string; onToggleSidebar: () => void;
   /** The AI's newest task list in the open chat, if it made one. */
   tasks?: TaskList | null;
@@ -33,6 +38,8 @@ export function TitleBar({
   controlled?: boolean;
 }) {
   const mac = platform === "darwin";
+  const ide = editorProjects && (editorProjects.length > 0 || idePicker) && <IDEButton projects={editorProjects} pick={!!idePicker} onError={onError} onProjectAdded={onProjectAdded} />;
+  if (onBack) return <OwnTitleBar mac={mac} title={title || "New chat"} onBack={onBack}>{ide}{tasks && <TasksButton list={tasks} working={!!working} />}</OwnTitleBar>;
   return (
     <div className={`titlebar ${mac ? "mac" : ""}`} onDoubleClick={() => !mac && win.toggleMaximise()}>
       <div className="title-tools">
@@ -43,22 +50,46 @@ export function TitleBar({
       </div>
       <div className="center">
         <span className="center-title">{title}</span>
-        {editorProjects && (editorProjects.length > 0 || idePicker) && <IDEButton projects={editorProjects} pick={!!idePicker} onError={onError} onProjectAdded={onProjectAdded} />}
+        {ide}
       </div>
       {watched && <span className="tb-watched" role="status" title="You can turn this off in Settings, under Android phone"><IEye size={14} /> {controlled ? "Your phone can see and control this computer" : "Your phone is showing this screen"}</span>}
       {tasks && <TasksButton list={tasks} working={!!working} />}
+      <button className="tb-btn" onClick={() => onLight(!light)} onDoubleClick={(e) => e.stopPropagation()}
+        title={light ? "Switch to dark mode" : "Switch to light mode"} aria-label={light ? "Switch to dark mode" : "Switch to light mode"}>
+        {light ? <IMoon size={17} /> : <ISun size={17} />}
+      </button>
       {onPanel && <button className="tb-btn tb-panel" aria-pressed={!!panel} onClick={onPanel} onDoubleClick={(e) => e.stopPropagation()}
         title="Show or hide the panel with a browser for your local pages and a terminal">
         <IPanel size={18} />
       </button>}
-      {!mac && (
-        <div className="win-controls" onDoubleClick={(e) => e.stopPropagation()}>
-          <button onClick={() => win.minimise()} aria-label="Minimize"><IMin size={16} /></button>
-          <button onClick={() => win.toggleMaximise()} aria-label="Maximize"><IMax size={13} /></button>
-          <button className="close" onClick={() => win.quit()} aria-label="Close"><IClose size={16} /></button>
-        </div>
-      )}
+      {!mac && <WindowButtons />}
       {mac && <div style={{ width: 12 }} />}
+    </div>
+  );
+}
+
+/** The title bar of a window of its own. */
+export function OwnTitleBar({ mac, title, icon, onBack, children }: {
+  mac: boolean; title: string; icon?: ReactNode; onBack: () => void; children?: ReactNode;
+}) {
+  return (
+    <div className={`titlebar own ${mac ? "mac" : ""}`} onDoubleClick={() => !mac && win.toggleMaximise()}>
+      {icon}
+      <span className="own-title">{title}</span>
+      {children}
+      <button className="tb-btn" onClick={onBack} onDoubleClick={(e) => e.stopPropagation()} title="Put this back in the main window" aria-label="Put this back in the main window"><IBack size={16} /></button>
+      {!mac && <WindowButtons />}
+      {mac && <div style={{ width: 8 }} />}
+    </div>
+  );
+}
+
+function WindowButtons() {
+  return (
+    <div className="win-controls" onDoubleClick={(e) => e.stopPropagation()}>
+      <button onClick={() => win.minimise()} aria-label="Minimize"><IMin size={16} /></button>
+      <button onClick={() => win.toggleMaximise()} aria-label="Maximize"><IMax size={13} /></button>
+      <button className="close" onClick={() => win.quit()} aria-label="Close"><IClose size={16} /></button>
     </div>
   );
 }

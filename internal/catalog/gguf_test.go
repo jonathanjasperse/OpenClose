@@ -230,6 +230,13 @@ func TestDesignOfAMixtureOfExperts(t *testing.T) {
 	if d, err := ReadDesign(path); d != want || err != nil {
 		t.Fatalf("with a list: got %+v, %v", d, err)
 	}
+
+	// The layer that guesses the next words counts only when it is there.
+	second.weight("blk.8.nextn.eh_proj.weight", 64)
+	second.writeTo(t, filepath.Join(dir, "m-00002-of-00002.gguf"))
+	if d, err := ReadDesign(path); !d.MTP || err != nil {
+		t.Fatalf("with its MTP layer: got %+v, %v", d, err)
+	}
 }
 
 // The engine leaves a huge per-layer word table on the disk.

@@ -254,6 +254,10 @@ func (s *Store) LookBack() (waiting []string, read map[string]string) {
 
 // forgetChatLocked drops what is kept about a deleted chat. Memories stay.
 func (s *Store) forgetChatLocked(chatID string) {
+	if _, ok := s.skills.Read[chatID]; ok {
+		delete(s.skills.Read, chatID)
+		_ = writeJSON(skillsPath(), s.skills)
+	}
 	_, read := s.memory.Read[chatID]
 	if !read && !slices.Contains(s.memory.Waiting, chatID) {
 		return

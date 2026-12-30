@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"openclose/internal/apps"
 	"openclose/internal/coding"
 	"openclose/internal/llama"
 	"openclose/internal/store"
@@ -28,7 +29,8 @@ func (s *Service) ResolveAction(id string, allow bool) bool {
 	return ok
 }
 
-func (s *Service) approve(ctx context.Context, chatID, asstID, label, detail string, change *store.Change) bool {
+// then is what the status says once the user has allowed it.
+func (s *Service) approve(ctx context.Context, chatID, asstID, label, detail, then string, change *store.Change) bool {
 	id := store.NewID()
 	result := make(chan bool, 1)
 	s.mu.Lock()
@@ -46,7 +48,7 @@ func (s *Service) approve(ctx context.Context, chatID, asstID, label, detail str
 		// as if the click had done nothing.
 		note := ""
 		if allow {
-			note = "Working on the project…"
+			note = then
 		}
 		s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "resolved", Text: note})
 		return allow && ctx.Err() == nil
@@ -161,6 +163,26 @@ func taskNote(earlier []store.Message) string {
 	return ""
 }
 
+// appNote tells the model which of the web apps it started are still up. It
+// can't know: the user may have stopped one, or closed OpenClose since.
+func appNote(earlier []store.Message, running []coding.Running) string {
+	if len(running) > 0 {
+		var list []string
+		for _, r := range running {
+			list = append(list, fmt.Sprintf("%s (%s, in %s)", r.URL, r.Command, r.Where))
+		}
+		return "\n\n(Note from the app: still running from your earlier replies: " + strings.Join(list, "; ") + ".)"
+	}
+	for i := len(earlier) - 1; i >= 0; i-- {
+		for _, a := range earlier[i].Actions {
+			if a.Tool == "start_app" && strings.HasPrefix(a.Result, "It is running at") {
+				return "\n\n(Note from the app: the web app you started earlier has stopped, so its address doesn't open any more.)"
+			}
+		}
+	}
+	return ""
+}
+
 // onlyTasks says whether a step only updated the model's task list.
 func onlyTasks(calls []llama.ToolCall) bool {
 	for _, c := range calls {
@@ -218,13 +240,50 @@ func latestRound(log []llama.Message) []llama.Message {
 	return nil
 }
 
-func (s *Service) fitCode(ctx context.Context, chat *store.Chat, idx int, sent string, settings store.Settings, session coding.Session, tools []llama.Tool, log []llama.Message, actions []store.Action, nCtx int, emit func(Event)) ([]llama.Message, []llama.Message, int, error) {
-	limit := nCtx * 75 / 100
-	build := func(notes string) []llama.Message {
-		msgs, _ := s.buildMessages(*chat, idx, sent, settings)
-		msgs[0].Content = fmt.Sprint(msgs[0].Content) + session.Instructions() + notes
-		return msgs
+// codeLimit is how much of what the model can hold a coding request may fill
+// before earlier work is condensed. The rest is for what it writes.
+func codeLimit(nCtx int) int { return nCtx * 75 / 100 }
+
+// codeMessages is the conversation as a coding model gets it.
+func (s *Service) codeMessages(chat *store.Chat, idx int, sent string, settings store.Settings, session coding.Session, notes string) []llama.Message {
+	msgs, _ := s.buildMessages(*chat, idx, sent, settings)
+	msgs[0].Content = fmt.Sprint(msgs[0].Content) + session.Instructions() + notes
+	return msgs
+}
+
+// codingSession is what a coding reply is given to work with. The start of the
+// prompt follows from it, so that reading ahead reads the same one. What needs
+// the reply itself is filled in by run.
+func (s *Service) codingSession(chat *store.Chat, req SendRequest, settings store.Settings, skills bool, nCtx int, live *coding.Live) coding.Session {
+	none := func(string) string { return "" }
+	// One tool result may fill about an eighth of what the model can hold.
+	session := coding.Session{Folders: req.Folders, Permission: req.Permission, Image: settings.SandboxImage, Chat: chat.ID,
+		Budget: max(6000, min(24000, nCtx*42/100)), Live: live, Vision: s.LLM.Vision(), Packages: !settings.NoPackageDownloads,
+		Plugins: settings.PluginTesting, SendShot: s.shotSaver(chat.ID), Shell: s.Shell}
+	if skills {
+		session.UseSkill, session.Skills = none, chat.SkillList
 	}
+	if !settings.NoAutoSkills {
+		session.SaveSkill = func(string, string, string) string { return "" }
+	}
+	// Taking a tool away changes the start of the prompt, and the engine would
+	// read the whole chat again. So once a chat has web search, it stays
+	// listed, and says that it is off when it is.
+	if chat.Coding && s.Search != nil && (!settings.NoCodingSearch || chat.CanSearch) {
+		chat.CanSearch = true
+		session.Search = func(context.Context, string) string { return searchOff }
+	}
+	if appsOn(settings) {
+		session.UseApp = func(context.Context, llama.ToolCall) (string, string) { return "", apps.Off }
+	}
+	return session
+}
+
+const searchOff = "The user has switched web search off, so nothing was looked up. Go on without it, and don't try again. If your answer depends on it, tell the user that web search is off and what you couldn't check."
+
+func (s *Service) fitCode(ctx context.Context, chat *store.Chat, idx int, sent string, settings store.Settings, session coding.Session, tools []llama.Tool, log []llama.Message, actions []store.Action, nCtx int, emit func(Event)) ([]llama.Message, []llama.Message, int, error) {
+	limit := codeLimit(nCtx)
+	build := func(notes string) []llama.Message { return s.codeMessages(chat, idx, sent, settings, session, notes) }
 	// Retain a short ledger when earlier rounds have already been dropped.
 	ledger := func() string {
 		kept := 0

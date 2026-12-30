@@ -2,6 +2,8 @@ import { Activity } from "./Coding";
 import { useEffect, useLayoutEffect, useState } from "react";
 import type { Chat, Live } from "../lib/types";
 import { useFollow } from "../lib/follow";
+import { useChatZoom } from "../lib/zoom";
+import { when } from "../lib/format";
 import { AssistantMessage, ReplyBody, SourcesRow, UserMessage } from "./Message";
 import { Shine, ThinkingLine, ThoughtCard } from "./Thinking";
 import { ITerminal } from "./Icons";
@@ -9,8 +11,10 @@ import { FindBar } from "./Find";
 
 /** The conversation thread, including the reply that is being written. */
 export function ChatView({
-  chat, live, showThinking, onRedo, onImage, onMarkup, onError, onWatch,
+  chat, live, showThinking, focused = true, onRedo, onImage, onMarkup, onError, onWatch,
 }: {
+  /** With several chats on screen, the one the keyboard is for. */
+  focused?: boolean;
   chat: Chat; live?: Live; showThinking: boolean;
   /** Show the command the AI is running in the side panel. */
   onWatch?: () => void;
@@ -24,11 +28,13 @@ export function ChatView({
   useLayoutEffect(() => keepUp(true), [chat.id]);
   useLayoutEffect(() => { if (live) keepUp(true); }, [live?.assistantId]);
   useLayoutEffect(() => keepUp());
+  const zoom = useChatZoom(scroller, focused);
 
   // Ctrl+F (Cmd+F on a Mac) finds text in this chat. The count goes up with
   // each press so the open box takes the cursor again.
   const [find, setFind] = useState(0);
   useEffect(() => {
+    if (!focused) { setFind(0); return; }
     const mac = /Mac|iPhone|iPad/.test(navigator.platform);
     const key = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "f" || e.altKey || e.shiftKey || !(mac ? e.metaKey : e.ctrlKey)) return;
@@ -38,7 +44,7 @@ export function ChatView({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [focused]);
 
   const msgs = chat.messages;
   const lastCompacted = msgs.reduce((acc, m, i) => (m.compacted ? i : acc), -1);
@@ -50,16 +56,18 @@ export function ChatView({
   return (<>
     {find > 0 && <FindBar open={find} scope={chat.id} box={scroller} onClose={() => setFind(0)} />}
     <div className="chat-scroll" ref={scroller} {...handlers}>
-      <div className="thread">
+      <div className="thread" style={{ zoom }}>
         {msgs.map((m, i) => (
           <div key={m.id}>
-            {m.role === "user" ? (
+            {m.auto ? (
+              <div className="compact-note">Went on with the goal by itself · {when(m.created)}</div>
+            ) : m.role === "user" ? (
               <>
                 <Activity actions={m.actions} reply={m.id} onImage={onImage} onMarkup={onMarkup} />
                 <UserMessage m={m} onImage={onImage} />
               </>
             ) : (
-              <AssistantMessage m={m} coding={chat.coding} showThinking={showThinking} canRedo={!chat.coding && !live && i === lastAssistant && i === msgs.length - 1}
+              <AssistantMessage m={m} coding={chat.coding} agent={chat.agent} showThinking={showThinking} canRedo={!chat.coding && !chat.agent && !live && i === lastAssistant && i === msgs.length - 1}
                 onRedo={onRedo} onError={onError} onImage={onImage} onMarkup={chat.coding ? onMarkup : undefined} />
             )}
             {i === lastCompacted && (
@@ -67,14 +75,14 @@ export function ChatView({
             )}
           </div>
         ))}
-        {live && <LiveReply key={live.assistantId} live={live} coding={chat.coding} showThinking={showThinking} onImage={onImage} onMarkup={onMarkup} onWatch={onWatch} />}
+        {live && <LiveReply key={live.assistantId} live={live} coding={chat.coding} agent={chat.agent} showThinking={showThinking} onImage={onImage} onMarkup={onMarkup} onWatch={onWatch} />}
       </div>
     </div>
   </>);
 }
 
-function LiveReply({ live, coding, showThinking, onImage, onMarkup, onWatch }: {
-  live: Live; coding?: boolean; showThinking: boolean; onImage: (src: string) => void; onMarkup: (src: string, caption?: string) => void;
+function LiveReply({ live, coding, agent, showThinking, onImage, onMarkup, onWatch }: {
+  live: Live; coding?: boolean; agent?: boolean; showThinking: boolean; onImage: (src: string) => void; onMarkup: (src: string, caption?: string) => void;
   onWatch?: () => void;
 }) {
   const thinkingNow = !!live.thinking && !live.content;
@@ -82,7 +90,7 @@ function LiveReply({ live, coding, showThinking, onImage, onMarkup, onWatch }: {
   return (
     <div className="msg assistant">
       {/* A chat only shows the pictures the AI found; the action list is for projects. */}
-      {coding && <Activity actions={live.actions} approval={live.approval} onImage={onImage} onMarkup={onMarkup} shots={false} />}
+      {(coding || agent) && <Activity agent={agent} actions={live.actions} approval={live.approval} onImage={onImage} onMarkup={onMarkup} shots={false} />}
       {live.compacted && <div className="compact-note">{live.compacted}</div>}
       {!coding && live.thinking && (showThinking ? (
         <ThoughtCard text={live.thinking} active={thinkingNow} defaultOpen={false} since={live.started}

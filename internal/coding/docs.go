@@ -6,8 +6,11 @@ package coding
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
+
+	"openclose/internal/llama"
 )
 
 // ToolDoc explains one tool.
@@ -36,6 +39,8 @@ const always = "Always, in all three modes."
 const changing = "In Ask before changes and YOLO, not in Read only."
 const running = changing + " Needs the safe place for commands to work on this computer."
 
+const withApps = "In agent mode and coding mode, while Let the AI use your apps is on, and not in Read only. Windows only."
+
 // toolDocs is every tool, in the order the model gets them.
 var toolDocs = []ToolDoc{
 	{Name: "find_files", Group: "Looking around", When: always,
@@ -63,9 +68,9 @@ var toolDocs = []ToolDoc{
 	{Name: "delete_file", Group: "Changing files", When: changing,
 		What: "Deletes one file. Like every change, it is saved to the undo history first, so it can be brought back."},
 	{Name: "run_command", Group: "Running and testing", When: running,
-		What: "Runs a command such as the tests or a build, and shows the model what it prints. It runs in a temporary copy of the project, kept away from the rest of your computer, so it can't change your files. The copy lasts until the reply ends, so what one command builds or installs is there for the next, and the model is told what is only in the copy. Commands can download packages from package sites if that switch is on above, and stop after 3 minutes unless the model asks for more. With a test environment set above, commands run in that Docker image instead. In Ask before changes, you approve each command first."},
+		What: "Runs a command such as the tests or a build, and shows the model what it prints. It runs in a temporary copy of the project, kept away from the rest of your computer, so it can't change your files. The copy lasts until the reply ends, or as long as a website started from it runs, so what one command builds or installs is there for the next, and the model is told what is only in the copy. Commands can download packages from package sites if that switch is on above, and stop after 3 minutes unless the model asks for more. With a test environment set above, commands run in that Docker image instead. In Ask before changes, you approve each command first."},
 	{Name: "start_app", Group: "Running and testing", When: running,
-		What: "Starts an app that keeps running, such as a website's development server or a program with windows, in the same copy of the project and out of your sight. The model sees the address it answers at or the window it opens. File changes reach the running app straight away, and it stops when the reply ends. In Ask before changes, you approve it first."},
+		What: "Starts an app that keeps running, such as a website's development server or a program with windows, in the same copy of the project and out of your sight. The model sees the address it answers at or the window it opens. File changes reach the running app straight away, and a website stays up after the reply, so you can open it, until you press Stop beside it in the panel's browser, remove the project, delete the chat or close OpenClose. A program with windows closes when the reply ends. In Ask before changes, you approve it first."},
 	{Name: "save_to_project", Group: "Running and testing", When: running,
 		What: "Saves files that commands or apps made or changed in the copy into your project, such as a built program or an updated lockfile. Like every change, each is written to the undo history first, and in Ask before changes you approve it. A file you changed after the command ran is left alone. One save can hold up to 200 files and 256 MB."},
 	{Name: "look_at_window", Group: "App windows", When: running + " Windows only.",
@@ -88,6 +93,20 @@ var toolDocs = []ToolDoc{
 		What: "Builds an audio plugin, loads it in a hidden copy of REAPER and tests it: its parameters, what it does to test sounds at several sample rates, whether its saved settings come back, its window and its speed. The model gets a report of what it found. In Ask before changes, you approve it first."},
 	{Name: "reaper_script", Group: "Audio plugins", When: running + " Only with Audio plugin testing on and REAPER installed.",
 		What: "Runs a short Lua script in the REAPER that test_plugin started, to check more about the plugin, such as reading or setting its parameters."},
+	{Name: "web_search", Group: "Looking things up", When: "In all three modes, while Web search is on in the message box. Let the AI search the web, above, is the same switch.",
+		What: "Searches the web through the search service built into OpenClose and reads the best pages, up to eight times in a reply. The model uses it to look up how a library works or what an error means. The model writes the search words itself, and you see each search as a step in the reply."},
+	{Name: "use_skill", Group: "Skills", When: "In all three modes, when you have skills for coding.",
+		What: "Reads one of your skills. The model sees the names of your skills and what each is for, and calls this when one fits the job."},
+	{Name: "save_skill", Group: "Skills", When: "In all three modes, while Let the AI write skills is on, on the Skills page.",
+		What: "Suggests a new skill, or a change to one, when you tell the AI how you always want something done. In coding it is only ever a suggestion: it isn't used until you have read it and accepted it on the Skills page."},
+	{Name: "open_app", Group: "Your apps", When: withApps,
+		What: "Opens one of your own apps from the Start menu and shows the model what is in its window. The first time in each chat, you are asked whether it may use that app. Terminals, code editors, password managers, File Explorer, Windows' settings and OpenClose itself are never opened."},
+	{Name: "look_at_app", Group: "Your apps", When: withApps,
+		What: "Reads what an app you allowed shows: its text, and its buttons and fields, numbered. Models that can see pictures get one of the window too. Of apps you haven't allowed, the model learns only the names. Passwords are never read."},
+	{Name: "use_app", Group: "Your apps", When: withApps,
+		What: "Clicks, types or presses keys in an app you allowed. Most of the time your mouse stays where it is, but some apps have to come to the front. It stops typing if another window comes forward, and never fills in a password."},
+	{Name: "close_app", Group: "Your apps", When: withApps,
+		What: "Closes an app you allowed, the way its X does. If the app asks whether to save something, the model leaves that to you."},
 }
 
 // ToolNames lists every tool's name.
@@ -102,8 +121,7 @@ func ToolNames() []string {
 // ToolDocs explains every tool. The model's own text is read from a reply
 // with every tool turned on, as far as this computer allows.
 func ToolDocs() []ToolDoc {
-	s := Session{Permission: "yolo", Live: NewLive(), Vision: true, Packages: true, Plugins: true,
-		SendShot: func([]byte, string, string) (string, error) { return "", nil }}
+	s := everything()
 	offered := map[string]ToolDoc{}
 	for _, t := range s.Tools() {
 		d := ToolDoc{Model: t.Function.Description}
@@ -118,6 +136,16 @@ func ToolDocs() []ToolDoc {
 		docs[i] = d
 	}
 	return docs
+}
+
+// everything is a reply with every tool turned on.
+func everything() Session {
+	return Session{Permission: "yolo", Live: NewLive(), Vision: true, Packages: true, Plugins: true,
+		SendShot:  func([]byte, string, string) (string, error) { return "", nil },
+		Search:    func(context.Context, string) string { return "" },
+		UseSkill:  func(string) string { return "" },
+		SaveSkill: func(string, string, string) string { return "" },
+		UseApp:    func(context.Context, llama.ToolCall) (string, string) { return "", "" }}
 }
 
 // ArgsOf reads a tool's parameters back out of its schema, in order.
@@ -157,8 +185,8 @@ func ArgsOf(schema map[string]any) []ArgDoc {
 // as it would read for a reply with every tool this computer allows, one
 // project and the user's shell.
 func CodingPrompt(shell Shell) string {
-	s := Session{Permission: "yolo", Live: NewLive(), Vision: true, Packages: true, Plugins: true, Shell: shell,
-		SendShot: func([]byte, string, string) (string, error) { return "", nil }}
+	s := everything()
+	s.Shell = shell
 	// The projects of a real chat go after "Active projects:"; one is made
 	// up here to show where.
 	text := strings.Replace(s.Instructions(), "Active projects:\n", "Active projects:\n1 = \"Your project\"\n", 1)

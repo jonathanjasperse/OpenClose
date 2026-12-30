@@ -29,6 +29,8 @@ var profiles = []struct {
 // comfortably, so replies (and reading web pages and files) stay quick —
 // but never on a model that would be slower than that one.
 func TestRecommendOneTierBelowSafest(t *testing.T) {
+	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
+	All := ladder()
 	for _, p := range profiles {
 		safest := 0
 		for i, m := range All {
@@ -65,6 +67,53 @@ func TestRecommendOneTierBelowSafest(t *testing.T) {
 			t.Errorf("%s: the pick is slower than the model it replaced", p.name)
 		}
 	}
+}
+
+// Coding and research get Qwen 4 35B A3B wherever it runs well, and always a
+// model that runs here.
+func TestRecommendForCoding(t *testing.T) {
+	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
+	want := map[string]string{
+		"laptop, 8 GB, no graphics card":        "qwen3.5-4b",
+		"desktop, 16 GB, no graphics card":      "qwen3.5-4b",
+		"desktop, 32 GB DDR5, no graphics card": "qwen3.5-9b",
+		"16 GB + RTX 3060 8 GB":                 "qwen3.5-9b",
+		"32 GB + RTX 4070 12 GB":                CodingPick,
+		"64 GB + RTX 4090 24 GB":                CodingPick,
+		"MacBook Air, 16 GB":                    "qwen3.5-9b",
+		"MacBook Pro, 64 GB":                    CodingPick,
+	}
+	check := func(name string, hw hardware.Info, want string) {
+		t.Helper()
+		everyday, coding := 0, 0
+		rec := Recommend(hw)
+		for i, o := range rec.Options {
+			if i > 0 && rec.Options[i-1].Model.Tier > o.Model.Tier {
+				t.Errorf("%s: the options are out of order", name)
+			}
+			if o.Recommended {
+				everyday++
+			}
+			if !o.ForCoding {
+				continue
+			}
+			coding++
+			if o.Model.ID != want {
+				t.Errorf("%s: %q for coding, want %q", name, o.Model.ID, want)
+			}
+			if !o.Fits {
+				t.Errorf("%s: %q doesn't fit", name, o.Model.ID)
+			}
+		}
+		if everyday != 1 || coding != 1 || len(rec.Options) != 3 {
+			t.Errorf("%s: %d everyday and %d coding picks among %d", name, everyday, coding, len(rec.Options))
+		}
+	}
+	for _, p := range profiles {
+		check(p.name, p.hw, want[p.name])
+	}
+	check("48 GB, no graphics card", hardware.Info{RAM: 48 * gb, MemBandwidth: 80}, CodingPick)
+	check("almost no disk space", hardware.Info{RAM: 64 * gb, MemBandwidth: 80, DiskFree: 20 * gb}, "qwen3.5-9b")
 }
 
 func TestRecommendThisComputer(t *testing.T) {

@@ -28,15 +28,16 @@ func e2eService(t *testing.T) (*Service, chan Event) {
 	llm := llama.NewServer()
 	se := search.New()
 	svc := New(st, llm, se)
-	svc.EnsureModel = func(ctx context.Context, id string) (string, error) {
+	svc.EnsureModel = func(ctx context.Context, id string, waiting func()) (string, func(), error) {
 		for _, m := range catalog.All {
 			if !m.Installed() {
 				continue
 			}
-			return m.ID, llm.Ensure(ctx, llama.Plan(hardware.Detect(), m, llama.Choices{}))
+			done, err := llm.Use(ctx, llama.Plan(hardware.Detect(), m, llama.Choices{}), waiting)
+			return m.ID, done, err
 		}
 		t.Fatal("no model installed in OPENCLOSE_DATA_DIR")
-		return "", nil
+		return "", nil, nil
 	}
 	events := make(chan Event, 10000)
 	svc.Emit = func(e Event) { events <- e }

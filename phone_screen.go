@@ -11,8 +11,6 @@ import (
 	"sync"
 	"time"
 
-	wr "github.com/wailsapp/wails/v2/pkg/runtime"
-
 	"openclose/internal/screen"
 	"openclose/internal/store"
 )
@@ -110,7 +108,7 @@ func (a *App) phoneScreen(w http.ResponseWriter, r *http.Request) {
 // tellWatched shows or takes away the note in the title bar.
 func (a *App) tellWatched(on bool) {
 	if a.ctx != nil {
-		wr.EventsEmit(a.ctx, "phone-screen", on)
+		a.emit("phone-screen", on)
 	}
 }
 

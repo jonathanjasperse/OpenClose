@@ -24,6 +24,10 @@ export const IChevron = make(<path d="m6 9 6 6 6-6" />);
 export const IClose = make(<path d="M18 6 6 18M6 6l12 12" />);
 export const ISidebar = make(<><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /></>);
 export const IPanel = make(<><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M14 4v16" /></>);
+export const ISplit = make(<><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M3 12h18" /></>);
+export const IBeside = make(<><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M12 4v16" /></>);
+export const IWindow = make(<><path d="M9 6V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-1" /><rect x="3" y="9" width="12" height="12" rx="2" /></>);
+export const IBack = make(<><path d="M20 4 13 11M13 5.5V11h5.5" /><path d="M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5" /></>);
 export const ITerminal = make(<><path d="m5 7 5 5-5 5" /><path d="M13 17h6" /></>);
 export const IMore = ({ size = 16 }: P) => <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>;
 export const IDoc = make(<><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></>);
@@ -49,9 +53,14 @@ export const IText = make(<path d="M5 6V5h14v1M12 5v14M9 19h6" />);
 export const ISave =make(<><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" /><path d="M17 21v-8H7v8M7 3v5h8" /></>);
 export const IWarn = make(<><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4M12 17h.01" /></>);
 export const IEye = make(<><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>);
+export const IMail = make(<><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m4 7.5 8 5.5 8-5.5" /></>);
+export const IPeople = make(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14a6.5 6.5 0 0 1 3.5 6" /></>);
+export const ITarget = make(<><path d="M5 21V4" /><path d="M5 5c4-2.5 7 2.5 14 0v9c-7 2.5-10-2.5-14 0" /></>);
 export const IBrain = make(<><path d="M9.5 2A2.5 2.5 0 0 0 7 4.5v.6A3 3 0 0 0 4.5 8a3 3 0 0 0 .4 4.7A3 3 0 0 0 7 18a2.5 2.5 0 0 0 5 .5V4.5A2.5 2.5 0 0 0 9.5 2Z" /><path d="M14.5 2A2.5 2.5 0 0 1 17 4.5v.6A3 3 0 0 1 19.5 8a3 3 0 0 1-.4 4.7A3 3 0 0 1 17 18a2.5 2.5 0 0 1-5 .5" /></>);
 export const IShield = make(<><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" /><path d="m9 12 2 2 4-4" /></>);
 export const ISpark = make(<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6" />);
+export const ISun = make(<><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" /></>);
+export const IMoon = make(<path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z" />);
 export const IMin = make(<path d="M5 12h14" />);
 export const IMax = make(<rect x="5" y="5" width="14" height="14" rx="1.5" />);
 
@@ -61,6 +70,22 @@ export const ICalendar = make(<><rect x="3" y="5" width="18" height="16" rx="2.5
 export const IPlay = make(<path d="M7 5v14l11-7Z" />);
 export const ITasks = make(<><path d="m4 6 1.5 1.5L8 5M4 12l1.5 1.5L8 11" /><path d="M11 6.5h9M11 12.5h9M11 18.5h9" /><circle cx="6" cy="18.5" r="1.6" /></>);
 export const IQueue = make(<><path d="M4 6h16M4 12h10M4 18h7" /><path d="m16 15 3 3-3 3" /></>);
+
+export const IStar = make(<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z" />);
+export const IShare = make(<><circle cx="18" cy="5" r="2.6" /><circle cx="6" cy="12" r="2.6" /><circle cx="18" cy="19" r="2.6" /><path d="m8.3 10.7 7.4-4.3M8.3 13.3l7.4 4.3" /></>);
+export const IUpload = make(<><path d="M12 15V3" /><path d="m7 8 5-5 5 5" /><path d="M5 21h14" /></>);
+export const ICamera = make(<><path d="M4 7h3.5L9 4.5h6L16.5 7H20a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 4 7Z" /><circle cx="12" cy="13" r="3.7" /></>);
+export const IScan = make(<><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" /><path d="M8 9.5h8M8 12.5h8M8 15.5h5" /></>);
+export const IPhone = make(<><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M11 18.5h2" /></>);
+export const IVideo = make(<><rect x="3" y="4.5" width="18" height="15" rx="2.5" /><path d="M10 9v6l5-3Z" /></>);
+export const IMusic = make(<><path d="M9 18V5.5l11-2V16" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" /></>);
+export const ISlides = make(<><rect x="3" y="4" width="18" height="12.5" rx="2" /><path d="M12 16.5V20M8.5 20h7" /></>);
+export const IArchive = make(<><rect x="3" y="4" width="18" height="5" rx="1.5" /><path d="M4.5 9v9a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9M10 13h4" /></>);
+export const IDrive = make(<><path d="M5.5 5h13L22 13.5V18a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 18v-4.5Z" /><path d="M2 13.5h20M17.5 16.5h.1M14 16.5h.1" /></>);
+export const IInfo = make(<><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></>);
+export const IRotate = make(<><path d="M20 12a8 8 0 1 1-2.5-5.8L20 8.5" /><path d="M20 3.5v5h-5" /></>);
+export const IBullets = make(<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01" />);
+export const ISort = make(<path d="M7 5v14M3.5 15.5 7 19l3.5-3.5M17 19V5M13.5 8.5 17 5l3.5 3.5" />);
 
 export function fileIcon(kind: string, size = 18) {
   if (kind === "sheet") return <ISheet size={size} />;

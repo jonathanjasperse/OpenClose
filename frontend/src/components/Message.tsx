@@ -9,7 +9,7 @@ import { RunContext, markRan } from "../lib/run";
 import { enlarge } from "../lib/enlarge";
 import { seconds, size } from "../lib/format";
 import { GlowCard, Tip } from "./Glow";
-import { ICheck, ICopy, IExternal, IFolder, IRedo, ISave, ISheet, IWarn, fileClass, fileIcon } from "./Icons";
+import { IBook, ICheck, ICopy, IExternal, IFolder, IRedo, ISave, ISheet, IWarn, fileClass, fileIcon } from "./Icons";
 import { ThoughtCard } from "./Thinking";
 import { ReplyDetails, Shots } from "./Coding";
 
@@ -191,9 +191,15 @@ export const UserMessage = memo(function UserMessage({ m, onImage }: { m: Messag
           ))}
         </div>
       )}
+      {!!m.skills?.length && <SkillsUsed names={m.skills} />}
     </div>
   );
 });
+
+/** The skills the user chose for a message, or that a reply used. */
+function SkillsUsed({ names }: { names: string[] }) {
+  return <span className="skills-used" title={names.length === 1 ? "The skill used here" : "The skills used here"}><IBook size={13} /> {names.join(", ")}</span>;
+}
 
 /** A reply's words, with screenshots in the place the AI sent them. In a
  *  coding reply a screenshot sent while working sits between the text written
@@ -219,8 +225,8 @@ export function ReplyBody({ text, actions, sources, stream, coding, onImage, onM
 }
 
 export const AssistantMessage = memo(function AssistantMessage({
-  m, coding, showThinking, canRedo, onRedo, onError, onImage, onMarkup,
-}: { m: Message; coding?: boolean; showThinking: boolean; canRedo: boolean; onRedo: () => void; onError: (s: string) => void;
+  m, coding, agent, showThinking, canRedo, onRedo, onError, onImage, onMarkup,
+}: { m: Message; coding?: boolean; agent?: boolean; showThinking: boolean; canRedo: boolean; onRedo: () => void; onError: (s: string) => void;
   onImage?: (src: string) => void; onMarkup?: (src: string, caption?: string) => void }) {
   return (
     <div className="msg assistant fade-in">
@@ -230,7 +236,9 @@ export const AssistantMessage = memo(function AssistantMessage({
       )}
       <ReplyBody text={m.content} actions={m.actions} sources={m.sources} coding={coding} onImage={onImage} onMarkup={onMarkup} />
       {m.sources && m.sources.length > 0 && <SourcesRow sources={m.sources} />}
-      {m.files?.map((f) => f.kind === "sheet" ? <SheetCard key={f.id} f={f} onError={onError} /> : <FileChip key={f.id} f={f} />)}
+      {m.files?.map((f) => f.kind === "sheet" ? <SheetCard key={f.id} f={f} onError={onError} /> : f.kind === "image" ? (
+        <figure key={f.id} className="shot"><img src={`/files/${f.id}`} alt={f.name} loading="lazy" title="Open full size" onClick={() => onImage?.(`/files/${f.id}`)} /><figcaption><span>{f.name}</span></figcaption></figure>
+      ) : <FileChip key={f.id} f={f} />)}
       {m.notice && <div className={`notice ${m.notice === "Stopped." ? "plain" : ""}`}>{m.notice !== "Stopped." && <IWarn size={14} />}{m.notice}</div>}
       <div className="msg-actions">
         {m.content && <CopyButton text={m.content} />}
@@ -238,8 +246,9 @@ export const AssistantMessage = memo(function AssistantMessage({
           <button className="icon-btn" aria-label="Try again" title="Try again" onClick={onRedo}><IRedo size={15} /></button>
         )}
         {m.stats && m.stats.seconds > 0 && <span className="meta">Answered in {seconds(m.stats.seconds)}</span>}
+        {!!m.skills?.length && <SkillsUsed names={m.skills} />}
       </div>
-      {coding && <ReplyDetails actions={m.actions} reply={m.id} />}
+      {(coding || agent) && <ReplyDetails actions={m.actions} reply={m.id} agent={agent} />}
     </div>
   );
 });

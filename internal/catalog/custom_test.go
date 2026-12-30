@@ -225,7 +225,7 @@ func TestCustomModelIsOfferedHelperFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if q.SpeedUp == nil || q.SpeedUp.File.Path != "mtp-Qwen4-35B-A3B-Q4_0.gguf" || q.SpeedUp.From != "Qwen 4 35B" ||
+	if q.SpeedUp == nil || q.SpeedUp.File.Path != "mtp-Qwen4-35B-A3B-Q4_0.gguf" || q.SpeedUp.From != "Qwen 4 35B A3B" ||
 		q.PictureReader == nil || q.Offer("draft") != q.SpeedUp || q.Offer("vision") != q.PictureReader {
 		t.Fatalf("offers: %+v, %+v", q.SpeedUp, q.PictureReader)
 	}
@@ -235,6 +235,38 @@ func TestCustomModelIsOfferedHelperFiles(t *testing.T) {
 	mtp := writeFile(t, HelperDir(q.ID), "mtp-Qwen4-35B-A3B-Q4_0.gguf", "GGUF")
 	if got, _ := Get(q.ID); got.SpeedUp != nil || got.LocalPath("draft") != mtp || got.PictureReader == nil {
 		t.Fatalf("after download: %+v, %q", got.SpeedUp, got.LocalPath("draft"))
+	}
+}
+
+// A file with an MTP layer of its own needs no MTP file, and a DFlash draft
+// beside a model is used like one.
+func TestCustomModelWithItsOwnDraft(t *testing.T) {
+	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
+	var file gguf
+	file.key("general.architecture", ggufString)
+	file.text("qwen4exp")
+	file.number("qwen4exp.block_count", 5)
+	file.number("qwen4exp.nextn_predict_layers", 1)
+	file.weight("blk.0.attn_q.weight", 64)
+	bare := file
+	file.weight("blk.4.nextn.eh_proj.weight", 64)
+	m, err := AddCustom(file.writeTo(t, filepath.Join(t.TempDir(), "Qwen4-35B-A3B-UD-Q5_K_M.gguf")))
+	if err != nil || m.SpeedUp != nil || !m.Design().MTP {
+		t.Fatalf("with a layer of its own: %+v, %+v, %v", m.SpeedUp, m.Design(), err)
+	}
+	m, err = AddCustom(bare.writeTo(t, filepath.Join(t.TempDir(), "Qwen4-35B-A3B-IQ3_XS.gguf")))
+	if err != nil || m.SpeedUp == nil || m.Design().MTP {
+		t.Fatalf("without the layer it only names: %+v, %+v, %v", m.SpeedUp, m.Design(), err)
+	}
+
+	dir := t.TempDir()
+	draft := writeFile(t, dir, "dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf", "GGUF")
+	g, err := AddCustom(writeFile(t, dir, "Muse-Glimmer-1.5-30B-Q8_0.gguf", "GGUF"+strings.Repeat("x", 100)))
+	if err != nil || g.LocalPath("draft") != draft || g.SpeedUp != nil || !g.Thinks || g.PictureReader == nil {
+		t.Fatalf("beside a DFlash draft: %+v, %v", g, err)
+	}
+	if _, err := AddCustom(draft); err == nil {
+		t.Fatal("a draft file was accepted as a model")
 	}
 }
 

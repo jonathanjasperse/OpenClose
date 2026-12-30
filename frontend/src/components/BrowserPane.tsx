@@ -8,13 +8,14 @@ import { IChevron, IExternal, IEye, IGlobe, IRedo, IWarn } from "./Icons";
 
 const short = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
-export function BrowserPane({ active, chatId, working, printed, show, onError }: {
+export function BrowserPane({ active, chatId, working, printed, show, onPage }: {
   active: boolean; chatId: string | null; working: boolean;
   /** Addresses the terminals printed. */
   printed: string[];
   /** A page to open now, from a link in a terminal. */
   show: { url: string; n: number } | null;
-  onError: (m: string) => void;
+  /** The page it shows, or "". */
+  onPage?: (url: string) => void;
 }) {
   const [view, setView] = useState<"start" | "page" | "ai">("start");
   const [page, setPage] = useState<{ site: Site; n: number } | null>(null);
@@ -57,6 +58,7 @@ export function BrowserPane({ active, chatId, working, printed, show, onError }:
   }, [looking, chatId, printed]);
 
   const outside = view === "page" && page ? page.site.url : "";
+  useEffect(() => onPage?.(outside), [outside, onPage]);
   return (
     <div className="pane" hidden={!active}>
       <form className="pane-bar" onSubmit={(e) => { e.preventDefault(); if (address.trim()) go(address); }}>
@@ -91,9 +93,13 @@ export function BrowserPane({ active, chatId, working, printed, show, onError }:
         <span className="label">Running on this computer</span>
         {sites === null ? <p className="muted">Looking…</p> : sites.length === 0
           ? <p className="muted">Nothing yet. Start your app in a terminal here, or type its address above, and it shows up in this list.</p>
-          : sites.map((s) => <button key={s.url} className="site-row" onClick={() => go(s.url)}>
-            <IGlobe size={16} /><span><b>{s.title || short(s.url)}</b><small>{short(s.url)}{s.ai && " · started by the AI, closes with its reply"}</small></span>
-          </button>)}
+          : sites.map((s) => <div key={s.url} className="site-line">
+            <button className="site-row" onClick={() => go(s.url)}>
+              <IGlobe size={16} /><span><b>{s.title || short(s.url)}</b><small>{short(s.url)}{s.ai && " · started by the AI"}</small></span>
+            </button>
+            {s.ai && <button className="btn small" title="Stop this app. It runs until you stop it or close OpenClose."
+              onClick={() => api.stopSite(s.url).then(() => setSites((l) => l && l.filter((x) => x.url !== s.url))).catch(() => {})}>Stop</button>}
+          </div>)}
       </div>}
     </div>
   );

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,12 +12,13 @@ import (
 	"regexp"
 	"strings"
 
-	wr "github.com/wailsapp/wails/v2/pkg/runtime"
-
+	"openclose/internal/chat"
 	"openclose/internal/coding"
 	"openclose/internal/docs"
 	"openclose/internal/paths"
 	"openclose/internal/phone"
+	"openclose/internal/search"
+	"openclose/internal/store"
 )
 
 // Only the local Wails window can enable, inspect or revoke pairing.
@@ -36,8 +38,34 @@ func (a *App) ForgetPhone() error {
 
 func (a *App) phoneChanged(id string) {
 	if a.ctx != nil {
-		wr.EventsEmit(a.ctx, "phone-change", id)
+		a.emit("phone-change", id)
 	}
+}
+
+type chatIDs struct {
+	IDs []string `json:"ids"`
+}
+
+// phoneDeleteChats deletes the chats the user ticked on the phone, after it
+// asked them. The page on the computer takes them off its screen.
+func (a *App) phoneDeleteChats(q chatIDs) (any, error) {
+	for _, id := range q.IDs {
+		if !phoneID.MatchString(id) {
+			return nil, errors.New("Choose the chats to delete.")
+		}
+	}
+	gone := []string{}
+	var failed error
+	for _, id := range q.IDs {
+		// One that was deleted on the computer meanwhile is what they wanted.
+		if err := a.DeleteChat(id); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failed = errors.New("Some chats couldn't be deleted. Try again.")
+			continue
+		}
+		gone = append(gone, id)
+	}
+	a.emit("chats-deleted", gone)
+	return true, failed
 }
 
 var phoneID = regexp.MustCompile("^[0-9a-f]{18}$")
@@ -51,11 +79,18 @@ func phoneJSON(w http.ResponseWriter, v any, err error) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+func readJSON(w http.ResponseWriter, r *http.Request, most int64, v any) error {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, most))
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, v)
+}
+
 func endpoint[T any](fn func(T) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var q T
-		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-		if err != nil || json.Unmarshal(data, &q) != nil {
+		if readJSON(w, r, 1<<20, &q) != nil {
 			http.Error(w, "This request couldn't be read. Try a shorter message.", 400)
 			return
 		}
@@ -76,6 +111,7 @@ func (a *App) phoneAPI() http.Handler {
 	// A narrow list, independent of Wails bindings. Never expose local path
 	// imports, command execution, arbitrary settings, or the editor's writes.
 	mux := http.NewServeMux()
+	a.driveRoutes(mux)
 	mux.Handle("GET /events", &a.events)
 	mux.HandleFunc("GET /file/{id}", a.phoneFile)
 	mux.HandleFunc("POST /upload", a.phoneUpload)
@@ -83,15 +119,15 @@ func (a *App) phoneAPI() http.Handler {
 	mux.HandleFunc("GET /screen/{display}", a.phoneScreen)
 	mux.HandleFunc("POST /control", endpoint(a.phoneControl))
 	mux.HandleFunc("POST /state", func(w http.ResponseWriter, r *http.Request) {
-		models := []map[string]string{}
+		s := a.store.Settings()
+		models := []map[string]any{}
 		for _, m := range a.ListModels() {
 			if m.Installed {
-				models = append(models, map[string]string{"id": m.Model.ID, "name": m.Model.Title})
+				models = append(models, map[string]any{"id": m.Model.ID, "name": m.Model.Title, "context": s.Models[m.Model.ID].Context})
 			}
 		}
-		s := a.store.Settings()
 		phoneJSON(w, map[string]any{"chats": a.ListChats(""), "groups": a.ChatFolders(), "projects": a.Projects(), "models": models, "model": s.DefaultModel,
-			"queues": a.waiting.snapshot(), "web": s.WebSearch, "thinking": s.ShowThinking, "engine": a.EngineState()}, nil)
+			"queues": a.waiting.snapshot(), "web": s.WebSearch, "codingWeb": !s.NoCodingSearch, "goals": a.Goals(), "gmail": a.Gmail() != "", "thinking": s.ShowThinking, "engine": a.EngineState()}, nil)
 	})
 	mux.HandleFunc("POST /chat", endpoint(func(q selection) (any, error) {
 		if !phoneID.MatchString(q.ID) {
@@ -102,6 +138,8 @@ func (a *App) phoneAPI() http.Handler {
 			return nil, errors.New("This chat is no longer available. Open another chat.")
 		}
 		c.Summary, c.MemoryIDs = "", nil
+		// Always there, which tells the phone that this version keeps it.
+		c.Effort = cmp.Or(c.Effort, "off")
 		for i := range c.Messages {
 			for j := range c.Messages[i].Attachments {
 				c.Messages[i].Attachments[j].Path = ""
@@ -112,6 +150,33 @@ func (a *App) phoneAPI() http.Handler {
 		}
 		return c, nil
 	}))
+	mux.HandleFunc("POST /effort", endpoint(func(q struct{ ID, Effort string }) (any, error) {
+		if !phoneID.MatchString(q.ID) {
+			return nil, errors.New("Choose a chat.")
+		}
+		err := a.SetChatEffort(q.ID, q.Effort)
+		if err == nil {
+			a.phoneChanged(q.ID)
+		}
+		return true, err
+	}))
+	// Whether the AI may search the web while it codes, as the button in the
+	// message box on the computer says.
+	mux.HandleFunc("POST /search", endpoint(func(q struct{ On bool }) (any, error) {
+		a.emit("settings", a.store.UpdateSettings(func(s *store.Settings) { s.NoCodingSearch = !q.On }))
+		return true, nil
+	}))
+	mux.HandleFunc("POST /ahead", endpoint(func(q chat.SendRequest) (any, error) { a.chats.ReadAhead(q); return true, nil }))
+	mux.HandleFunc("GET /icon/{chat}/{site}", a.phoneIcon)
+	mux.HandleFunc("POST /model", endpoint(a.phonePickModel))
+	mux.HandleFunc("POST /plan", endpoint(a.phonePlan))
+	mux.HandleFunc("POST /context", endpoint(a.phoneSetContext))
+	mux.HandleFunc("POST /skills", endpoint(func(q selection) (any, error) { return a.Skills(), nil }))
+	mux.HandleFunc("POST /skill", endpoint(a.phoneChangeSkill))
+	mux.HandleFunc("POST /contacts", endpoint(func(q selection) (any, error) { return a.Contacts(), nil }))
+	mux.HandleFunc("POST /contact", endpoint(a.phoneChangeContact))
+	mux.HandleFunc("POST /goal", endpoint(a.phoneChangeGoal))
+	mux.HandleFunc("POST /delete", endpoint(a.phoneDeleteChats))
 	mux.HandleFunc("POST /send", endpoint(a.phoneSend))
 	mux.HandleFunc("POST /queue", endpoint(a.changeQueue))
 	mux.HandleFunc("POST /stop", endpoint(func(q selection) (any, error) { a.Stop(q.ID); return true, nil }))
@@ -164,6 +229,33 @@ func (a *App) phoneUpload(w http.ResponseWriter, r *http.Request) {
 	file, err := a.importOne(f.Name(), name)
 	file.Path = ""
 	phoneJSON(w, file, err)
+}
+
+// phoneIcon gives the phone the icon of a website that a reply in a chat took
+// something from. It is kept with the chat, so the website is asked once and
+// deleting the chat deletes it.
+func (a *App) phoneIcon(w http.ResponseWriter, r *http.Request) {
+	id, site := r.PathValue("chat"), r.PathValue("site")
+	if !phoneID.MatchString(id) || !search.ValidSite(site) || !a.store.HasChat(id) {
+		http.NotFound(w, r)
+		return
+	}
+	kept := filepath.Join(store.ContextDir(id), "icons", site)
+	icon, err := os.ReadFile(kept)
+	if err != nil {
+		icon, err = search.SiteIcon(r.Context(), site)
+		// One that has none isn't asked again either. An empty file says so.
+		if (err == nil || errors.Is(err, search.ErrNoIcon)) && a.store.HasChat(id) && os.MkdirAll(filepath.Dir(kept), 0o755) == nil {
+			_ = os.WriteFile(kept, icon, 0o644)
+		}
+	}
+	kind := search.IconType(icon)
+	if kind == "" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", kind)
+	_, _ = w.Write(icon)
 }
 
 func (a *App) phoneFile(w http.ResponseWriter, r *http.Request) {

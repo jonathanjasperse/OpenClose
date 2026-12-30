@@ -1,0 +1,78 @@
+/* What the computer's interface and the phone's have in common. */
+
+/* ---------------------------------------------------------- soft edges
+   Whatever scrolls fades out at an edge it goes on past, instead of being cut
+   off there. Each side grows from nothing as there is more beyond it, so what
+   fits, or is scrolled to its end, is never dimmed. A web view too old for
+   this shows the plain edge. Left as they are: the code editor and terminals,
+   which look like the ones people know, sheets with headings that stay put,
+   and pages of a PDF. */
+@property --fade-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-left { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-right { syntax: "<length>"; inherits: false; initial-value: 0px; }
+/* Room for the computer's scrollbars, which never fade. */
+@property --bar-beside { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --bar-below { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes fade-top { to { --fade-top: var(--fade, 26px); } }
+@keyframes fade-bottom { from { --fade-bottom: var(--fade, 26px); --bar-beside: var(--bar, 0px); } to { --bar-beside: var(--bar, 0px); } }
+@keyframes fade-left { to { --fade-left: var(--fade, 26px); } }
+@keyframes fade-right { from { --fade-right: var(--fade, 26px); --bar-below: var(--bar, 0px); } to { --bar-below: var(--bar, 0px); } }
+
+@supports (animation-timeline: scroll()) {
+  .chat-list, .chat-scroll, .scroll, .task-list, .menu-scroll, .menu > .menu-list, .thought.open .thought-body, .composer textarea,
+  .history-list, .diff-body, .pane-start, .ai-term, .panel-tablist, .ed-tabs, .ed-tree, .md-scroll, .md-doc table, .md table, pre > code,
+  .thread, .projects, .list, .files, .chips, .crumbs, .desk-keys, .thought, .reading, .compose textarea {
+    mask:
+      linear-gradient(#000 0 0) 100% 0 / var(--bar-beside) 100% no-repeat,
+      linear-gradient(#000 0 0) 0 100% / 100% var(--bar-below) no-repeat,
+      linear-gradient(#0000, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), #0000),
+      linear-gradient(90deg, #0000, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), #0000);
+    mask-composite: add, add, intersect;
+    animation: fade-top linear both, fade-bottom linear both, fade-left linear both, fade-right linear both;
+    animation-timeline: scroll(self), scroll(self), scroll(self inline), scroll(self inline);
+    animation-range: 0 var(--fade, 26px), calc(100% - var(--fade, 26px)) 100%, 0 var(--fade, 26px), calc(100% - var(--fade, 26px)) 100%;
+  }
+  .panel-tablist, .ed-tabs { --bar: 0px; }
+  .chat-scroll, .scroll { --fade: 40px; }
+  /* A box with a colour of its own, --ground, has its text fade into that.
+     --pad is its padding: what sticks stops there unless it is told to go on
+     to the edge. */
+  .menu, .schedule-modal, .modal.code-dialog, .skill-text, .doc-exact pre, .code-log pre, .review pre {
+    &::before, &::after {
+      content: ""; display: block; flex: none; position: sticky; left: 0; z-index: 2; height: 28px;
+      opacity: 0; pointer-events: none; animation: more linear both; animation-timeline: scroll(nearest);
+    }
+    &::before { top: calc(-1 * var(--pad)); margin-bottom: -28px; background: linear-gradient(var(--ground), transparent); animation-range: 0 24px; }
+    &::after { bottom: calc(-1 * var(--pad)); margin-top: -28px; background: linear-gradient(transparent, var(--ground)); animation-direction: reverse; animation-range: calc(100% - 24px) 100%; }
+  }
+  /* Buttons that stay in view at the end of a long form do that for its end. */
+  .modal.skill-modal::after, .modal.code-dialog:has(.field-grid)::after { content: none; }
+  :is(.skill-modal, .code-dialog:has(.field-grid)) .modal-actions::before {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 24px; opacity: 0; pointer-events: none;
+    background: linear-gradient(transparent, var(--ground)); animation: more linear both reverse; animation-timeline: scroll(nearest); animation-range: calc(100% - 24px) 100%;
+  }
+  @keyframes more { to { opacity: 1; } }
+}
+
+/* ---------------------------------------------------------- the agent's eye
+   Alive on agent mode's start screens. AgentMark.tsx blinks it, moves the
+   pupil and times the beams. */
+.agent-eye { position: relative; z-index: 1; flex: none; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; animation: eye-hover 4.4s ease-in-out infinite; }
+.agent-eye:active { background: none; }
+.agent-eye svg { display: block; overflow: visible; }
+.eye-lids { transform-origin: 12px 12px; }
+.eye-white { fill: currentColor; fill-opacity: 0; transition: fill-opacity 0.25s; }
+.eye-pupil { transition: transform 0.17s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.zap .eye-pupil { transform: translateY(-8px); transition-duration: 0.26s; }
+.zap .eye-white { fill-opacity: 0.22; }
+.zap svg { animation: eye-shake 0.09s 0.12s linear 12 alternate; }
+.eye-beams { pointer-events: none; transform-origin: 12px 12px; animation: eye-sweep 1.5s ease-in-out both; }
+.eye-beams line { stroke-linecap: butt; stroke-dasharray: 1 1; stroke-dashoffset: 1; animation: eye-beam 1.1s cubic-bezier(0.4, 0, 0.6, 1) both; }
+.eye-beams .glow { stroke-width: 2; stroke-opacity: 0.16; }
+@keyframes eye-hover { 0%, 100% { transform: translateY(5px); } 50% { transform: translateY(-5px); } }
+@keyframes eye-shake { from { transform: translate(-0.8px, 0.5px); } to { transform: translate(0.8px, -0.5px); } }
+@keyframes eye-sweep { from { transform: rotate(-9deg); } to { transform: rotate(12deg); } }
+/* Out to the edge, there for a moment, and gone the same way. */
+@keyframes eye-beam { from { stroke-dashoffset: 1; } 22%, 72% { stroke-dashoffset: 0; } to { stroke-dashoffset: -1; } }
+@media (prefers-reduced-motion: reduce) { .agent-eye, .zap svg, .eye-beams { animation: none; } }

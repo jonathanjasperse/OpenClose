@@ -13,17 +13,25 @@ import (
 	wr "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+var projectDialog = wr.OpenDialogOptions{Title: "Choose a project folder", CanCreateDirectories: true}
+
 // AddProject asks for a project folder. The AI works in it directly; an
 // empty folder is where it builds something new.
 func (a *App) AddProject() (*coding.Folder, error) {
-	path, err := wr.OpenDirectoryDialog(a.ctx, wr.OpenDialogOptions{Title: "Choose a project folder", CanCreateDirectories: true})
+	path, err := wr.OpenDirectoryDialog(a.ctx, projectDialog)
 	if err != nil || path == "" {
 		return nil, err
 	}
+	return a.linkProject(path)
+}
+
+// linkProject adds a folder the user picked in the folder picker.
+func (a *App) linkProject(path string) (*coding.Folder, error) {
 	f, err := coding.Link(path)
 	if err != nil {
 		return nil, err
 	}
+	a.emit("projects", nil)
 	return &f, nil
 }
 
@@ -31,7 +39,11 @@ func (a *App) Projects() []coding.Folder { return coding.List() }
 
 // RemoveProject forgets a project folder. The folder and its files stay where
 // they are; only OpenClose's link to it and its undo history are removed.
-func (a *App) RemoveProject(id string) error { return coding.Forget(id) }
+func (a *App) RemoveProject(id string) error {
+	defer a.emit("projects", nil)
+	a.chats.StopProjectApps(id)
+	return coding.Forget(id)
+}
 
 // OpenEditor opens the code editor window for a project, or brings it
 // forward if it is open already. It is a second copy of the app (see
@@ -48,7 +60,7 @@ func (a *App) OpenEditor(id string) error {
 	}
 	// Not procutil.Prepare: on Windows it would start the window hidden.
 	cmd := exec.Command(exe, editorFlag, id)
-	cmd.Env = editorEnv()
+	cmd.Env = a.windowEnv()
 	if err := cmd.Start(); err != nil {
 		return failed
 	}
@@ -101,5 +113,6 @@ func (a *App) ChangeHistory() []coding.Entry {
 // replies changed the same files it does nothing until all is true, and says
 // how many more there are.
 func (a *App) UndoChanges(id string, redo, all bool) (coding.Outcome, error) {
+	defer a.emit("projects", nil) // another window may list the same changes
 	return coding.Undo(id, redo, all)
 }

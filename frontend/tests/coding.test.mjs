@@ -16,19 +16,23 @@ test("title bar owns coding mode and composer owns effort and usage", async () =
     // One sliding square under the chosen side, rather than per-button highlights.
     assert.match(title, /class="seg modes" data-on="coding" role="group"[^>]*><span class="modes-thumb" aria-hidden="true"><\/span>/);
     const props = { mode, projects: [{ id: "test", name: "Sample" }], models: [{ installed: true, model: { id: "model" } }], modelId: "model",
-      draft: "", queue: [], pending: [], usage: { used: 2048, max: 8192 }, progress: 40 };
+      draft: "", queue: [], pending: [], skills: [{ id: "s", name: "Weekly report" }], chosen: ["s"], usage: { used: 2048, max: 8192 }, progress: 40 };
     const { defaultMode } = await server.ssrLoadModule("/src/lib/mode.ts");
     for (const coding of [false, true]) {
-      const initial = renderToStaticMarkup(createElement(Composer, { ...props, mode: defaultMode(coding) }));
+      const initial = renderToStaticMarkup(createElement(Composer, { ...props, mode: defaultMode(coding ? "coding" : "chat") }));
       assert.match(initial, /aria-label="Thinking: Off"/);
     }
     const box = renderToStaticMarkup(createElement(Composer, props));
     assert.match(box, /aria-label="Dictate a prompt"/);
-    assert.doesNotMatch(box, /Conversation mode|type="range"|Web search/);
+    assert.doesNotMatch(box, /Conversation mode|type="range"/);
+    // The switch for the AI's own searches, which is on unless it was turned off.
+    assert.match(box, /class="tool-btn " aria-label="Web search"/);
+    assert.match(renderToStaticMarkup(createElement(Composer, { ...props, web: true })), /class="tool-btn on" aria-pressed="true" aria-label="Web search"/);
     // A custom button (native dropdowns paint badly in the app window).
     assert.match(box, /<button class="model-btn picker-btn effort set" aria-label="Thinking: High" aria-haspopup="menu" aria-expanded="false">/);
     assert.match(box, /Sample.*aria-label="Coding permissions: Ask before changes".*Ask before changes/);
     assert.doesNotMatch(box, /<select/);
+    assert.match(box, /Weekly report/);
     assert.match(box, /Context 25%.*Compacting.*40%/);
     const regular = renderToStaticMarkup(createElement(Composer, { ...props, mode: { ...mode, coding: false } }));
     for (const markup of [box, regular]) {

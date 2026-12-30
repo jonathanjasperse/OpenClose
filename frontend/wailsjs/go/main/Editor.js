@@ -14,6 +14,10 @@ export function EditorInfo() {
   return window['go']['main']['Editor']['EditorInfo']();
 }
 
+export function LightLook() {
+  return window['go']['main']['Editor']['LightLook']();
+}
+
 export function OpenLink(arg1) {
   return window['go']['main']['Editor']['OpenLink'](arg1);
 }

@@ -14,6 +14,14 @@ export function AddProject() {
   return window['go']['main']['App']['AddProject']();
 }
 
+export function AnswerSkill(arg1, arg2) {
+  return window['go']['main']['App']['AnswerSkill'](arg1, arg2);
+}
+
+export function AttachTerminal(arg1, arg2) {
+  return window['go']['main']['App']['AttachTerminal'](arg1, arg2);
+}
+
 export function Bootstrap() {
   return window['go']['main']['App']['Bootstrap']();
 }
@@ -42,8 +50,20 @@ export function CheckSite(arg1) {
   return window['go']['main']['App']['CheckSite'](arg1);
 }
 
+export function ChooseDriveFolder() {
+  return window['go']['main']['App']['ChooseDriveFolder']();
+}
+
 export function CloseTerminal(arg1) {
   return window['go']['main']['App']['CloseTerminal'](arg1);
+}
+
+export function ConnectGmail(arg1, arg2) {
+  return window['go']['main']['App']['ConnectGmail'](arg1, arg2);
+}
+
+export function Contacts() {
+  return window['go']['main']['App']['Contacts']();
 }
 
 export function CreateChatFolder(arg1, arg2) {
@@ -66,6 +86,10 @@ export function DeleteChatFolder(arg1) {
   return window['go']['main']['App']['DeleteChatFolder'](arg1);
 }
 
+export function DeleteContact(arg1) {
+  return window['go']['main']['App']['DeleteContact'](arg1);
+}
+
 export function DeleteFile(arg1) {
   return window['go']['main']['App']['DeleteFile'](arg1);
 }
@@ -78,6 +102,14 @@ export function DeleteSchedule(arg1) {
   return window['go']['main']['App']['DeleteSchedule'](arg1);
 }
 
+export function DeleteSkill(arg1) {
+  return window['go']['main']['App']['DeleteSkill'](arg1);
+}
+
+export function DisconnectGmail() {
+  return window['go']['main']['App']['DisconnectGmail']();
+}
+
 export function DownloadHelper(arg1, arg2) {
   return window['go']['main']['App']['DownloadHelper'](arg1, arg2);
 }
@@ -86,12 +118,32 @@ export function DownloadModel(arg1) {
   return window['go']['main']['App']['DownloadModel'](arg1);
 }
 
+export function DownloadStrata(arg1) {
+  return window['go']['main']['App']['DownloadStrata'](arg1);
+}
+
+export function DraftSkill(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['DraftSkill'](arg1, arg2, arg3, arg4);
+}
+
+export function DriveStatus() {
+  return window['go']['main']['App']['DriveStatus']();
+}
+
 export function EditMemory(arg1, arg2) {
   return window['go']['main']['App']['EditMemory'](arg1, arg2);
 }
 
+export function EndGoal(arg1) {
+  return window['go']['main']['App']['EndGoal'](arg1);
+}
+
 export function EngineState() {
   return window['go']['main']['App']['EngineState']();
+}
+
+export function ForgetDriveFolder() {
+  return window['go']['main']['App']['ForgetDriveFolder']();
 }
 
 export function ForgetMemory(arg1) {
@@ -100,6 +152,10 @@ export function ForgetMemory(arg1) {
 
 export function ForgetPhone() {
   return window['go']['main']['App']['ForgetPhone']();
+}
+
+export function FrontWindow(arg1) {
+  return window['go']['main']['App']['FrontWindow'](arg1);
 }
 
 export function GetChat(arg1) {
@@ -112,6 +168,14 @@ export function GetDocs() {
 
 export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
+}
+
+export function Gmail() {
+  return window['go']['main']['App']['Gmail']();
+}
+
+export function Goals() {
+  return window['go']['main']['App']['Goals']();
 }
 
 export function ImportData(arg1, arg2) {
@@ -154,6 +218,10 @@ export function OpenDataFolder() {
   return window['go']['main']['App']['OpenDataFolder']();
 }
 
+export function OpenDriveFolder() {
+  return window['go']['main']['App']['OpenDriveFolder']();
+}
+
 export function OpenEditor(arg1) {
   return window['go']['main']['App']['OpenEditor'](arg1);
 }
@@ -174,8 +242,16 @@ export function OpenURL(arg1) {
   return window['go']['main']['App']['OpenURL'](arg1);
 }
 
+export function OpenWindow(arg1) {
+  return window['go']['main']['App']['OpenWindow'](arg1);
+}
+
 export function PairPhone() {
   return window['go']['main']['App']['PairPhone']();
+}
+
+export function PauseGoal(arg1) {
+  return window['go']['main']['App']['PauseGoal'](arg1);
 }
 
 export function PhoneStatus() {
@@ -206,8 +282,12 @@ export function RanCommands(arg1) {
   return window['go']['main']['App']['RanCommands'](arg1);
 }
 
-export function ReadTerminal(arg1) {
-  return window['go']['main']['App']['ReadTerminal'](arg1);
+export function ReadAhead(arg1) {
+  return window['go']['main']['App']['ReadAhead'](arg1);
+}
+
+export function ReadTerminal(arg1, arg2) {
+  return window['go']['main']['App']['ReadTerminal'](arg1, arg2);
 }
 
 export function Recommendation() {
@@ -234,6 +314,10 @@ export function ResolveAction(arg1, arg2) {
   return window['go']['main']['App']['ResolveAction'](arg1, arg2);
 }
 
+export function ResumeGoal(arg1) {
+  return window['go']['main']['App']['ResumeGoal'](arg1);
+}
+
 export function RevealFile(arg1) {
   return window['go']['main']['App']['RevealFile'](arg1);
 }
@@ -244,6 +328,10 @@ export function RunInTerminal(arg1, arg2, arg3) {
 
 export function RunScheduleNow(arg1) {
   return window['go']['main']['App']['RunScheduleNow'](arg1);
+}
+
+export function SaveContact(arg1) {
+  return window['go']['main']['App']['SaveContact'](arg1);
 }
 
 export function SaveFileAs(arg1) {
@@ -258,8 +346,16 @@ export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
 }
 
+export function SaveSkill(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['SaveSkill'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function Send(arg1) {
   return window['go']['main']['App']['Send'](arg1);
+}
+
+export function SetChatEffort(arg1, arg2) {
+  return window['go']['main']['App']['SetChatEffort'](arg1, arg2);
 }
 
 export function SetDefaultModel(arg1) {
@@ -278,8 +374,24 @@ export function SheetPreview(arg1) {
   return window['go']['main']['App']['SheetPreview'](arg1);
 }
 
+export function Skills() {
+  return window['go']['main']['App']['Skills']();
+}
+
 export function Stop(arg1) {
   return window['go']['main']['App']['Stop'](arg1);
+}
+
+export function StopSite(arg1) {
+  return window['go']['main']['App']['StopSite'](arg1);
+}
+
+export function SwitchSkill(arg1, arg2) {
+  return window['go']['main']['App']['SwitchSkill'](arg1, arg2);
+}
+
+export function TellWindow(arg1, arg2) {
+  return window['go']['main']['App']['TellWindow'](arg1, arg2);
 }
 
 export function TranscribePrompt(arg1, arg2) {

@@ -2,7 +2,8 @@ package chat
 
 // Looking back: once a conversation has gone quiet, the model rereads what the
 // user wrote in it and saves the few things worth knowing next time to the
-// chat memory. It happens while the model is idle, and a new message stops it
+// chat memory, and a way of working worth repeating as a skill (skills.go). It
+// happens while the model is idle, and a new message stops it
 // at once, so it never slows a reply. Coding chats are left out: their memory
 // is written by the user only.
 
@@ -87,13 +88,22 @@ func (s *Service) lookBack(ctx context.Context) {
 	defer s.review.busy.Unlock()
 	waiting, read := s.Store.LookBack()
 	for _, id := range waiting {
-		if ctx.Err() != nil || s.Writing() || s.Store.Settings().NoAutoMemory {
+		st := s.Store.Settings()
+		if ctx.Err() != nil || s.Writing() || st.NoAutoMemory && st.NoAutoSkills {
 			return
 		}
 		chat, err := s.Store.GetChat(id)
 		if err != nil {
 			_, _ = s.Store.Learn(id, "", store.Learned{}) // deleted: nothing to read
 			continue
+		}
+		// Skills first: they keep their own place in the chat, so being stopped
+		// in between loses nothing.
+		if !st.NoAutoSkills && !s.learnSkill(ctx, chat) {
+			return
+		}
+		if st.NoAutoMemory {
+			continue // the chat stays waiting, in case it is switched on again
 		}
 		said, last := saidSince(chat, read[id])
 		var learned store.Learned
@@ -138,7 +148,7 @@ func saidSince(chat store.Chat, after string) (said, last string) {
 	for i := len(chat.Messages) - 1; i >= from && room > 0; i-- {
 		m := chat.Messages[i]
 		text := []rune(strings.Join(strings.Fields(m.Content), " "))
-		if m.Role != "user" || len(text) == 0 {
+		if m.Role != "user" || m.Auto || len(text) == 0 {
 			continue
 		}
 		if len(text) > maxOneSaid {

@@ -27,6 +27,8 @@ type arguments struct {
 	// parameters to set, and the AI's own Lua code.
 	Plugin, Code     string
 	Sounds, Settings []string
+	// For use_skill and save_skill.
+	Name, When, Instructions string
 }
 
 // decodeArgs reads a tool call's arguments forgivingly. Qwen writes calls in
@@ -144,6 +146,12 @@ func decodeArgs(tool, raw string) (arguments, error) {
 		a.Minutes = number(pick("minutes", "timeout_minutes", "time_limit", "max_minutes"))
 	case "reaper_script":
 		a.Code = text(pick("code", "script", "lua", "source"))
+	case "web_search":
+		a.Query = strings.Join(strings.Fields(text(pick("query", "q", "search", "search_query", "text", "input"))), " ")
+	case "use_skill", "save_skill":
+		a.Name = strings.TrimSpace(text(pick("name", "skill", "skill_name", "title")))
+		a.When = strings.TrimSpace(text(pick("when", "when_to_use", "description", "use_when")))
+		a.Instructions = strings.TrimSpace(text(pick("instructions", "text", "content", "how", "steps", "body")))
 	}
 	return a, nil
 }
@@ -304,3 +312,34 @@ func taskText(v json.RawMessage) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// Args are a tool call's arguments, read as forgivingly, for tools that live
+// outside this package. Each method takes the names a field may go by.
+type Args struct{ fields map[string]json.RawMessage }
+
+// ReadArgs reads what a model sent with a call. Arguments that can't be read
+// come out empty, and the tool then says what it needs.
+func ReadArgs(raw string) Args {
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(strings.TrimSpace(raw)), &m)
+	a := Args{map[string]json.RawMessage{}}
+	for k, v := range m {
+		a.fields[strings.ToLower(strings.TrimSpace(k))] = v
+	}
+	return a
+}
+
+func (a Args) pick(names []string) json.RawMessage {
+	for _, n := range names {
+		if v, ok := a.fields[n]; ok {
+			return v
+		}
+	}
+	return nil
+}
+
+func (a Args) Text(names ...string) string   { return strings.TrimSpace(text(a.pick(names))) }
+// Raw is text as it was sent, with the spaces and lines around it.
+func (a Args) Raw(names ...string) string   { return text(a.pick(names)) }
+func (a Args) Number(names ...string) int    { return number(a.pick(names)) }
+func (a Args) List(names ...string) []string { return list(a.pick(names)) }

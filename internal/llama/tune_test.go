@@ -1,6 +1,8 @@
 package llama
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -19,13 +21,18 @@ var (
 	mixed     = hardware.Info{Cores: 14, FastCores: 6, Threads: 20, RAM: 32 * gb}
 	gamingPC  = hardware.Info{Cores: 8, FastCores: 8, Threads: 16, RAM: 32 * gb, GPUs: []hardware.GPU{{Name: "RTX 3060", VRAM: 12 * gb, Discrete: true}}}
 	smallCard = hardware.Info{Cores: 6, FastCores: 6, Threads: 12, RAM: 16 * gb, GPUs: []hardware.GPU{{Name: "RTX 4060", VRAM: 8 * gb, Discrete: true}}}
-	mac       = hardware.Info{Cores: 8, FastCores: 4, Threads: 8, RAM: 16 * gb, UnifiedMemory: true}
+	codingPC  = hardware.Info{OS: "windows", Arch: "amd64", Cores: 14, FastCores: 6, Threads: 20, RAM: 34110000000, MemBandwidth: 80,
+		GPUs: []hardware.GPU{{Name: "NVIDIA GeForce RTX 3060 Ti", Vendor: "NVIDIA", VRAM: 8 * gb, Discrete: true, Driver: "591.44"}}}
+	mac = hardware.Info{Cores: 8, FastCores: 4, Threads: 8, RAM: 16 * gb, UnifiedMemory: true}
 )
 
 // Real models, as their files describe them.
 var (
 	qwen35B = Model{Design: catalog.Design{Context: 1048576, Layers: 40, Weights: 28977 * mib, OnDisk: 20752 * mib, Active: 3260 * mib,
 		Keys: 7680, Values: 5120, KVLayers: 10, State: 60 * mib}, Draft: 1716 * mib, Vision: 586 * mib}
+	// The file OpenClose downloads, with its MTP layer inside.
+	qwen35BQ4 = Model{Design: catalog.Design{Context: 1048576, Layers: 40, Weights: 20370 * mib, OnDisk: 13185 * mib, Active: 2300 * mib,
+		Keys: 7680, Values: 5120, KVLayers: 10, State: 60 * mib, MTP: true}, Vision: 858 * mib}
 	qwen27B = Model{Design: catalog.Design{Context: 262144, Layers: 64, Weights: 15790 * mib, Active: 15100 * mib,
 		Keys: 16384, Values: 16384, KVLayers: 16, State: 144 * mib}, Draft: 1306 * mib, Vision: 600 * mib}
 	gemmaE4B = Model{Design: catalog.Design{Context: 131072, Layers: 42, Weights: 4368 * mib, Active: 2840 * mib,
@@ -45,29 +52,33 @@ func TestTunePicksEverythingForTheComputer(t *testing.T) {
 		want Tuning
 	}{
 		{"this PC, 49 GB file that keeps 28 GB in memory", thisPC, qwen35B,
-			Tuning{Context: 32768, KeyBits: 16, ValueBits: 16, Threads: 12, BatchThreads: 24, Batch: 1024, CacheMB: 8192, MTP: true, IdleMinutes: 15, Checkpoints: 32}},
+			Tuning{Context: 131072, KeyBits: 16, ValueBits: 16, Threads: 12, BatchThreads: 24, Batch: 1024, CacheMB: 8192, MTP: true, IdleMinutes: 60, Checkpoints: 32}},
 		{"laptop, small model", laptop, gemmaE4B,
-			Tuning{Context: 32768, KeyBits: 16, ValueBits: 16, Threads: 4, BatchThreads: 8, Batch: 1024, CacheMB: 2048, MTP: true, IdleMinutes: 15, Checkpoints: 32}},
+			Tuning{Context: 131072, KeyBits: 16, ValueBits: 16, Threads: 4, BatchThreads: 8, Batch: 1024, CacheMB: 2048, MTP: true, IdleMinutes: 15, Checkpoints: 32}},
 		{"laptop, model with heavy conversations: compressed to stay long", laptop, dense8B,
-			Tuning{Context: 32768, KeyBits: 8, ValueBits: 8, Threads: 4, BatchThreads: 8, Batch: 1024, CacheMB: 2048, IdleMinutes: 15, Checkpoints: 32}},
+			Tuning{Context: 49152, KeyBits: 8, ValueBits: 8, Threads: 4, BatchThreads: 8, Batch: 1024, CacheMB: 3072, IdleMinutes: 15, Checkpoints: 32}},
 		{"8 GB laptop: nothing fits well, so the least of everything", small, dense8B,
 			Tuning{Context: 8192, KeyBits: 8, ValueBits: 8, Threads: 4, BatchThreads: 8, Batch: 512, CacheMB: 512, IdleMinutes: 15, Checkpoints: 8}},
 		{"fast and slow cores: writes on the fast ones, reads on all", mixed, gemmaE4B,
-			Tuning{Context: 32768, KeyBits: 16, ValueBits: 16, Threads: 6, BatchThreads: 20, Batch: 1024, CacheMB: 4096, MTP: true, IdleMinutes: 15, Checkpoints: 32}},
+			Tuning{Context: 131072, KeyBits: 16, ValueBits: 16, Threads: 6, BatchThreads: 20, Batch: 1024, CacheMB: 4096, MTP: true, IdleMinutes: 60, Checkpoints: 32}},
 		{"only two fast cores: some slow ones write too", hardware.Info{Cores: 10, FastCores: 2, Threads: 12, RAM: 16 * gb}, gemmaE4B,
-			Tuning{Context: 32768, KeyBits: 16, ValueBits: 16, Threads: 4, BatchThreads: 12, Batch: 1024, CacheMB: 2048, MTP: true, IdleMinutes: 15, Checkpoints: 32}},
+			Tuning{Context: 131072, KeyBits: 16, ValueBits: 16, Threads: 4, BatchThreads: 12, Batch: 1024, CacheMB: 2048, MTP: true, IdleMinutes: 15, Checkpoints: 32}},
 		{"graphics card that holds all of it", gamingPC, dense8B,
-			Tuning{Context: 32768, KeyBits: 16, ValueBits: 16, Threads: 8, BatchThreads: 16, Batch: 1024, CacheMB: 4096, GPU: true, IdleMinutes: 15, Checkpoints: 32}},
+			Tuning{Context: 65536, KeyBits: 8, ValueBits: 8, Threads: 8, BatchThreads: 16, Batch: 1024, CacheMB: 4096, GPU: true, IdleMinutes: 60, Checkpoints: 32}},
 		{"graphics card that holds a part: compressed, so the part is bigger", gamingPC, qwen27B,
-			Tuning{Context: 32768, KeyBits: 8, ValueBits: 8, Threads: 8, BatchThreads: 16, Batch: 1024, CacheMB: 4096, GPU: true, MTP: true, IdleMinutes: 15, Checkpoints: 32}},
+			Tuning{Context: 65536, KeyBits: 8, ValueBits: 8, Threads: 8, BatchThreads: 16, Batch: 2048, CacheMB: 4096, GPU: true, MTP: true, IdleMinutes: 60, Checkpoints: 32}},
 		{"the model is too big, but a long conversation takes little: keep it long", hardware.Info{Cores: 8, FastCores: 8, Threads: 16, RAM: 32 * gb}, qwen35B,
-			Tuning{Context: 32768, KeyBits: 16, ValueBits: 16, Threads: 8, BatchThreads: 16, Batch: 512, CacheMB: 512, MTP: true, IdleMinutes: 15, Checkpoints: 8}},
-		{"small card: a shorter conversation, so all of it fits on the card", smallCard, dense8B,
-			Tuning{Context: 16384, KeyBits: 8, ValueBits: 8, Threads: 6, BatchThreads: 12, Batch: 1024, CacheMB: 2048, GPU: true, IdleMinutes: 15, Checkpoints: 32}},
-		{"small card: but not a very short one, so a bit goes beside the card", smallCard, dense9B,
-			Tuning{Context: 32768, KeyBits: 8, ValueBits: 8, Threads: 6, BatchThreads: 12, Batch: 1024, CacheMB: 2048, GPU: true, IdleMinutes: 15, Checkpoints: 32}},
+			Tuning{Context: 65536, KeyBits: 8, ValueBits: 8, Threads: 8, BatchThreads: 16, Batch: 512, CacheMB: 512, MTP: true, IdleMinutes: 15, Checkpoints: 8}},
+		{"small card: a bit goes beside it, so the conversation is long enough for coding", smallCard, dense8B,
+			Tuning{Context: 32768, KeyBits: 8, ValueBits: 8, Threads: 6, BatchThreads: 12, Batch: 2048, CacheMB: 2048, GPU: true, IdleMinutes: 15, Checkpoints: 32}},
+		{"the same with a bigger model", smallCard, dense9B,
+			Tuning{Context: 32768, KeyBits: 8, ValueBits: 8, Threads: 6, BatchThreads: 12, Batch: 2048, CacheMB: 2048, GPU: true, IdleMinutes: 15, Checkpoints: 32}},
+		{"i5 of the 14th generation, RTX 3060 Ti and 32 GB, coding model", codingPC, qwen35BQ4,
+			Tuning{Context: 131072, KeyBits: 8, ValueBits: 8, Threads: 6, BatchThreads: 20, Batch: 2048, CacheMB: 3584, GPU: true, MTP: true, IdleMinutes: 60, Checkpoints: 32}},
+		{"the same computer, a model that would get slow with a long conversation", codingPC, dense8B,
+			Tuning{Context: 49152, KeyBits: 8, ValueBits: 8, Threads: 6, BatchThreads: 20, Batch: 2048, CacheMB: 3584, GPU: true, IdleMinutes: 60, Checkpoints: 32}},
 		{"Mac with 16 GB", mac, gemmaE4B,
-			Tuning{Context: 32768, KeyBits: 16, ValueBits: 16, Threads: 4, BatchThreads: 8, Batch: 1024, CacheMB: 2048, GPU: true, MTP: true, IdleMinutes: 15, Checkpoints: 32}},
+			Tuning{Context: 131072, KeyBits: 16, ValueBits: 16, Threads: 4, BatchThreads: 8, Batch: 1024, CacheMB: 2048, GPU: true, MTP: true, IdleMinutes: 15, Checkpoints: 32}},
 	}
 	for _, c := range cases {
 		got := Tune(c.hw, c.m, Choices{})
@@ -144,8 +155,8 @@ func TestTuneWorksAroundWhatWasChosen(t *testing.T) {
 	if !most.Tight || most.CacheMB != 512 || most.IdleMinutes != 15 || most.Batch != 512 {
 		t.Errorf("more than this computer has: %+v", most)
 	}
-	// Conversations of this model are light, so at 32 bits they still fit.
-	if p := tune(Choices{KeyBits: 32, ValueBits: 32}); p.Context != 32768 || p.KeyBits != 32 {
+	// Conversations of this model are light, so at 32 bits a long one fits.
+	if p := tune(Choices{KeyBits: 32, ValueBits: 32}); p.Context != 98304 || p.KeyBits != 32 {
 		t.Errorf("%+v", p)
 	}
 	// Those of an ordinary model are not: they get shorter.
@@ -203,6 +214,44 @@ func TestExplicitOptionsSurviveFallbacks(t *testing.T) {
 		if !a.GPU {
 			t.Fatal(a)
 		}
+	}
+}
+
+// A model writes several words at a time with the file beside it, or with the
+// MTP layer in its own file, unless that is switched off.
+func TestDraftArgs(t *testing.T) {
+	dir := t.TempDir()
+	file := func(name string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	mtp, dflash := file("mtp-Model-Q4_0.gguf"), file("dflash-Model-Q4_K_M.gguf")
+	on := Tuning{MTP: true}
+	for _, c := range []struct {
+		l    Launch
+		want string
+	}{
+		{Launch{Tuning: on, DraftPath: mtp}, "--spec-type draft-mtp --spec-draft-model " + mtp},
+		{Launch{Tuning: on, DraftPath: dflash}, "--spec-type draft-dflash --spec-draft-n-max 7 --spec-draft-model " + dflash},
+		{Launch{Tuning: on}, "--spec-type draft-mtp"},
+		{Launch{Tuning: on, DraftPath: filepath.Join(dir, "gone.gguf")}, ""},
+		{Launch{}, ""},
+	} {
+		if got := strings.Join(draftArgs(c.l), " "); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+
+	hw := hardware.Info{Threads: 8, RAM: 64 * gb}
+	inside := Model{Design: catalog.Design{Weights: 4700 * mib, MTP: true}}
+	if !Tune(hw, inside, Choices{}).MTP || Tune(hw, inside, Choices{MTP: "off"}).MTP {
+		t.Error("an MTP layer in the model's own file is used unless it is switched off")
+	}
+	if tries := fallbacks(Launch{Tuning: on}); tries[1].MTP {
+		t.Error("the engine should try again without the MTP layer")
 	}
 }
 

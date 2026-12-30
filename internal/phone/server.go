@@ -11,6 +11,7 @@ import (
 	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,7 @@ import (
 
 	"openclose/internal/paths"
 	"openclose/internal/procutil"
+	"openclose/internal/seal"
 )
 
 var tail = netip.MustParsePrefix("100.64.0.0/10")
@@ -70,10 +72,51 @@ type Status struct {
 	Problem string `json:"problem"`
 }
 
+// credentials are kept in phone.json, all but the connection's private key:
+// Windows encrypts that for this user, and on a Mac it is in the Keychain.
+// Whoever has the key could pass for this computer.
 type credentials struct {
 	Address, Peer string
-	Cert, Key     []byte
+	Cert          []byte
+	Key           []byte `json:",omitempty"` // only in files from older versions
+	Sealed        []byte `json:",omitempty"`
 	TokenHash     [32]byte
+}
+
+var errSeal = errors.New("The key of your phone's connection couldn't be stored safely on this computer. Try pairing again.")
+var errUnseal = errors.New("The key of your phone's connection can't be read on this computer any more. Turn off phone access and pair again.")
+
+// save writes the pairing with its key sealed.
+func (c credentials) save() error {
+	sealed, err := seal.Seal(seal.Phone, c.Address, base64.StdEncoding.EncodeToString(c.Key))
+	if err != nil {
+		return errSeal
+	}
+	c.Key, c.Sealed = nil, sealed
+	b, err := json.Marshal(c)
+	if err == nil {
+		err = os.WriteFile(file(), b, 0o600)
+	}
+	if err != nil {
+		return errSeal
+	}
+	return nil
+}
+
+// unseal gets the key back.
+func (c *credentials) unseal() error {
+	if len(c.Key) > 0 {
+		return nil
+	}
+	text, err := seal.Open(seal.Phone, c.Address, c.Sealed)
+	if err != nil {
+		return errUnseal
+	}
+	if c.Key, err = base64.StdEncoding.DecodeString(text); err != nil || len(c.Key) == 0 {
+		c.Key = nil
+		return errUnseal
+	}
+	return nil
 }
 
 func create(ip string) (credentials, error) {
@@ -125,6 +168,11 @@ func (s *Server) Restore(ctx context.Context, api http.Handler) {
 		var auth credentials
 		if json.Unmarshal(data, &auth) == nil && auth.Peer != "" && auth.Address != "" {
 			s.auth = auth
+			// Older versions kept the key in the file as it is. The phone stays
+			// paired, and if sealing fails now, the next start tries again.
+			if len(auth.Key) > 0 {
+				_ = auth.save()
+			}
 		}
 	}
 	s.mu.Unlock()
@@ -132,7 +180,9 @@ func (s *Server) Restore(ctx context.Context, api http.Handler) {
 		for {
 			s.mu.Lock()
 			if s.auth.Peer != "" && s.server == nil {
-				if address() != s.auth.Address || s.listen(api) != nil {
+				if err := s.auth.unseal(); err != nil {
+					s.problem = err.Error() // a Keychain that is locked now may open later
+				} else if address() != s.auth.Address || s.listen(api) != nil {
 					s.problem = "Connect this computer to Tailscale. If its address changed, pair again."
 				}
 			}
@@ -211,10 +261,14 @@ func (s *Server) Close(forget bool) error {
 	s.mu.Lock()
 	srv := s.server
 	s.server = nil
+	at := s.auth.Address
 	s.auth = credentials{}
 	s.code, s.problem = "", ""
 	var err error
 	if forget {
+		if at != "" {
+			seal.Forget(seal.Phone, at)
+		}
 		err = os.Remove(file())
 		if os.IsNotExist(err) {
 			err = nil
@@ -279,8 +333,8 @@ func (s *Server) claim(peer, code string) string {
 	next := s.auth
 	next.Peer = peer
 	next.TokenHash = sha256.Sum256([]byte(token))
-	b, err := json.Marshal(next)
-	if err != nil || os.WriteFile(file(), b, 0600) != nil {
+	if err := next.save(); err != nil {
+		s.problem = err.Error()
 		return ""
 	}
 	s.auth = next

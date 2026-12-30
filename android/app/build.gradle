@@ -1,18 +1,18 @@
-plugins { id 'com.android.application' version '8.7.3' }
+plugins { id 'com.android.application' version '9.5.3' }
 
 dependencies { implementation files('build/phone/reader.aar') }
 
 android {
-    namespace "io.openclose.remote"
-    compileSdk 35
-    ndkVersion "27.3.13750724"
+    namespace = "io.openclose.remote"
+    compileSdk = 37
+    ndkVersion = "27.3.13750724"
     defaultConfig {
-        applicationId "io.openclose.remote"
-        minSdk 29
-        targetSdk 35
-        versionCode 7
-        versionName "1.4.0"
-        testInstrumentationRunner "io.openclose.remote.ReaderCheck"
+        applicationId = "io.openclose.remote"
+        minSdk = 29
+        targetSdk = 37
+        versionCode = 11
+        versionName = "1.6.2"
+        testInstrumentationRunner = "io.openclose.remote.ReaderCheck"
         ndk { abiFilters (project.findProperty("phoneAbi") ?: "arm64-v8a") }
         externalNativeBuild {
             cmake {
@@ -23,21 +23,21 @@ android {
     }
     signingConfigs {
         personal {
-            storeFile rootProject.file(".env-signing/openclose.jks")
-            storePassword System.getenv("OPENCLOSE_APK_PASSWORD")
-            keyAlias "openclose"
-            keyPassword storePassword
+            storeFile = rootProject.file(".env-signing/openclose.jks")
+            storePassword = System.getenv("OPENCLOSE_APK_PASSWORD")
+            keyAlias = "openclose"
+            keyPassword = storePassword
         }
     }
     buildTypes {
-        release { signingConfig signingConfigs.personal }
+        release { signingConfig = signingConfigs.personal }
     }
-    externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version "3.31.6" } }
+    externalNativeBuild { cmake { path = file('src/main/cpp/CMakeLists.txt'); version = "3.31.6" } }
     sourceSets.main.assets.srcDirs += ["build/phone/web", "build/phone/assets"]
     sourceSets.main.res.srcDirs += ["build/phone/res"]
     androidResources { noCompress 'bin', 'onnx' }
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 }

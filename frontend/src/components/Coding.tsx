@@ -4,23 +4,28 @@ import type { ComposerProps } from "./Composer";
 import { api, errText } from "../lib/api";
 import { Confirm, Picker, type Choice } from "./Popover";
 import { Changes, Counts, DiffView, FilePath, KindIcon } from "./Changes";
+import { AgentMark } from "./AgentMark";
+import { agentAnswers, asksForApp } from "../lib/goal";
+import { defaultMode, kindOf } from "../lib/mode";
 import { IBrain, IEdit, IEye, IPlay, IPlus, IShield, ISpark, ITrash, IUndo } from "./Icons";
 import { Dialog } from "./Dialog";
 import { HistoryList, useUndo } from "./History";
 import { highlightLines, languageOfPath, pathIn } from "../lib/highlight";
 
-// A two-position switch: one highlight square slides under the chosen mode.
+const modes = [["chat", "Chat"], ["coding", "Coding"], ["agent", "Agent"]] as const;
+
+// A three-position switch: one highlight square slides under the chosen mode.
 export function ModeSwitch({ mode, change }: { mode: Mode; change: (m: Mode) => void }) {
-  return <div className="seg modes" data-on={mode.coding ? "coding" : "chat"} role="group" onDoubleClick={(e) => e.stopPropagation()} aria-label="Conversation mode">
+  return <div className="seg modes" data-on={kindOf(mode)} role="group" onDoubleClick={(e) => e.stopPropagation()} aria-label="Conversation mode">
     <span className="modes-thumb" aria-hidden="true" />
-    {[false, true].map((coding) => {
-      const name = coding ? "Coding" : "Chat";
-      return <button key={name} aria-label={name} title={name + " · Switch in a new conversation"} aria-pressed={mode.coding === coding}
-        className={mode.coding === coding ? "on" : ""} onClick={() => change({ ...mode, coding })}>
-        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-          {coding ? <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 3l-4 18" /> :
+    {modes.map(([kind, name]) => {
+      const on = kindOf(mode) === kind;
+      return <button key={name} aria-label={name} title={name + " · Switch in a new conversation"} aria-pressed={on}
+        className={on ? "on" : ""} onClick={() => change(on ? mode : defaultMode(kind))}>
+        {kind === "agent" ? <AgentMark size={23} /> : <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+          {kind === "coding" ? <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 3l-4 18" /> :
             <><path d="M18 8a8 8 0 1 0-14 8l-2 4 6-1" /><path d="M21 17a5 5 0 1 0-3 4l4 1-1-5Z" /></>}
-        </svg>
+        </svg>}
       </button>;
     })}
   </div>;
@@ -160,12 +165,12 @@ function ActionOutput({ action: a }: { action: Action }) {
 const asks = { create: "Create this file?", edit: "Make this change?", delete: "Remove this file?", move: "Move this file?" };
 
 /** The project actions the AI took, in a dropdown. */
-function ProjectActions({ actions }: { actions?: Action[] }) {
+function ProjectActions({ actions, agent }: { actions?: Action[]; agent?: boolean }) {
   if (!actions?.length) return null;
   return <details className="code-log">
-    <summary>{actions.length} project {actions.length === 1 ? "action" : "actions"}</summary>
+    <summary>{actions.length} {agent ? (actions.length === 1 ? "step" : "steps") : actions.length === 1 ? "project action" : "project actions"}</summary>
     {/* File changes are shown in full below; older saved chats only have detail. */}
-    {actions.map((a, i) => <details key={i}><summary>{a.label}</summary><ActionOutput action={a} /></details>)}
+    {actions.map((a, i) => <details key={i}><summary>{a.label}</summary><ActionOutput action={agent && a.detail ? { ...a, result: a.detail, detail: undefined } : a} /></details>)}
   </details>;
 }
 
@@ -198,16 +203,19 @@ export function Shots({ actions, onImage, onMarkup }: {
 
 /** Project actions, screenshots, file changes and any approval prompt, shown
  *  at the top of a reply while the AI works. */
-export function Activity({ actions, approval, reply, onImage, onMarkup, shots = true }: {
+export function Activity({ actions, approval, reply, onImage, onMarkup, shots = true, agent }: {
   actions?: Action[]; approval?: ChatEvent; reply?: string; onImage?: (src: string) => void;
   /** Open a screenshot to draw on it and send it back. */
   onMarkup?: (src: string, caption?: string) => void;
   /** False when the reply body shows the screenshots in their places instead. */
   shots?: boolean;
+  /** In agent mode: steps, and emails and contacts to look over. */
+  agent?: boolean;
 }) {
   const change = approval?.change;
+  const [no, yes] = agent || asksForApp(approval?.text) ? agentAnswers(approval?.text) : ["Decline", "Allow once"];
   return <>
-    <ProjectActions actions={actions} />
+    <ProjectActions actions={actions} agent={agent} />
     {shots && <Shots actions={actions} onImage={onImage} onMarkup={onMarkup} />}
     <Changes actions={actions} reply={reply} />
     {approval && <div className="card review">
@@ -217,21 +225,21 @@ export function Activity({ actions, approval, reply, onImage, onMarkup, shots = 
         <DiffView change={change} />
       </> : <>
         <b>{approval.text}</b>
-        <pre>{approval.detail}</pre>
+        <pre className={agent || asksForApp(approval.text) ? "letter" : undefined}>{approval.detail}</pre>
       </>}
       <div className="modal-actions">
-        <button className="btn" onClick={() => api.resolveAction(approval.requestId!, false)}>Decline</button>
-        <button className="btn primary" onClick={() => api.resolveAction(approval.requestId!, true)}>Allow once</button>
+        <button className="btn" onClick={() => api.resolveAction(approval.requestId!, false)}>{no}</button>
+        <button className="btn primary" onClick={() => api.resolveAction(approval.requestId!, true)}>{yes}</button>
       </div>
     </div>}
   </>;
 }
 
 /** Actions and file changes, below the answer once the AI has finished. */
-export function ReplyDetails({ actions, reply }: { actions?: Action[]; reply?: string }) {
+export function ReplyDetails({ actions, reply, agent }: { actions?: Action[]; reply?: string; agent?: boolean }) {
   if (!actions?.length) return null;
   return <div className="reply-details">
-    <ProjectActions actions={actions} />
+    <ProjectActions actions={actions} agent={agent} />
     <Changes actions={actions} reply={reply} />
   </div>;
 }

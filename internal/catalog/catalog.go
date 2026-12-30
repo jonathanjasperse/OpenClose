@@ -6,6 +6,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 
 	"openclose/internal/hardware"
 	"openclose/internal/paths"
@@ -18,8 +20,21 @@ type File struct {
 	Size int64  `json:"size"`
 }
 
+// revisions fixes the version of a repo that files are downloaded from. These
+// makers put new files under the same names now and then, and a file of another
+// size than the catalog says could never finish downloading.
+var revisions = map[string]string{
+	"unsloth/Qwen4-35B-A3B-GGUF":                  "e1bd2361e113c6445bcacb4f1f9c8b99e46a2dda",
+	"unsloth/Muse-Glimmer-1.5-30B-GGUF":           "3fd47b689ebdc2e160b537717cae869a85e1811a",
+	"unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF": "230bd63684ec5070de38c6feecec8ce2767de429",
+}
+
 func (f File) URL() string {
-	return "https://huggingface.co/" + f.Repo + "/resolve/main/" + f.Path + "?download=true"
+	revision := revisions[f.Repo]
+	if revision == "" {
+		revision = "main"
+	}
+	return "https://huggingface.co/" + f.Repo + "/resolve/" + revision + "/" + f.Path + "?download=true"
 }
 
 type Model struct {
@@ -28,13 +43,23 @@ type Model struct {
 	RealName    string  `json:"realName"` // the model's actual name
 	Maker       string  `json:"maker"`
 	Description string  `json:"description"`
-	Tier        int     `json:"tier"`            // 1 = lightest … 8 = most capable
-	ActiveFrac  float64 `json:"-"`               // share of weights read per word (MoE models read few)
-	OnDisk      int64   `json:"-"`               // bytes of word tables the engine leaves on the disk until a word needs them
+	Tier        int     `json:"tier"` // 1 = lightest … 8 = most capable
+	ActiveFrac  float64 `json:"-"`    // share of weights read per word (MoE models read few)
+	OnDisk      int64   `json:"-"`    // bytes of word tables the engine leaves on the disk until a word needs them
 	Vision      bool    `json:"vision"`
 	Thinks      bool    `json:"thinks"`
 	License     string  `json:"license"`
+	Terms       string  `json:"terms,omitempty"` // what to know before using it, if its license isn't free for everyone
 	Files       []File  `json:"files"`
+	// An extra model is there for whoever wants it, but it isn't one of the
+	// steps the everyday recommendation is picked from.
+	extra bool
+	// older is what this model used to be downloaded as. Those files still
+	// work, so whoever has them keeps them: see here.
+	older []File
+	// needsNewEngine keeps a model off Macs with an Intel processor, whose
+	// engine is an older one that can't run it (scripts/deps.json).
+	needsNewEngine bool
 	// Custom models are files the user added from their own computer. They are
 	// used where they are (Path) and never downloaded, copied or deleted.
 	Custom bool   `json:"custom"`
@@ -185,10 +210,32 @@ func (m Model) Installed() bool {
 	return true
 }
 
+// here is the model with the files this computer has. That is what the
+// catalog lists, unless only the older files are installed.
+func (m Model) here() Model {
+	if len(m.older) == 0 || m.Installed() {
+		return m
+	}
+	old := m
+	old.Files = m.older
+	if !old.Installed() {
+		return m
+	}
+	if d, ok := designOf(old.LocalPath("model")); ok {
+		old.ActiveFrac, old.OnDisk = float64(d.Active)/float64(old.ModelSize()), d.OnDisk
+	}
+	return old
+}
+
 const apache = "Apache 2.0"
 
+// CodingPick is the model recommended for coding and research wherever it runs
+// well.
+const CodingPick = "qwen4-35b-a3b"
+
 // All models, ordered from lightest to most capable. Every model can read
-// images and ships a small "draft" helper that speeds up writing.
+// images, and most have a way to write several words at a time: a small "draft"
+// file, or the same thing inside the model's own file.
 var All = []Model{
 	{
 		ID: "gemma-4-e2b", Title: "Gemma 4 E2B", RealName: "Gemma 4 E2B", Maker: "Google", Tier: 1, ActiveFrac: 0.55,
@@ -250,10 +297,17 @@ var All = []Model{
 		},
 	},
 	{
-		ID: "qwen4-35b-a3b", Title: "Qwen 4 35B", RealName: "Qwen 4 35B", Maker: "Alibaba", Tier: 7, ActiveFrac: 0.12,
-		Description: "Very capable with research, long documents and spreadsheets — and still fast.",
+		// Its MTP layer, for writing several words at a time, is in the first
+		// file. The second is a word table that stays on the disk.
+		ID: CodingPick, Title: "Qwen 4 35B A3B", RealName: "Qwen 4 35B A3B", Maker: "Alibaba", Tier: 7, ActiveFrac: 0.0923, OnDisk: 11520258048,
+		Description: "Made for coding and research. Works through long documents and spreadsheets, and still fast.",
 		Vision:      true, Thinks: true, License: apache,
 		Files: []File{
+			{"model", "unsloth/Qwen4-35B-A3B-GGUF", "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", 23664328800},
+			{"model", "unsloth/Qwen4-35B-A3B-GGUF", "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf", 11520258240},
+			{"vision", "unsloth/Qwen4-35B-A3B-GGUF", "mmproj-F16.gguf", 899283200},
+		},
+		older: []File{
 			{"model", "ggml-org/Qwen4-35B-A3B-GGUF", "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf", 10948032},
 			{"model", "ggml-org/Qwen4-35B-A3B-GGUF", "Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf", 27989660224},
 			{"model", "ggml-org/Qwen4-35B-A3B-GGUF", "Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf", 4897230240},
@@ -263,7 +317,7 @@ var All = []Model{
 	},
 	{
 		ID: "qwen3.8-27b", Title: "Qwen 3.8 27B", RealName: "Qwen 3.8 27B", Maker: "Alibaba", Tier: 8, ActiveFrac: 1,
-		Description: "The most capable model here. Best on high-end computers with a strong graphics card.",
+		Description: "Careful, detailed answers. Best on high-end computers with a strong graphics card.",
 		Vision:      true, Thinks: true, License: apache,
 		Files: []File{
 			{"model", "ggml-org/Qwen3.8-27B-GGUF", "Qwen3.8-27B-Q4_K_M.gguf", 19403684480},
@@ -271,12 +325,62 @@ var All = []Model{
 			{"draft", "ggml-org/Qwen3.8-27B-GGUF", "mtp-Qwen3.8-27B-Q4_0.gguf", 1680271936},
 		},
 	},
+	{
+		ID: "muse-glimmer-1.5-30b-q4", Title: "Muse Glimmer 1.5 30B Q4", RealName: "Muse Glimmer 1.5 30B Q4", Maker: "Meta", Tier: 8, ActiveFrac: 0.951,
+		Description: "Very strong at coding and at long tasks it works through by itself. Best with a 24 GB graphics card.",
+		Vision:      true, Thinks: true, License: apache, extra: true,
+		Files: []File{
+			{"model", "unsloth/Muse-Glimmer-1.5-30B-GGUF", "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf", 15686273120},
+			{"vision", "unsloth/Muse-Glimmer-1.5-30B-GGUF", "mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf", 1664293824},
+			{"draft", "unsloth/Muse-Glimmer-1.5-30B-GGUF", "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf", 1883987232},
+		},
+	},
+	{
+		ID: "muse-glimmer-1.5-30b-q6", Title: "Muse Glimmer 1.5 30B Q6", RealName: "Muse Glimmer 1.5 30B Q6", Maker: "Meta", Tier: 8, ActiveFrac: 0.945,
+		Description: "Muse Glimmer kept more precisely, for answers a little closer to the original. Best with a 32 GB graphics card.",
+		Vision:      true, Thinks: true, License: apache, extra: true,
+		Files: []File{
+			{"model", "unsloth/Muse-Glimmer-1.5-30B-GGUF", "Muse-Glimmer-1.5-30B-UD-Q6_K_XL.gguf", 26245435936},
+			{"vision", "unsloth/Muse-Glimmer-1.5-30B-GGUF", "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf", 2055298080},
+			{"draft", "unsloth/Muse-Glimmer-1.5-30B-GGUF", "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf", 1883987232},
+		},
+	},
+	{
+		ID: "nemochonk-nano-95b-a7b", Title: "NemoChonk Nano 95B A7B", RealName: "NemoChonk Nano 95B A7B Preview", Maker: "Mistral", Tier: 8, ActiveFrac: 0.1036,
+		Description: "The biggest model here, and quick for its size. Needs a computer with a lot of memory.",
+		Vision:      true, Thinks: true, License: "Mistral 5 Ecosystem Open-Weight License", extra: true, needsNewEngine: true,
+		Terms: "Free to use for people and most companies. A company that sells access to AI models, or that takes in more than 1 billion US dollars a year, needs a license from Mistral first.",
+		Files: []File{
+			{"model", "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF", "UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf", 49524185280},
+			{"model", "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF", "UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf", 3858659584},
+			{"vision", "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF", "mmproj-F16.gguf", 3339516384},
+			{"draft", "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF", "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf", 3530492736},
+		},
+	},
+}
+
+func init() {
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" {
+		All = slices.DeleteFunc(All, func(m Model) bool { return m.needsNewEngine })
+	}
+}
+
+// ladder is the models the everyday recommendation is picked from, each a step
+// up from the one before.
+func ladder() []Model {
+	var out []Model
+	for _, m := range All {
+		if !m.extra {
+			out = append(out, m.here())
+		}
+	}
+	return out
 }
 
 func Get(id string) (Model, bool) {
 	for _, m := range All {
 		if m.ID == id {
-			return m, true
+			return m.here(), true
 		}
 	}
 	for _, m := range Customs() {
@@ -291,8 +395,8 @@ func Get(id string) (Model, bool) {
 // most capable installed built-in model, else a model file the user added.
 func BestInstalled() (Model, bool) {
 	for i := len(All) - 1; i >= 0; i-- {
-		if All[i].Installed() {
-			return All[i], true
+		if m := All[i].here(); m.Installed() {
+			return m, true
 		}
 	}
 	for _, m := range Customs() {
@@ -309,10 +413,11 @@ type Fit struct {
 	Size        int64   `json:"size"`
 	Installed   bool    `json:"installed"`
 	Fits        bool    `json:"fits"`
-	Speed       float64 `json:"speed"`      // estimated words-ish per second
-	SpeedLabel  string  `json:"speedLabel"` // "Very fast", "Fast", ...
-	Note        string  `json:"note"`       // plain-language caution, if any
-	Recommended bool    `json:"recommended"`
+	Speed       float64 `json:"speed"`       // estimated words-ish per second
+	SpeedLabel  string  `json:"speedLabel"`  // "Very fast", "Fast", ...
+	Note        string  `json:"note"`        // plain-language caution, if any
+	Recommended bool    `json:"recommended"` // the pick for everyday chats
+	ForCoding   bool    `json:"forCoding"`   // the pick for coding and research
 	UsesGPU     bool    `json:"usesGpu"`
 	EnoughDisk  bool    `json:"enoughDisk"`
 }
@@ -388,7 +493,8 @@ func Evaluate(m Model, hw hardware.Info) Fit {
 }
 
 // Recommendation is what the welcome screen shows: three options from
-// least to most powerful, with one marked as the #1 pick.
+// least to most powerful, with the picks for everyday chats and for coding and
+// research marked. One model can be both.
 type Recommendation struct {
 	Options  []Fit         `json:"options"`
 	Hardware hardware.Info `json:"hardware"`
@@ -399,10 +505,14 @@ type Recommendation struct {
 // The stronger model is still offered as the "more capable" option. Tiers
 // rank capability, not speed: some stronger models use only part of
 // themselves per word, so the step down is skipped when it wouldn't be faster.
+//
+// Coding and research are worth a bigger download and a longer wait, so they
+// have a pick of their own: see codingPick.
 func Recommend(hw hardware.Info) Recommendation {
-	fits := make([]Fit, len(All))
+	models := ladder()
+	fits := make([]Fit, len(models))
 	best := 0
-	for i, m := range All {
+	for i, m := range models {
 		fits[i] = Evaluate(m, hw)
 		if safeChoice(m, fits[i], hw) {
 			best = i
@@ -412,6 +522,8 @@ func Recommend(hw hardware.Info) Recommendation {
 		best--
 	}
 	fits[best].Recommended = true
+	coding := codingPick(fits, best)
+	fits[coding].ForCoding = true
 	start := best - 1
 	if start < 0 {
 		start = 0
@@ -423,7 +535,40 @@ func Recommend(hw hardware.Info) Recommendation {
 	if best == start+1 && start+2 < len(fits) && !fits[start+2].Fits && start > 0 {
 		start--
 	}
-	return Recommendation{Options: append([]Fit(nil), fits[start:start+3]...), Hardware: hw}
+	// Both picks are always among the three. The rest are the nearest others.
+	show := []int{best}
+	for _, i := range []int{coding, start, start + 1, start + 2} {
+		if len(show) < 3 && !slices.Contains(show, i) {
+			show = append(show, i)
+		}
+	}
+	slices.Sort(show)
+	rec := Recommendation{Hardware: hw}
+	for _, i := range show {
+		rec.Options = append(rec.Options, fits[i])
+	}
+	return rec
+}
+
+// codingPick is the model for coding and research: Qwen 4 35B A3B wherever it
+// fits and replies at a good speed. On a smaller computer it is the most
+// capable model that thinks step by step and does the same, or else the
+// everyday pick.
+func codingPick(fits []Fit, everyday int) int {
+	runs := func(f Fit) bool { return f.Fits && f.EnoughDisk && f.Speed >= 6 }
+	pick := everyday
+	for i, f := range fits {
+		if !runs(f) {
+			continue
+		}
+		if f.Model.ID == CodingPick {
+			return i
+		}
+		if f.Model.Thinks {
+			pick = i
+		}
+	}
+	return pick
 }
 
 // safeChoice is deliberately conservative: everyday users keep other apps
@@ -449,17 +594,15 @@ func safeChoice(m Model, f Fit, hw hardware.Info) bool {
 
 // EvaluateAll returns every model with its fit, for the Models page.
 func EvaluateAll(hw hardware.Info) []Fit {
-	rec := Recommend(hw)
-	recID := ""
-	for _, o := range rec.Options {
-		if o.Recommended {
-			recID = o.Model.ID
-		}
+	picks := map[string]Fit{}
+	for _, o := range Recommend(hw).Options {
+		picks[o.Model.ID] = o
 	}
-	out := make([]Fit, len(All))
-	for i, m := range All {
-		out[i] = Evaluate(m, hw)
-		out[i].Recommended = m.ID == recID
+	var out []Fit
+	for _, m := range All {
+		f := Evaluate(m.here(), hw)
+		f.Recommended, f.ForCoding = picks[m.ID].Recommended, picks[m.ID].ForCoding
+		out = append(out, f)
 	}
 	// Model files the user added come last.
 	for _, m := range Customs() {

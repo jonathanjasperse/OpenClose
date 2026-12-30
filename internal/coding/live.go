@@ -2,8 +2,8 @@ package coding
 
 // Live is what lasts while one reply is written: the copies of projects that
 // commands run in, apps the AI started with start_app from them, and the
-// browser it looks at them with. The chat closes it when the reply ends, which
-// stops them all and deletes the copies.
+// browser it looks at them with. When the reply ends they are stopped and the
+// copies deleted, except for web apps, which stay up for the user (keep.go).
 
 import (
 	"context"
@@ -27,7 +27,10 @@ type Live struct {
 	last    *app            // the one started most recently
 	browser *browser
 	shot    string // the newest screenshot, until the chat takes it
-	closed  bool
+	closed  bool   // no reply is using it
+	leave   bool   // nothing may stay when the reply ends
+	// resting and rested end what looks after kept apps between replies.
+	resting, rested chan struct{}
 	// stale says files changed, or an app restarted, since the open page
 	// was loaded, so it still runs the old code until it is loaded again.
 	stale bool
@@ -59,6 +62,7 @@ type app struct {
 	url     string
 	seen    int64 // how much of its output the model has seen
 	shown   *shownCommand
+	stopped sync.Once
 }
 
 // Close stops every app, REAPER and the browser, and deletes the copies.
@@ -66,6 +70,7 @@ func (l *Live) Close() {
 	if l == nil {
 		return
 	}
+	l.wait()
 	l.mu.Lock()
 	copies, apps, br, rp, d := l.copies, l.apps, l.browser, l.reaper, l.desk
 	l.copies, l.apps, l.browser, l.last, l.reaper, l.desk, l.closed = map[string]*box{}, map[string]*app{}, nil, nil, nil, nil, true
@@ -87,12 +92,14 @@ func (l *Live) Close() {
 
 // stop ends the app's programs. Its copy stays for the reply.
 func (a *app) stop() {
-	if a.exited() {
-		a.shown.end("done", a.proc.exitCode())
-	} else {
-		a.shown.end("closed", 0)
-	}
-	a.proc.stop()
+	a.stopped.Do(func() {
+		if a.exited() {
+			a.shown.end("done", a.proc.exitCode())
+		} else {
+			a.shown.end("closed", 0)
+		}
+		a.proc.stop()
+	})
 }
 
 // TakeShot gives the newest screenshot as a data URL, once.
@@ -107,8 +114,10 @@ func (l *Live) TakeShot() string {
 	return s
 }
 
-// closedNote follows the news that an app is running. Without it a model ends
-// its reply saying the app is running at an address that is already gone.
+// staysNote and closedNote follow the news that an app is running, so that a
+// model tells the user the truth about it: a web app can still be opened after
+// the reply, and an app with windows is gone by then.
+const staysNote = "It stays running after your reply, so you can give the user this address to open. It ends when they stop it or close OpenClose."
 const closedNote = "The app is closed when your reply ends, so don't tell the user it is running or give them its address to open. Tell them how to start it themselves."
 
 // appWait is how long start_app waits for an app to show its address.
@@ -140,7 +149,7 @@ func (l *Live) start(ctx context.Context, project, dir, sub, command string, bud
 	if info, err := os.Stat(work); err != nil || !info.IsDir() {
 		return "", errors.New("that folder isn't in the project. Give the project number, e.g. 1, or a folder in it, e.g. 1/frontend")
 	}
-	port := freePort()
+	port := portFor(old)
 	p, err := l.startApp(b, work, command, commandEnv(b, false, port))
 	if err != nil {
 		return "", err
@@ -181,6 +190,7 @@ func (l *Live) start(ctx context.Context, project, dir, sub, command string, bud
 		if packages {
 			missing = "If a package it needs is missing, install it first, e.g. with run_command npm install, and start it again: what commands install stays in your copy until your reply ends. If a program must be installed on the computer itself, tell the user."
 		}
+		missing += portTaken(text)
 		text += refusedNote(b)
 		a.stop()
 		return fmt.Sprintf("It stopped straight away (exit code %d), so it isn't running. %s\nOutput:\n%s", p.exitCode(), missing, text), nil
@@ -195,7 +205,7 @@ func (l *Live) start(ctx context.Context, project, dir, sub, command string, bud
 		}
 		return "It is running, but after a minute it still hasn't answered at a web address. If it is a web app, look at the output for what went wrong; if it isn't, use run_command instead.\nOutput so far:\n" + text, nil
 	}
-	return fmt.Sprintf("It is running at %s in a copy of the project, until your reply ends. File changes you make reach it straight away. Look at it with open_page. %s\nOutput so far:\n%s", a.url, closedNote, text), nil
+	return fmt.Sprintf("It is running at %s in a copy of the project. File changes reach it straight away. Look at it with open_page. %s\nOutput so far:\n%s", a.url, staysNote, text), nil
 }
 
 var (

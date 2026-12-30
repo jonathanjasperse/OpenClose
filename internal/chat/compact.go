@@ -43,7 +43,7 @@ func (s *Service) compact(ctx context.Context, chat *store.Chat, userIdx int) bo
 	}
 
 	nCtx := s.LLM.NCtx()
-	budget := int(float64(nCtx) * 0.55 * 3.5)
+	budget := s.notesBudget(nCtx) * 7 / 2 // characters
 	var conv strings.Builder
 	for _, m := range old {
 		c := m.Content + actionNotes(m.Actions, 1200) + undoneNote(m)
@@ -107,6 +107,9 @@ func (s *Service) compact(ctx context.Context, chat *store.Chat, userIdx int) bo
 	if chat.Coding && len(chat.Summary) > min(3200, nCtx/3) {
 		size := min(3200, nCtx/3)
 		chat.Summary = coding.Clip(chat.Summary, size/2) + "\n" + strings.ToValidUTF8(chat.Summary[len(chat.Summary)-size/2:], "")
+	}
+	if chat.Day != "" { // the start of the prompt changes anyway
+		chat.Day = time.Now().Format(dayFormat)
 	}
 	ids := map[string]bool{}
 	for _, m := range old {

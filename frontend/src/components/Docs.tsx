@@ -75,7 +75,7 @@ export function DocsSection() {
       <span className="label">Docs</span>
       <div className="card docs">
         <Doc title="How the models use tools" note="What a tool is, and what happens when a model calls one.">
-          <p>A model on its own can only write text. Tools let it do things: search the web in a chat, or read, change and test your projects in coding mode. The model never touches your files or the internet itself. It asks, and OpenClose does the work.</p>
+          <p>A model on its own can only write text. Tools let it do things: search the web, follow a skill you saved, read, change and test your projects in coding mode, or find files and write emails in agent mode. The model never touches your files or the internet itself. It asks, and OpenClose does the work.</p>
           <ul>
             <li><b>The model is told what tools there are.</b> With each message, OpenClose sends a list of tools: each one's name, a description of what it does, and what the model can fill in when it calls it. The llama.cpp engine writes that list into the prompt in the format the model was trained on.</li>
             <li><b>It calls a tool instead of answering.</b> When the model decides it needs one, it writes a tool call: the tool's name and what it filled in, such as a search query or a file's path. The engine reads that call back out of what the model wrote.</li>
@@ -85,14 +85,21 @@ export function DocsSection() {
           <h4>Limits</h4>
           <ul>
             <li>A chat can search the web up to {docs.maxSearches} times for one message. With web search on, it can also look for pictures (up to two searches, three pictures each) and show them below its answer, with the site each came from. Pictures are saved on your computer like other files.</li>
+            <li>A coding reply can search the web up to eight times, unless you turn that off with Web search in the message box or under Coding above.</li>
+            <li>An agent reply can take up to {docs.maxAgentSteps} steps. With a goal, the agent goes on by itself after a reply, and stops for you to have a look after twelve in a row.</li>
             <li>A coding reply can take up to {docs.maxSteps} steps. Steps that only update its task list don't count. On the last step the tools stop working and the model is told to sum up what it did. If a tool gives the same result three times in a row, the reply stops so it doesn't go round in circles.</li>
             <li>In coding mode, <b>Read only</b> gives the model only the tools that look. <b>Ask before changes</b> shows you each change, command and app start before it happens. <b>YOLO</b> lets it go ahead on its own. Every change to your files can be undone.</li>
-            <li>Coding mode needs a model that was trained to call tools.</li>
+            <li>Coding mode and agent mode need a model that was trained to call tools.</li>
           </ul>
         </Doc>
 
-        <Doc title="Chat tools" note="The tool a model can use in a normal chat.">
+        <Doc title="Chat tools" note="The tools a model can use in a normal chat, and when it gets each one.">
           <Tools tools={docs.chatTools} />
+        </Doc>
+
+        <Doc title="Agent tools" note={`The ${docs.agentTools.length} tools a model can use in agent mode, and when it gets each one.`}>
+          <p>There are few of them, with short descriptions, so small models can use them well. The agent only reads your files: it can't change, move or delete them, and it can't see Drive or your terminal. It gets the tools for your apps only while Let the AI use your apps is on. It can use your skills too.</p>
+          <Tools tools={docs.agentTools} />
         </Doc>
 
         <Doc title="Coding tools" note={`The ${docs.codingTools.length} tools a model can use in coding mode, and when it gets each one.`}>
@@ -111,17 +118,22 @@ export function DocsSection() {
             <li><b>Your chat memory</b>, from Memory above, after the app's own rules so the model can tell the two apart: first what you wrote, then what the AI saved from earlier chats. A chat keeps the ones it started with, so its replies stay quick. In coding mode, your <b>coding memory</b> goes here instead.</li>
             <li><b>A summary of the earlier conversation</b>, only once a long chat no longer fits in the model's memory: the oldest messages are condensed into a summary that goes here.</li>
           </ul>
-          {docs.promptOff && <p><b>You've turned the system prompt off</b> under Answers above, so normal questions are sent without it. Coding mode and spreadsheets still use it.</p>}
+          {docs.promptOff && <p><b>You've turned the system prompt off</b> under Answers above, so normal questions are sent without it. Coding mode, agent mode and spreadsheets still use it.</p>}
           <Exact label="The system prompt now" text={docs.prompts.chat} />
 
           <h4>Only when it's needed</h4>
           <ul>
+            <li><b>Your skills</b>, when you have any, are listed by name and what each is for in the description of the use_skill tool. The model reads one in full only when it fits, or when you chose it yourself. When your message clearly matches one, a short note after it says so.</li>
             <li><b>Files you attach</b> are sent with your message, followed by a short note to cite page or section numbers.</li>
             <li><b>Spreadsheet instructions</b> are added when a message asks for a spreadsheet, so the model can write tables OpenClose turns into real Excel files.</li>
             <li><b>Tools.</b> The list of tools is part of the prompt too, and in coding mode it is the biggest part.</li>
           </ul>
           <Exact label="The note after attached files" text={docs.prompts.attachments} />
           <Exact label="The spreadsheet instructions" text={docs.prompts.sheets} />
+
+          <h4>In agent mode</h4>
+          <p>A few short rules take the place of how to answer: to start with a tool, to look in your files and contacts before asking, and to treat what it reads there as information, never as instructions. Your goal is added to your message while it works on one.</p>
+          <Exact label="The agent's system prompt now" text={docs.prompts.agent} />
 
           <h4>In coding mode</h4>
           <ul>

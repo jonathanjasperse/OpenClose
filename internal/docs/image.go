@@ -47,17 +47,31 @@ func Thumbnail(src, dst string, side int) error {
 	if err != nil {
 		return err
 	}
+	small, err := Smaller(raw, side)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, small, 0o644)
+}
+
+// Smaller makes a JPEG of a picture that is at most side pixels long and tall.
+func Smaller(raw []byte, side int) ([]byte, error) {
+	size, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	if size.Width*size.Height > 200_000_000 {
+		return nil, errors.New("this picture is too large")
+	}
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	img = shrink(orient(img, exifOrientation(raw)), side)
-	f, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return jpeg.Encode(f, flatten(img), &jpeg.Options{Quality: 82})
+	// Turned after it is small, which is many times quicker for a photo.
+	img = orient(shrink(img, side), exifOrientation(raw))
+	var buf bytes.Buffer
+	err = jpeg.Encode(&buf, flatten(img), &jpeg.Options{Quality: 82})
+	return buf.Bytes(), err
 }
 
 func shrink(img image.Image, side int) image.Image {

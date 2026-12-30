@@ -30,11 +30,48 @@ type Events struct {
 	mu      sync.Mutex
 	active  map[string]*reply
 	readers map[chan chat.Event]bool
+	windows map[*window]bool
+}
+
+// window is a separate window that shows one chat.
+type window struct {
+	chat string
+	each func(chat.Event)
+}
+
+// Watch follows one chat for a window of its own. now gets the reply being
+// written, or nil, before each gets every event after that, so none is missed
+// or comes twice. Neither may wait. stop ends it.
+func (h *Events) Watch(chatID string, now func(*Live), each func(chat.Event)) (stop func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if m := h.active[chatID]; m != nil {
+		live := m.Live
+		live.Content, live.Thinking = m.content.String(), m.thinking.String()
+		now(&live)
+	} else {
+		now(nil)
+	}
+	if h.windows == nil {
+		h.windows = map[*window]bool{}
+	}
+	w := &window{chatID, each}
+	h.windows[w] = true
+	return func() {
+		h.mu.Lock()
+		delete(h.windows, w)
+		h.mu.Unlock()
+	}
 }
 
 func (h *Events) Publish(e chat.Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	for w := range h.windows {
+		if w.chat == e.ChatID {
+			w.each(e)
+		}
+	}
 	if h.active == nil {
 		h.active = make(map[string]*reply)
 	}
@@ -43,7 +80,7 @@ func (h *Events) Publish(e chat.Event) {
 			delete(h.active, e.ChatID)
 		}
 		e.Message = nil // fetch the canonical saved chat on completion
-	} else if e.Type != "title" && e.Type != "error" && e.Type != "refresh" {
+	} else if e.Type != "title" && e.Type != "error" && e.Type != "refresh" && e.Type != "drive" && e.Type != "goal" {
 		m := h.active[e.ChatID]
 		if m == nil || m.ID != e.MessageID {
 			m = &reply{Live: Live{Message: store.Message{ID: e.MessageID, Role: "assistant"}}}
@@ -74,6 +111,9 @@ func (h *Events) Publish(e chat.Event) {
 			m.Max = e.Max
 		}
 		h.active[e.ChatID] = m
+	}
+	if e.Type == "goal" {
+		e = chat.Event{Type: "refresh", ChatID: e.ChatID} // it reads goals with everything else
 	}
 	for ch := range h.readers {
 		select {

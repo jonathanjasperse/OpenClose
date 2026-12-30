@@ -18,7 +18,7 @@ func until(t *testing.T, s *Set, id, want string) (string, bool) {
 	go func() {
 		var b strings.Builder
 		for {
-			out, err := s.Read(id)
+			out, err := s.Read(id, "")
 			b.WriteString(out.Text)
 			if err != nil || out.Ended || (want != "" && strings.Contains(b.String(), want)) {
 				done <- result{b.String(), out.Ended}
@@ -63,13 +63,65 @@ func TestShell(t *testing.T) {
 	if _, ended := until(t, &s, "a", ""); !ended {
 		t.Fatal("didn't end")
 	}
-	if out, _ := s.Read("a"); !out.Ended || out.Code != 3 {
+	if out, _ := s.Read("a", ""); !out.Ended || out.Code != 3 {
 		t.Fatalf("ended with %+v", out)
 	}
 	s.Close("a")
-	if _, err := s.Read("a"); err == nil {
+	if _, err := s.Read("a", ""); err == nil {
 		t.Fatal("read a closed terminal")
 	}
+}
+
+// A terminal that moves to another window tells the old one, and what it
+// prints from then on, or while nobody shows it, all goes to the new one.
+func TestAttachMovesATerminal(t *testing.T) {
+	var s Set
+	defer s.CloseAll()
+	if err := s.Open("a", t.TempDir(), 100, 30); err != nil {
+		t.Fatal(err)
+	}
+	say := func(n string) {
+		t.Helper()
+		cmd := "echo said-$((" + n + "))\r"
+		if runtime.GOOS == "windows" {
+			cmd = "echo \"said-$(" + n + ")\"\r"
+		}
+		if err := s.Write("a", cmd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	say("40+1")
+	until(t, &s, "a", "said-41")
+	moved := make(chan bool, 1)
+	go func() {
+		for {
+			out, err := s.Read("a", "")
+			if err != nil || out.Moved || out.Ended {
+				moved <- out.Moved
+				return
+			}
+		}
+	}()
+	if err := s.Attach("a", "between"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case ok := <-moved:
+		if !ok {
+			t.Fatal("the old window wasn't told")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the old window is still reading")
+	}
+	say("40+2")
+	time.Sleep(time.Second) // printed while no window shows it
+	if out, _ := s.Read("a", ""); !out.Moved || out.Text != "" {
+		t.Fatalf("the old window was given %+v", out)
+	}
+	if err := s.Attach("a", ""); err != nil {
+		t.Fatal(err)
+	}
+	until(t, &s, "a", "said-42")
 }
 
 // Closing a terminal ends a reader that is waiting for it.

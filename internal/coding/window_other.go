@@ -8,6 +8,7 @@ package coding
 import (
 	"context"
 	"errors"
+	"image"
 	"io/fs"
 )
 
@@ -18,6 +19,8 @@ type desktop struct{}
 func (d *desktop) close() {}
 
 type windowState struct{}
+
+func pictureOf(uintptr) (image.Image, error) { return nil, errNoWindows }
 
 var errNoWindows = errors.New("looking at app windows works only on Windows for now")
 

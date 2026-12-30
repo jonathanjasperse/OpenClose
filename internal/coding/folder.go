@@ -73,34 +73,18 @@ func List() []Folder {
 }
 
 // excluded names are never shown to the AI: version history, secrets,
-// dependency and build folders.
+// dependency and build folders, and the trash and earlier versions of Drive.
 func excluded(s string) bool {
 	s = strings.ToLower(s)
 	switch s {
-	case ".git", ".hg", ".svn", "node_modules", ".venv", "__pycache__", ".ssh", ".aws", ".npmrc", ".netrc", "id_rsa", "id_ed25519", "target", ".next":
+	case ".openclose", ".git", ".hg", ".svn", "node_modules", ".venv", "__pycache__", ".ssh", ".aws", ".npmrc", ".netrc", "id_rsa", "id_ed25519", "target", ".next":
 		return true
 	}
 	return strings.HasPrefix(s, ".env") || strings.HasSuffix(s, ".pem") || strings.HasSuffix(s, ".key") || strings.HasSuffix(s, ".pfx")
 }
 
-// within reports whether inner is outer or inside it. It compares folders as
-// the system sees them, so letter case and links don't matter.
-func within(inner, outer string) bool {
-	o, err := os.Stat(outer)
-	if err != nil {
-		return false
-	}
-	for d := inner; ; {
-		if info, err := os.Stat(d); err == nil && os.SameFile(info, o) {
-			return true
-		}
-		parent := filepath.Dir(d)
-		if parent == d {
-			return false
-		}
-		d = parent
-	}
-}
+// within reports whether inner is outer or inside it.
+func within(inner, outer string) bool { return paths.Within(inner, outer) }
 
 // Link adds a folder the user picked as a project, or finds it if it was
 // added before. Nothing in the folder is read or changed.

@@ -2,12 +2,16 @@ package phone
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +61,9 @@ func TestPairOnceAndForget(t *testing.T) {
 	if err != nil || strings.Contains(string(data), result.Token) {
 		t.Fatal("stored raw credential or missing file")
 	}
+	if key := base64.StdEncoding.EncodeToString(auth.Key); runtime.GOOS != "linux" && strings.Contains(string(data), key[:40]) {
+		t.Fatal("the private key can be read in the file")
+	}
 	if req(peer, "/pair", "00001234", "", "").Code != 403 || s.Status().Code != "" {
 		t.Fatal("pairing reused")
 	}
@@ -73,6 +80,47 @@ func TestPairOnceAndForget(t *testing.T) {
 	}
 	if _, err := os.Stat(file()); !os.IsNotExist(err) {
 		t.Fatal("credential not removed")
+	}
+}
+
+// A phone paired before the key was sealed stays paired, and the file loses
+// the key it held.
+func TestSealsAnOlderKey(t *testing.T) {
+	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
+	auth, err := create("100.70.1.2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := auth.Key
+	auth.Peer = "100.83.2.3"
+	auth.TokenHash = sha256.Sum256([]byte("made-up token"))
+	old, _ := json.Marshal(auth)
+	if err := os.WriteFile(file(), old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // only the first look, with no Tailscale needed
+	s := &Server{}
+	s.Restore(ctx, http.NotFoundHandler())
+	s.mu.Lock()
+	now := s.auth
+	s.mu.Unlock()
+	if now.Peer != auth.Peer || now.TokenHash != auth.TokenHash || !bytes.Equal(now.Key, key) {
+		t.Fatal("the pairing was lost")
+	}
+	data, err := os.ReadFile(file())
+	var kept credentials
+	if err != nil || json.Unmarshal(data, &kept) != nil || len(kept.Key) != 0 {
+		t.Fatal("the key is still in the file")
+	}
+	if err := kept.unseal(); err != nil || !bytes.Equal(kept.Key, key) || !bytes.Equal(kept.Cert, auth.Cert) {
+		t.Fatal("the sealed key can't be used", err)
+	}
+	if err := s.Close(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&credentials{Address: auth.Address, Peer: auth.Peer}).unseal(); err == nil {
+		t.Fatal("the key outlived the pairing")
 	}
 }
 

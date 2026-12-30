@@ -3,6 +3,8 @@ package download
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +21,12 @@ type Item struct {
 	URL  string
 	Dest string
 	Size int64 // expected size, 0 if unknown
+	// SHA256 is the checksum of a file that isn't a model. A download with
+	// another one is thrown away.
+	SHA256 string
+	// Extra is a file the rest is useful without. If it can't be downloaded,
+	// the others still count as done.
+	Extra bool
 }
 
 type Progress struct {
@@ -157,7 +165,7 @@ func (m *Manager) run(ctx context.Context, id string, items []Item) error {
 			}
 			m.emit(Progress{ID: id, Done: done, Total: total, BytesPerS: speed, State: "downloading", SecondsETA: eta})
 		})
-		if err != nil {
+		if err != nil && (!it.Extra || ctx.Err() != nil) {
 			return err
 		}
 		doneBefore += it.Size
@@ -200,7 +208,11 @@ func (m *Manager) fetch(ctx context.Context, it Item, progress func(int64)) erro
 			return fmt.Errorf("download incomplete (%d of %d bytes)", st.Size(), it.Size)
 		}
 	}
-	if err := checkGGUF(part); err != nil {
+	check := checkGGUF
+	if it.SHA256 != "" {
+		check = func(path string) error { return checkSum(path, it.SHA256) }
+	}
+	if err := check(part); err != nil {
 		os.Remove(part)
 		return err
 	}
@@ -265,6 +277,22 @@ func (m *Manager) fetchOnce(ctx context.Context, it Item, part string, progress 
 			return rerr
 		}
 	}
+}
+
+func checkSum(path, want string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	if hex.EncodeToString(h.Sum(nil)) != want {
+		return errors.New("the downloaded file isn't the one that was expected. Try again.")
+	}
+	return nil
 }
 
 func checkGGUF(path string) error {

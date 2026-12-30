@@ -53,6 +53,19 @@ func shells(t *testing.T) []string {
 	return found
 }
 
+// A prompt stays on its line, and what programs print ends theirs.
+func TestAtPrompt(t *testing.T) {
+	for printed, want := range map[string]bool{
+		"": false, "Control-C\r\n": false, "Control-C\r\nPS C:\\x> ": true, "^C\r\nC:\\x>": true, "\r\n$ ": true,
+		"Control-C\x1b[12;1H": false, "Control-C\x1b[12H": false, "Control-C\x1b[H": false, "Control-C\r\n\x1b[?25h": false, "Control-C\r\n   ": false,
+		"\r\nPS C:\\x> \x1b[?25h": true, "\r\n\x1b[32mme\x1b[0m $ \x1b[12;40H": true, "\r\n> \x1b]0;title\x07": true,
+	} {
+		if atPrompt([]byte(printed)) != want {
+			t.Errorf("%q", printed)
+		}
+	}
+}
+
 // Every shell runs a chain in order, stops it where a command fails, and
 // refuses a command while a program runs in it.
 func TestRunInEachShell(t *testing.T) {
@@ -114,7 +127,13 @@ func TestRunInEachShell(t *testing.T) {
 			if run(word("not", "now")) {
 				t.Fatal("typed into a running program")
 			}
-			_ = s.Write("a", "\x03")
+			// A program that is still starting can miss Ctrl+C, so press it again.
+			for i := 0; i < 40 && con.busy(); i++ {
+				if i%20 == 0 {
+					_ = s.Write("a", "\x03")
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
 			become(false)
 			if !run(word("third", "word")) {
 				t.Fatal("still busy")

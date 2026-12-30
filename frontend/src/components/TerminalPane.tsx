@@ -2,13 +2,28 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SerializeAddon } from "@xterm/addon-serialize";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import { api, clipboard, errText } from "../lib/api";
 import { isLocal, lastAddress } from "../lib/addresses";
+import { isLight, onTheme } from "../lib/theme";
+import type { TerminalState } from "../lib/types";
 import { IGlobe } from "./Icons";
 
+const DARK = { background: "#000000", foreground: "#e6e3dd", cursor: "#faf9f6", selectionBackground: "rgba(255,255,255,0.25)", black: "#2c2b2b", brightBlack: "#7c7770" };
+// The usual terminal colours are made for black. These can be read on white.
+const LIGHT = {
+  background: "#ffffff", foreground: "#1f1d1b", cursor: "#1b1a18", cursorAccent: "#ffffff", selectionBackground: "rgba(0,0,0,0.16)",
+  black: "#1f1d1b", red: "#b42318", green: "#1a7f37", yellow: "#8a5a00", blue: "#0a5ec2", magenta: "#9a2c94", cyan: "#0b7285", white: "#5f5b55",
+  brightBlack: "#6f6a63", brightRed: "#c9362a", brightGreen: "#1f7a34", brightYellow: "#8f6400", brightBlue: "#1f6fd1", brightMagenta: "#a83aa2", brightCyan: "#0f7d91", brightWhite: "#3b3835",
+};
+
 const mac = /Mac/.test(navigator.platform);
+// Windows repaints the screen itself after a change of size, so xterm must not
+// pull old lines back onto it. Giving it the version of Windows as well would
+// stop it wrapping long lines, and cut their ends off in a narrow terminal.
+const windows = /Win/.test(navigator.platform);
 // What the terminal answers by itself when a program asks, not typing.
 const answer = /^\x1b(?:\[[?>]?[\d;]*\$?[Rcny]|\[[IO]$|\[<|[\]P])/;
 
@@ -19,10 +34,17 @@ export interface TerminalHandle {
   /** Runs commands from a reply here. False, doing nothing, unless the shell
    *  is waiting for a command and nothing is half typed. */
   run: (from: FromChat) => Promise<boolean>;
+  /** Lets go of the terminal so another window can show it. The shell keeps
+   *  running, and what it prints meanwhile waits. Null while it is starting. */
+  leave: () => Promise<Omit<TerminalState, "name" | "project"> | null>;
+  /** Takes it back after all. */
+  stay: () => void;
 }
 
-export function TerminalPane({ ref, active, project, first, onRan, onAddress, onShow, onError }: {
+export function TerminalPane({ ref, active, project, saved, first, onRan, onAddress, onShow, onError }: {
   ref?: Ref<TerminalHandle>; active: boolean; project: string;
+  /** A terminal that was in another window. */
+  saved?: TerminalState;
   /** Commands from a reply to run once the shell is ready. */
   first?: FromChat;
   /** Commands from this chat were run here. */
@@ -36,22 +58,29 @@ export function TerminalPane({ ref, active, project, first, onRan, onAddress, on
   const term = useRef<Terminal | null>(null);
   const fit = useRef<() => void>(() => {});
   const run = useRef<TerminalHandle["run"]>(async () => false);
-  useImperativeHandle(ref, () => ({ run: (c) => run.current(c) }), []);
-  const [address, setAddress] = useState("");
+  const leave = useRef<TerminalHandle["leave"]>(async () => null);
+  const stay = useRef(() => {});
+  useImperativeHandle(ref, () => ({ run: (c) => run.current(c), leave: () => leave.current(), stay: () => stay.current() }), []);
+  const [address, setAddress] = useState(() => (saved && lastAddress(saved.text)) || "");
 
   useEffect(() => {
-    const id = crypto.randomUUID();
+    const id = saved?.id ?? crypto.randomUUID();
     const t = new Terminal({
+      ...(saved && { cols: saved.cols, rows: saved.rows }),
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--mono"), fontSize: 13, lineHeight: 1.2,
       cursorBlink: true, scrollback: 8000, allowProposedApi: false,
-      theme: { background: "#000000", foreground: "#e6e3dd", cursor: "#faf9f6", selectionBackground: "rgba(255,255,255,0.25)", black: "#2c2b2b", brightBlack: "#7c7770" },
+      ...(windows && { windowsPty: { backend: "conpty" as const } }),
+      theme: isLight() ? LIGHT : DARK,
     });
     const fitter = new FitAddon();
     t.loadAddon(fitter);
+    const picture = new SerializeAddon();
+    t.loadAddon(picture);
     t.loadAddon(new WebLinksAddon((_e, url) => (isLocal(url) ? onShow(url) : void api.openURL(url))));
     t.open(box.current!);
     term.current = t;
     let on = true;
+    const dressed = onTheme(() => { t.options.theme = isLight() ? LIGHT : DARK; });
 
     // What is typed is sent in order: one call at a time, with whatever was
     // typed meanwhile in the next.
@@ -113,9 +142,11 @@ export function TerminalPane({ ref, active, project, first, onRan, onAddress, on
     const menu = (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); if (!copy()) paste(); };
     box.current!.addEventListener("contextmenu", menu);
 
-    let size = "";
+    // One from another window first shows what was on it, at the size it had.
+    let size = saved ? `${saved.cols}x${saved.rows}` : "", drawn = !saved;
+    if (saved) t.write(saved.text, () => { drawn = true; if (on) fit.current(); });
     fit.current = () => {
-      if (!box.current?.offsetWidth) return; // hidden: keep the size it had
+      if (!drawn || !box.current?.offsetWidth) return; // hidden: keep the size it had
       fitter.fit();
       const now = `${t.cols}x${t.rows}`;
       if (opened && now !== size) { size = now; api.resizeTerminal(id, t.cols, t.rows).catch(() => {}); }
@@ -138,22 +169,14 @@ export function TerminalPane({ ref, active, project, first, onRan, onAddress, on
       } catch (e) { onError(errText(e)); } finally { soon = undefined; }
     };
 
-    (async () => {
-      try {
-        await api.openTerminal(id, project, t.cols, t.rows);
-      } catch (e) {
-        soon = undefined;
-        if (on) { t.write(errText(e)); onError(errText(e)); }
-        return;
-      }
-      opened = true;
-      if (!on) { api.closeTerminal(id); return; }
-      fit.current();
-      if (first) start(first);
+    const reader = crypto.randomUUID();
+    let leaving = false, following = Promise.resolve();
+    const follow = async () => {
+      await api.attachTerminal(id, reader).catch(() => {});
       let tail = "";
-      while (on) {
-        const out = await api.readTerminal(id).catch(() => null);
-        if (!out || !on) break;
+      while (on && !leaving) {
+        const out = await api.readTerminal(id, reader).catch(() => null);
+        if (!out || out.moved || !on) break;
         await new Promise<void>((done) => t.write(out.text, done));
         heard = Date.now();
         const found = lastAddress(tail += out.text);
@@ -166,12 +189,36 @@ export function TerminalPane({ ref, active, project, first, onRan, onAddress, on
           break;
         }
       }
+    };
+    leave.current = async () => {
+      if (!opened || soon !== undefined || leaving) return null;
+      leaving = true;
+      await api.attachTerminal(id, "").catch(() => {});
+      await following;
+      return { id, text: picture.serialize({ scrollback: 4000 }), cols: t.cols, rows: t.rows, over };
+    };
+    stay.current = () => { leaving = false; if (!over) following = follow(); };
+
+    (async () => {
+      try {
+        if (!saved) await api.openTerminal(id, project, t.cols, t.rows);
+      } catch (e) {
+        soon = undefined;
+        if (on) { t.write(errText(e)); onError(errText(e)); }
+        return;
+      }
+      opened = true;
+      if (!on) { api.closeTerminal(id); return; }
+      fit.current();
+      if (first) start(first);
+      following = follow();
     })();
     return () => {
       on = false;
       watch.disconnect();
       clearTimeout(timer);
-      if (opened) api.closeTerminal(id);
+      if (opened && !leaving) api.closeTerminal(id);
+      dressed();
       t.dispose();
       term.current = null;
     };

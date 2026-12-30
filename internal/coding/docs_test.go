@@ -22,8 +22,7 @@ func TestEveryToolIsExplained(t *testing.T) {
 	}
 	// Every tool this computer can offer, plus the ones that need what it
 	// may not have, so none is missed on a machine that lacks them.
-	s := Session{Permission: "yolo", Live: NewLive(), Vision: true, Packages: true, Plugins: true,
-		SendShot: func([]byte, string, string) (string, error) { return "", nil }}
+	s := everything()
 	names := []string{"run_command", "start_app", "look_at_window", "click_window", "type_window", "open_page", "click_page",
 		"type_page", "choose_file", "send_screenshot", "test_plugin", "reaper_script"}
 	for _, tool := range s.Tools() {

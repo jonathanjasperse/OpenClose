@@ -22,6 +22,7 @@ import (
 
 	"openclose/internal/paths"
 	"openclose/internal/procutil"
+	"openclose/internal/strata"
 )
 
 // Launch describes which model to load and how. Plan makes one. A setting left
@@ -32,7 +33,11 @@ type Launch struct {
 	VisionPath string
 	DraftPath  string
 	Tuning
-	Fixed Choices // what the user chose, which fallbacks leave alone
+	// Engine is strata.Name, or "" for llama.cpp. StrataContext is the length
+	// of a conversation there; Tuning is what llama.cpp gets if it takes over.
+	Engine        string
+	StrataContext int
+	Fixed         Choices // what the user chose, which fallbacks leave alone
 }
 
 type State struct {
@@ -43,23 +48,34 @@ type State struct {
 	Hint   string `json:"hint,omitempty"`
 	NCtx   int    `json:"nCtx"`
 	Vision bool   `json:"vision"`
+	// Next is the model that loads once the replies being written are done.
+	Next string `json:"next,omitempty"`
+	// Engine is what runs the model once it is ready: strata.Name, or "" for
+	// llama.cpp.
+	Engine string `json:"engine,omitempty"`
 }
 
 type Server struct {
 	mu      sync.Mutex
 	cmd     *exec.Cmd
+	kill    func()
 	exited  chan struct{}
 	port    int
 	running *Launch
-	want    string
 	state   State
 	nCtx    int
 	vision  bool
 	tools   bool // the model's chat format supports calling tools
 	logs    *ring
-	good    map[Launch]int // fallback level that worked
+	good    map[Launch]worked // what a model started with, if not as planned
 	http    *http.Client
-	loadMu  sync.Mutex
+
+	// Whose turn it is (turns.go).
+	loading *load         // what is being loaded or stopped now
+	users   int           // replies being written with the loaded model
+	needed  int           // replies waiting for a model
+	choice  int           // counts the models the user chose
+	changed chan struct{} // closed when any of these change
 
 	OnState func(State)
 }
@@ -68,10 +84,11 @@ func NewServer() *Server {
 	// Stop an engine left running by a crash of a previous session.
 	procutil.SweepStale("engine", BinaryPath())
 	return &Server{
-		logs:  newRing(80),
-		good:  map[Launch]int{},
-		state: State{Status: "stopped"},
-		http:  &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 4, DisableCompression: true}},
+		logs:    newRing(80),
+		good:    map[Launch]worked{},
+		state:   State{Status: "stopped"},
+		changed: make(chan struct{}),
+		http:    &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 4, DisableCompression: true}},
 	}
 }
 
@@ -99,6 +116,7 @@ func (s *Server) State() State {
 
 func (s *Server) setState(st State) {
 	s.mu.Lock()
+	st.Next = s.state.Next
 	s.state = st
 	cb := s.OnState
 	s.mu.Unlock()
@@ -133,46 +151,74 @@ func (s *Server) ToolCalls() bool {
 	return s.tools
 }
 
-// Ensure makes sure the requested model is loaded and ready.
-func (s *Server) Ensure(ctx context.Context, l Launch) error {
-	s.loadMu.Lock()
-	defer s.loadMu.Unlock()
+// worked is how a model could be started: the fallback, and the files beside it
+// that the engine couldn't use.
+type worked struct {
+	level             int
+	noVision, noDraft bool
+}
 
-	s.mu.Lock()
-	if s.running != nil && *s.running == l && s.cmd != nil && s.state.Status == "ready" {
-		s.mu.Unlock()
-		return nil
-	}
-	s.mu.Unlock()
-	s.stopLocked()
+// launch replaces the loaded model. Only take calls it, one at a time.
+func (s *Server) launch(ctx context.Context, l Launch) error {
+	s.stopEngine()
 
 	attempts := fallbacks(l)
-	start := s.good[l]
-	if start >= len(attempts) {
-		start = 0
+	use := s.good[l]
+	if use.level >= len(attempts) {
+		use.level = 0
 	}
 	var lastErr error
-	for i := start; i < len(attempts); i++ {
+	var tried Launch
+	for use.level < len(attempts) {
+		try := attempts[use.level]
+		if use.noVision {
+			try.VisionPath = ""
+		}
+		if use.noDraft {
+			try.DraftPath, try.MTP = "", false
+		}
+		if lastErr != nil && try == tried {
+			use.level++
+			continue
+		}
+		tried = try
 		if ctx.Err() != nil {
+			s.setState(State{Status: "stopped"})
 			return ctx.Err()
 		}
 		s.setState(State{Status: "loading", ModelID: l.ModelID})
-		err := s.start(ctx, attempts[i])
+		var err error
+		if try.Engine == strata.Name {
+			err = s.startStrata(ctx, try)
+		} else {
+			err = s.start(ctx, try)
+		}
 		if err == nil {
-			s.good[l] = i
+			s.good[l] = use
 			s.mu.Lock()
 			s.running = &l
-			st := State{Status: "ready", ModelID: l.ModelID, NCtx: s.nCtx, Vision: s.vision}
+			st := State{Status: "ready", ModelID: l.ModelID, NCtx: s.nCtx, Vision: s.vision, Engine: try.Engine}
 			s.mu.Unlock()
 			s.setState(st)
 			return nil
 		}
 		lastErr = err
-		s.stopLocked()
+		s.stopEngine()
+		if ctx.Err() != nil { // no longer wanted, which isn't a failure
+			s.setState(State{Status: "stopped"})
+			return ctx.Err()
+		}
+		// A file beside the model that the engine can't use is no reason to do
+		// without the model, or to give up anything else for it.
+		if vision, draft := s.logs.spoiled(); try.Engine != strata.Name && (vision && try.VisionPath != "" || draft && try.DraftPath != "") {
+			use.noVision, use.noDraft = use.noVision || vision, use.noDraft || draft
+			continue
+		}
 		var known plainError
-		if errors.Is(err, context.Canceled) || (errors.As(err, &known) && known.final) {
+		if errors.As(err, &known) && known.final {
 			break // retrying in a safer way cannot help
 		}
+		use.level++
 	}
 	msg := "The AI model could not start."
 	if lastErr != nil {
@@ -199,8 +245,17 @@ func (e plainError) Error() string { return e.msg }
 // fallbacks lists progressively safer ways to start a model. The fastest
 // configuration is tried first; if a graphics driver or feature misbehaves we
 // quietly fall back. Only what Auto chose is given up, never a setting the user
-// fixed.
+// fixed. Strata makes its own way down, so llama.cpp follows it as it would
+// have started without Strata.
 func fallbacks(l Launch) []Launch {
+	if l.Engine == strata.Name {
+		if l.Fixed.Engine == strata.Name {
+			return []Launch{l}
+		}
+		other := l
+		other.Engine, other.StrataContext = "", 0
+		return append([]Launch{l}, fallbacks(other)...)
+	}
 	out := []Launch{l}
 	add := func(m func(*Launch)) {
 		c := out[len(out)-1]
@@ -221,6 +276,9 @@ func fallbacks(l Launch) []Launch {
 		}
 		if c.Fixed.ValueBits == 0 {
 			c.ValueBits = 16
+		}
+		if c.Fixed.Context == 0 { // which takes twice the memory
+			c.Context = min(c.Context, 32768)
 		}
 	})
 	add(func(c *Launch) {
@@ -291,13 +349,29 @@ func engineArgs(l Launch, port int) ([]string, error) {
 	} else {
 		args = append(args, "--no-mmproj")
 	}
-	if l.DraftPath != "" && paths.Exists(l.DraftPath) {
-		args = append(args, "--spec-type", "draft-mtp", "--spec-draft-model", l.DraftPath)
-	}
+	args = append(args, draftArgs(l)...)
 	if !l.GPU {
 		args = append(args, "-dev", "none")
 	}
 	return args, nil
+}
+
+// draftArgs lets the model write several words at a time. What guesses them is
+// a file beside it, either its MTP layer or a DFlash draft, or an MTP layer in
+// the model's own file.
+func draftArgs(l Launch) []string {
+	switch {
+	case l.DraftPath != "" && paths.Exists(l.DraftPath):
+		if strings.HasPrefix(strings.ToLower(filepath.Base(l.DraftPath)), "dflash") {
+			// The engine sees for itself which kind of DFlash it is. Guessing 7
+			// words at a time suits the coding these models are for: see Tune.
+			return []string{"--spec-type", "draft-dflash", "--spec-draft-n-max", "7", "--spec-draft-model", l.DraftPath}
+		}
+		return []string{"--spec-type", "draft-mtp", "--spec-draft-model", l.DraftPath}
+	case l.MTP && l.DraftPath == "":
+		return []string{"--spec-type", "draft-mtp"}
+	}
+	return nil
 }
 
 func freePort() int {
@@ -333,9 +407,10 @@ func (s *Server) start(ctx context.Context, l Launch) error {
 	}
 	procutil.Adopt(cmd)
 	procutil.Track("engine", cmd)
-	exited := make(chan struct{})
+	exited, said := make(chan struct{}), make(chan struct{})
 	s.logs.reset()
 	go func() {
+		defer close(said)
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 64*1024), 1024*1024)
 		for sc.Scan() {
@@ -345,17 +420,20 @@ func (s *Server) start(ctx context.Context, l Launch) error {
 				logFile.WriteString(line + "\n")
 			}
 		}
+		_, _ = io.Copy(io.Discard, stdout) // after a line too long to read
 		if logFile != nil {
 			logFile.Close()
 		}
 	}()
 	go func() {
+		<-said // its last words say why it stopped, and Wait would cut them off
 		_ = cmd.Wait()
 		close(exited)
 	}()
 
 	s.mu.Lock()
 	s.cmd = cmd
+	s.kill = func() { procutil.Kill(cmd) }
 	s.exited = exited
 	s.port = port
 	s.mu.Unlock()
@@ -384,8 +462,13 @@ func (s *Server) start(ctx context.Context, l Launch) error {
 		}
 	}
 	s.readProps(base)
-	// If the engine ever exits on its own, forget it so the next message
-	// restarts it transparently.
+	s.watch(cmd, exited)
+	return nil
+}
+
+// watch forgets the engine if it ever exits on its own, so the next message
+// restarts it transparently.
+func (s *Server) watch(cmd *exec.Cmd, exited chan struct{}) {
 	go func() {
 		<-exited
 		s.mu.Lock()
@@ -393,11 +476,15 @@ func (s *Server) start(ctx context.Context, l Launch) error {
 		if crashed {
 			s.cmd = nil
 			s.running = nil
-			s.state = State{Status: "stopped"}
+			s.state = State{Status: "stopped", Next: s.state.Next}
+			s.wakeLocked()
 		}
+		st, cb := s.state, s.OnState
 		s.mu.Unlock()
+		if crashed && cb != nil {
+			cb(st)
+		}
 	}()
-	return nil
 }
 
 func (s *Server) readProps(base string) {
@@ -426,17 +513,9 @@ func (s *Server) readProps(base string) {
 	}
 }
 
-// Stop unloads the model and frees its memory.
-func (s *Server) Stop() {
-	s.loadMu.Lock()
-	defer s.loadMu.Unlock()
-	s.stopLocked()
-	s.setState(State{Status: "stopped"})
-}
-
-func (s *Server) stopLocked() {
+func (s *Server) stopEngine() {
 	s.mu.Lock()
-	cmd, exited := s.cmd, s.exited
+	cmd, kill, exited := s.cmd, s.kill, s.exited
 	s.cmd = nil
 	s.running = nil
 	s.nCtx = 0
@@ -446,7 +525,7 @@ func (s *Server) stopLocked() {
 	if cmd == nil {
 		return
 	}
-	procutil.Kill(cmd)
+	kill()
 	select {
 	case <-exited:
 	case <-time.After(5 * time.Second):
@@ -497,6 +576,29 @@ func (r *ring) add(l string) {
 // The engine says these when a model file uses a design it does not know yet.
 var tooNew = []string{"unknown pre-tokenizer type", "unknown model architecture", "unknown tokenizer"}
 
+// And these when the file itself is at fault.
+var damaged = []string{"corrupted or incomplete", "gguf_init_from_reader: failed to read", "gguf_init_from_reader: invalid"}
+
+// spoiled tells which files beside the model the engine couldn't use, though
+// there was memory for them: its picture reader, and its MTP or draft file.
+func (r *ring) spoiled() (vision, draft bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, l := range r.lines {
+		if noMemory(l) {
+			return false, false
+		}
+		vision = vision || strings.Contains(l, "failed to load multimodal model")
+		draft = draft || strings.Contains(l, "failed to load draft model")
+	}
+	return vision, draft
+}
+
+func noMemory(line string) bool {
+	low := strings.ToLower(line)
+	return strings.Contains(low, "out of memory") || strings.Contains(low, "failed to allocate")
+}
+
 func (r *ring) lastError() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -508,10 +610,20 @@ func (r *ring) lastError() error {
 			}
 		}
 	}
+	for _, l := range r.lines {
+		for _, t := range damaged {
+			if strings.Contains(l, t) {
+				return plainError{final: true, msg: "This model's file is damaged or only partly there. Remove the model, then download or add it again."}
+			}
+		}
+		if strings.Contains(l, "failed to open GGUF file") {
+			return plainError{final: true, msg: "This model's file can't be opened. It may have been moved, renamed or deleted, or its drive isn't connected."}
+		}
+	}
 	for i := len(r.lines) - 1; i >= 0; i-- {
 		l := r.lines[i]
 		low := strings.ToLower(l)
-		if strings.Contains(low, "out of memory") || strings.Contains(low, "failed to allocate") {
+		if noMemory(l) {
 			return plainError{msg: "There isn't enough memory to load this model. Close other apps or choose a smaller model. " +
 				"If you changed its Advanced model settings, choose Reset to Auto there."}
 		}

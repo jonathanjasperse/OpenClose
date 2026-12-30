@@ -116,7 +116,7 @@ final class Remote {
         throw new Problem("The computer refused this request. Check desktop Settings.");
     }
 
-    private static byte[] read(InputStream input, int max) throws IOException {
+    static byte[] read(InputStream input, int max) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] chunk = new byte[16384];
         for (int n; (n = input.read(chunk)) != -1;) {
@@ -126,13 +126,13 @@ final class Remote {
         return out.toByteArray();
     }
 
-    private static String response(HttpsURLConnection c) throws IOException {
+    static String response(HttpsURLConnection c) throws IOException {
         try (InputStream in = checked(c)) { return new String(read(in, 48<<20), UTF_8); }
         finally { c.disconnect(); }
     }
 
     String request(String route, String json) throws IOException {
-        if (!route.matches("state|screens|control|chat|send|queue|stop|resolve|browse|link|tree|read|history|undo")) throw new IOException();
+        if (!route.matches("state|screens|control|chat|effort|search|ahead|model|plan|context|skills|skill|contacts|contact|goal|delete|send|queue|stop|resolve|browse|link|tree|read|history|undo|drive/[a-z]{3,9}")) throw new IOException();
         HttpsURLConnection c = connect("/" + route);
         byte[] data = json.getBytes(UTF_8);
         c.setDoOutput(true);

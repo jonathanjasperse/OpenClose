@@ -28,6 +28,10 @@ func (a *App) LocalSites(chatID string, known []string) []coding.Site {
 	return sites
 }
 
+// StopSite stops a web app the AI started, which stays up after its reply. It
+// can stop nothing else.
+func (a *App) StopSite(address string) bool { return a.chats.StopApp(address) }
+
 func port(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -77,8 +81,15 @@ func (a *App) OpenTerminal(id, projectID string, cols, rows int) (string, error)
 	return dir, a.terminals.Open(id, dir, cols, rows)
 }
 
+// AttachTerminal says who shows a terminal from now on: reader is the caller's
+// own name for itself, and only it is given what the terminal prints. A
+// terminal that moves to another window is attached again there.
+func (a *App) AttachTerminal(id, reader string) error { return a.terminals.Attach(id, reader) }
+
 // ReadTerminal waits for a terminal to print something, and gives it.
-func (a *App) ReadTerminal(id string) (terminal.Output, error) { return a.terminals.Read(id) }
+func (a *App) ReadTerminal(id, reader string) (terminal.Output, error) {
+	return a.terminals.Read(id, reader)
+}
 
 func (a *App) WriteTerminal(id, text string) error { return a.terminals.Write(id, text) }
 

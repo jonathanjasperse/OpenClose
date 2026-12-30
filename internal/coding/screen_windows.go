@@ -171,6 +171,8 @@ func awareThread() func() {
 	}
 }
 
+func pictureOf(window uintptr) (image.Image, error) { return capture(win.HWND(window)) }
+
 // capture takes a picture of a window as it is drawn, even if other windows
 // cover it.
 func capture(h win.HWND) (*image.RGBA, error) {

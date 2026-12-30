@@ -7,8 +7,10 @@ package terminal
 import (
 	"errors"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -60,7 +62,43 @@ func (s *Set) Run(id string, commands []string) (bool, error) {
 	if t.con.busy() {
 		return false, nil
 	}
+	t.settle()
 	return true, s.Write(id, line+"\r")
+}
+
+const (
+	quietFor  = 100 * time.Millisecond
+	settleFor = 5 * time.Second
+)
+
+// settle waits until the shell shows its prompt again after the user pressed
+// Ctrl+C. The program that ran is gone a little before that, and PowerShell
+// throws away what is typed in between. With every core busy, as while a model
+// answers on the processor, a command typed at once was lost 4 times out of 4.
+// A prompt that ends its line can't be told from output, so the wait has an end.
+func (t *session) settle() {
+	for end := time.Now().Add(settleFor); ; time.Sleep(20 * time.Millisecond) {
+		t.mu.Lock()
+		if !t.stopped || t.ended || t.closed || time.Now().After(end) || atPrompt(t.after) && time.Since(t.printed) > quietFor {
+			t.stopped, t.after = false, nil
+			t.mu.Unlock()
+			return
+		}
+		t.mu.Unlock()
+	}
+}
+
+var (
+	lineStart = regexp.MustCompile(`\x1b\[(?:\d*(?:;1?)?)?H`) // the cursor put at the start of a line
+	escapes   = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
+)
+
+// atPrompt says whether the last line printed has something on it, as a prompt
+// does while it waits. Programs end theirs.
+func atPrompt(printed []byte) bool {
+	s := escapes.ReplaceAllString(lineStart.ReplaceAllString(string(printed), "\n"), "")
+	s = strings.TrimRight(s, " ")
+	return s != "" && !strings.HasSuffix(s, "\n") && !strings.HasSuffix(s, "\r")
 }
 
 // chain writes commands as one line for a kind of shell. One line means the

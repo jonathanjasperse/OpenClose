@@ -4,6 +4,8 @@
 // twinkle behind. This file decides what stands in each place; Home.tsx has
 // it drawn by drawWind.
 
+import { isLight, onTheme } from "./theme";
+
 /** Rows of open sky above the letters, and of air and ground below them. */
 export const SKY = 4, AIR = 5, GROUND = 3;
 /** Columns of night on either side. */
@@ -148,19 +150,21 @@ export class Wind {
   }
 }
 
-/** The greys, from the shade to the light: how far along, and how bright. */
+/** The greys, from the shade to the light: how far along, and how bright. In
+ *  the light look the tree stands against the day, so they are the other way
+ *  round: a gust turns the letters from grey to black. */
 const STOPS: [number, number][] = [
   [0, 46], [0.18, 78], [0.36, 119], [0.55, 172], [0.74, 216], [0.9, 243], [1, 255],
 ];
-export function shade(level: number): string {
+export function shade(level: number, day = false): string {
   if (level < 0) { // a star, from its faintest to its brightest
-    const v = 40 + (-1 - level) * 26;
+    const n = 40 + (-1 - level) * 26, v = day ? 255 - Math.round(n * 0.8) : n;
     return `rgb(${v},${v},${v})`;
   }
   const p = clamp(level / (LEVELS - 1));
   const i = Math.max(1, STOPS.findIndex((s) => s[0] >= p)), a = STOPS[i - 1], b = STOPS[i];
   const k = (p - a[0]) / (b[0] - a[0]);
-  const v = Math.round(a[1] + (b[1] - a[1]) * k);
+  const n = Math.round(a[1] + (b[1] - a[1]) * k), v = day ? 255 - Math.round(n * 0.92) : n;
   return `rgb(${v},${v},${v})`;
 }
 
@@ -189,7 +193,7 @@ export function drawWind(canvas: HTMLCanvasElement, letters: HTMLElement, art: s
       k.font = `700 ${parseFloat(style.fontSize) * ratio}px ${style.fontFamily}`;
       k.textAlign = "center";
       k.textBaseline = "middle";
-      k.fillStyle = shade(level);
+      k.fillStyle = shade(level, isLight());
       k.fillText(char, c.width / 2, c.height / 2);
       sheet.set(key, c);
     }
@@ -211,9 +215,10 @@ export function drawWind(canvas: HTMLCanvasElement, letters: HTMLElement, art: s
     glow = document.createElement("canvas");
     glow.width = glow.height = Math.ceil(ch * 7);
     const k = glow.getContext("2d")!, r = glow.width / 2, light = k.createRadialGradient(r, r, 0, r, r, r);
-    light.addColorStop(0, "rgba(228,228,228,0.26)");
-    light.addColorStop(0.45, "rgba(213,213,213,0.09)");
-    light.addColorStop(1, "rgba(209,209,209,0)");
+    const day = isLight(), grey = (v: number, a: number) => `rgba(${day ? "0,0,0" : `${v},${v},${v}`},${day ? a / 3 : a})`;
+    light.addColorStop(0, grey(228, 0.26));
+    light.addColorStop(0.45, grey(213, 0.09));
+    light.addColorStop(1, grey(209, 0));
     k.fillStyle = light;
     k.fillRect(0, 0, glow.width, glow.height);
     draw(last || 3000);
@@ -229,7 +234,7 @@ export function drawWind(canvas: HTMLCanvasElement, letters: HTMLElement, art: s
       const c = tile(m.char, m.level);
       g.drawImage(c, Math.round((m.x + 0.5) * cw - c.width / 2), Math.round((m.y + 0.5) * ch - c.height / 2));
     }
-    g.globalCompositeOperation = "lighter";
+    if (!isLight()) g.globalCompositeOperation = "lighter";
     for (const s of glows) {
       g.globalAlpha = clamp(s.strength);
       g.drawImage(glow, (s.x + 0.5) * cw - glow.width / 2, (s.y + 0.5) * ch - glow.height / 2);
@@ -241,7 +246,8 @@ export function drawWind(canvas: HTMLCanvasElement, letters: HTMLElement, art: s
   };
   const sizes = new ResizeObserver(measure);
   sizes.observe(letters);
+  const dressed = onTheme(measure);
   void document.fonts.ready.then(measure);
   wake = requestAnimationFrame(tick);
-  return () => { cancelAnimationFrame(wake); sizes.disconnect(); };
+  return () => { cancelAnimationFrame(wake); sizes.disconnect(); dressed(); };
 }

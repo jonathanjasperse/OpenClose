@@ -22,7 +22,7 @@ func (e *Engine) duckduckgo(ctx context.Context, query string, n int) ([]Result,
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36")
+	req.Header.Set("User-Agent", browserName)
 	resp, err := e.client.Do(req)
 	if err != nil {
 		return nil, err
@@ -93,12 +93,16 @@ func (e *Engine) Enrich(ctx context.Context, results []Result, pages int, maxCha
 	wg.Wait()
 }
 
+// browserName is what the app calls itself to websites. Many turn away what
+// doesn't look like a browser.
+const browserName = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36"
+
 func (e *Engine) pageText(ctx context.Context, u string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36")
+	req.Header.Set("User-Agent", browserName)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 	resp, err := e.client.Do(req)
 	if err != nil {

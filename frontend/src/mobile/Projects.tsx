@@ -80,7 +80,7 @@ export function Projects({items,selected,change,refresh,report}: {
         else setProject(undefined);
       }}>‹ {file ? "Files":folder?"Up one level":"Projects"}</button>
       <h3>{project.name}/{file?.path ?? folder}</h3>
-      {file ? file.kind==="text" ? <pre>{file.text}</pre> : file.picture ? <img src={file.picture} alt={file.path}/> : <p>Open this file on the computer to view it.</p> : <>
+      {file ? file.kind==="text" ? <pre><code>{file.text}</code></pre> : file.picture ? <img src={file.picture} alt={file.path}/> : <p>Open this file on the computer to view it.</p> : <>
         <input type="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Find a file"/>
         {tree.more && <p>Only the first part of this project is shown.</p>}
         {(tree.items??[]).filter(i=>filter ? matches(i.path) : i.path.startsWith(folder) && !i.path.slice(folder.length).includes("/")).map(i=>

@@ -4,7 +4,7 @@ package coding
 // apps and plugin builds all run there, so what one builds or installs is there
 // for the next. Before each of them the copy is brought up to date with what
 // changed in the project, whether the AI or the user changed it. Live deletes
-// the copies when the reply ends.
+// the copies when the reply ends, except one a web app still runs in (keep.go).
 
 import (
 	"errors"
@@ -31,7 +31,14 @@ func (l *Live) copyFor(project, dir string, packages bool) (*box, error) {
 		// Old copies are swept away, so a long reply keeps its one fresh.
 		now := time.Now()
 		_ = os.Chtimes(b.root, now, now)
-		if b.gate != nil {
+		switch { // a copy kept from an earlier reply has no gate
+		case packages && b.gate == nil:
+			g, err := openGate()
+			if err != nil {
+				return nil, err
+			}
+			b.gate = g
+		case b.gate != nil:
 			b.gate.forget() // report only what this run is refused
 		}
 		return b, b.refresh(dir)

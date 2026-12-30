@@ -29,7 +29,7 @@ func TestSingleUseApproval(t *testing.T) {
 			t.Fatal("approval reused")
 		}
 	}
-	if !svc.approve(context.Background(), "chat1", "answer1", "edit", "change", &store.Change{Path: "a.go"}) {
+	if !svc.approve(context.Background(), "chat1", "answer1", "edit", "change", "Working…", &store.Change{Path: "a.go"}) {
 		t.Fatal("approved action rejected")
 	}
 	// The card is taken away as soon as the user answers.
@@ -38,7 +38,7 @@ func TestSingleUseApproval(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	svc.Emit = func(e Event) { id = e.RequestID; cancel() }
-	if svc.approve(ctx, "chat1", "answer1", "edit", "change", nil) || svc.ResolveAction(id, true) {
+	if svc.approve(ctx, "chat1", "answer1", "edit", "change", "", nil) || svc.ResolveAction(id, true) {
 		t.Fatal("cancelled action accepted")
 	}
 }

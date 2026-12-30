@@ -16,20 +16,64 @@ installed program and how you use it.
 
 2. Internet use
 
-OpenClose runs AI models on your computer. It uses the internet to download
-AI models, to search the web when you turn web search on, and in coding mode
-for two things you can turn off in Settings. Pages the AI tries in its
-browser can load code libraries from cdnjs.cloudflare.com, cdn.jsdelivr.net
-and unpkg.com. Commands the AI runs can download packages and tools from
-package sites: npm, PyPI, Go's module proxy, NuGet, Conan Center, GitHub,
-GitLab, SourceForge, cmake.org and jrsoftware.org. Web search sends your
-search terms to public search engines and fetches the web pages it cites. When
-the AI shows you pictures, it also searches for them and downloads them from
-the sites that host them, which can see the download. The
-library and package sites see what is downloaded. Your chats, files and
-settings, and the packages commands download, are stored in OpenClose's
-folders on your computer, and you can erase them at any time with "Delete my
-data".
+OpenClose runs AI models on your computer. It uses the internet to download AI
+models, to search the web when you turn web search on, and in coding mode for
+three things you can turn off in Settings. The AI can search the web while it
+works on your project. It writes the search terms itself, so they can contain
+words from your project, such as an error message or the name of a library.
+Pages the AI tries in its browser can load code libraries from
+cdnjs.cloudflare.com, cdn.jsdelivr.net and unpkg.com. Commands the AI runs can
+download packages and tools from package sites: npm, PyPI, Go's module proxy,
+NuGet, Conan Center, GitHub, GitLab, SourceForge, cmake.org and
+jrsoftware.org. Web search sends your search terms to public search engines
+and fetches the web pages it reads. When the AI shows you pictures, it also
+searches for them and downloads them from the sites that host them, which can
+see the download. When a paired phone shows a reply that names its sources,
+OpenClose downloads each website's icon from that website, once for each chat.
+The library and package sites see what is downloaded. Your
+chats, files and settings, and the packages commands download, are stored in
+OpenClose's folders on your computer, and you can erase them at any time with
+"Delete my data".
+
+On a Windows computer with a graphics card it suits, OpenClose can also
+download Strata, a second program for running AI models, made by other people.
+It comes with the download of a model it helps with, or when you press the
+button for it on the AI models page, and the sizes are shown there first. When
+such a model first starts, Strata downloads the part made for your graphics
+card, and its own files for that model, from GitHub and Hugging Face, and
+where needed from NVIDIA or AMD. Those sites see the download. Strata runs on
+this computer and your chats are not sent anywhere. OpenClose keeps it in its
+own folder and removes it with the last model it helps with.
+
+If you turn on "Let the AI use your apps", the AI can open apps on this
+computer, read what they show, click and type in them, and close them. It asks
+you once for each app in each chat, and closing OpenClose takes those
+permissions back. What it does in an app is done as you, with your accounts,
+and may be impossible to undo. It can make mistakes, and what an app shows
+could mislead it, so allow only what it needs and watch what it does. Apps can
+use the internet as they always do.
+
+In agent mode the AI can look for files anywhere on this computer by their
+name, read them, show them to you and attach them to emails. It does not
+change, move or delete them, and it stays out of hidden folders, programs' own
+folders, and files that hold keys or passwords. It can also search the web,
+which you can turn off in Settings.
+
+The agent can send email only if you connect your Gmail account. It then signs
+in to Gmail with an app password you create at Google, sends the emails and
+the files attached to them, and never reads your mail. Google allows an app
+password to open the whole mailbox, so keep it private and delete it at Google
+when you no longer want it. OpenClose keeps it locked on this computer. Emails
+travel through Google and are covered by Google's own terms. You see each
+email and choose whether to send it, unless you turn on "Email contacts
+without asking". An email cannot be taken back, so check who it goes to and
+what is attached. You are responsible for the emails that are sent from your
+account.
+
+Contacts are the names, email addresses and notes about people that you or the
+agent save. They are kept on this computer. A goal you leave the agent with
+makes it keep working, and searching the web if that is on, while OpenClose is
+open, until it is done or you stop it.
 
 The browser in coding mode's side panel only opens pages from this computer.
 Those pages are your own, and may load things from the internet as they would
@@ -41,6 +85,11 @@ Chat memory is made on this computer. When it is on, the AI looks back over
 what you wrote in a chat and saves short notes for later chats. You can read,
 change and forget them in Settings, and turn this off there.
 
+Skills are instructions for tasks you repeat, and are kept on this computer.
+You can write them yourself. The AI can also write and update them from what
+you tell it in a chat. You can read, change, switch off and delete them on the
+Skills page, and stop the AI from writing them there.
+
 Voice dictation uses the microphone when you start recording. OpenClose turns
 speech into editable text on this computer and does not save the recording.
 Dictated text follows the same rules as text you type.
@@ -48,7 +97,8 @@ Dictated text follows the same rules as text you type.
 Android phone access is optional and off by default. If you pair a phone,
 OpenClose listens on this computer's Tailscale address. The paired phone
 can read conversations and files, browse local folder names, select project
-folders, send prompts and approve or undo changes. Requests and replies
+folders, send prompts, approve or undo changes, approve emails the agent
+wants to send, change your contacts and delete chats. Requests and replies
 travel over an encrypted connection through your Tailscale network. Tailscale
 is a separate service with its own account, network connections and terms.
 OpenClose does not publish a public web address. To stop access, choose
@@ -66,18 +116,33 @@ on this computer while it is looking, as if someone were sitting at it.
 Anyone who can use the unlocked phone can do the same. What is typed is sent
 over the same connection and is not saved by OpenClose.
 
+Drive is a place for files in the phone app. It is off until you choose a
+folder for it, in Settings on this computer or on the paired phone. The
+paired phone can then see, open, add, change, move and delete everything in
+that folder, from anywhere, and so can anyone who can use the unlocked phone.
+Files travel over the same encrypted connection and are not stored by any
+cloud service. Deleted files and earlier versions stay in a hidden folder
+inside the Drive folder until you empty the trash or newer versions replace
+them. Drive is not a backup: if the disk with the folder fails, its files are
+lost. Choosing another folder or deleting your data in OpenClose does not
+delete the files in the Drive folder.
+
 The Android app transcribes speech on the phone using Whisper. It discards
 the recording and sends the resulting text and selected attachments to your
 computer when you release the microphone. You can cancel by sliding up before
-you release. Files you explicitly save on the phone are separate copies.
+you release. Files you explicitly save or keep on the phone are separate
+copies, and files you share with another app follow that app's own terms.
 Deleting data on the computer does not erase copies on the phone.
 
 3. AI models
 
 OpenClose downloads AI models made by other companies. Each model comes with
 its own license, which you accept by downloading it. The models offered by
-OpenClose are released under the Apache License 2.0. If you add a model file
-of your own, you are responsible for following its license.
+OpenClose are released under the Apache License 2.0, except NemoChonk Nano,
+which has a license from Mistral. That one is free for people and for most
+companies, but a company that sells access to AI models, or that takes in more
+than 1 billion US dollars a year, needs a license from Mistral first. If you
+add a model file of your own, you are responsible for following its license.
 
 4. AI answers can be wrong
 

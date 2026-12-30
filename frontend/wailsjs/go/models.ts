@@ -60,6 +60,7 @@ export namespace catalog {
 	    vision: boolean;
 	    thinks: boolean;
 	    license: string;
+	    terms?: string;
 	    files: File[];
 	    custom: boolean;
 	    path?: string;
@@ -81,6 +82,7 @@ export namespace catalog {
 	        this.vision = source["vision"];
 	        this.thinks = source["thinks"];
 	        this.license = source["license"];
+	        this.terms = source["terms"];
 	        this.files = this.convertValues(source["files"], File);
 	        this.custom = source["custom"];
 	        this.path = source["path"];
@@ -113,6 +115,7 @@ export namespace chat {
 	
 	export class PromptParts {
 	    chat: string;
+	    agent: string;
 	    sheets: string;
 	    finish: string;
 	    attachments: string;
@@ -124,6 +127,7 @@ export namespace chat {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.chat = source["chat"];
+	        this.agent = source["agent"];
 	        this.sheets = source["sheets"];
 	        this.finish = source["finish"];
 	        this.attachments = source["attachments"];
@@ -131,6 +135,8 @@ export namespace chat {
 	}
 	export class SendRequest {
 	    coding: boolean;
+	    agent: boolean;
+	    goal: boolean;
 	    folders: string[];
 	    permission: string;
 	    effort: string;
@@ -141,6 +147,7 @@ export namespace chat {
 	    sheetMode: boolean;
 	    modelId: string;
 	    regenerate: boolean;
+	    skillIds?: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new SendRequest(source);
@@ -149,6 +156,8 @@ export namespace chat {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.coding = source["coding"];
+	        this.agent = source["agent"];
+	        this.goal = source["goal"];
 	        this.folders = source["folders"];
 	        this.permission = source["permission"];
 	        this.effort = source["effort"];
@@ -159,6 +168,7 @@ export namespace chat {
 	        this.sheetMode = source["sheetMode"];
 	        this.modelId = source["modelId"];
 	        this.regenerate = source["regenerate"];
+	        this.skillIds = source["skillIds"];
 	    }
 	}
 	export class SendResult {
@@ -667,6 +677,8 @@ export namespace llama {
 	    hint?: string;
 	    nCtx: number;
 	    vision: boolean;
+	    next?: string;
+	    engine?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new State(source);
@@ -680,6 +692,8 @@ export namespace llama {
 	        this.hint = source["hint"];
 	        this.nCtx = source["nCtx"];
 	        this.vision = source["vision"];
+	        this.next = source["next"];
+	        this.engine = source["engine"];
 	    }
 	}
 	export class Tuning {
@@ -723,12 +737,14 @@ export namespace main {
 	
 	export class AppDocs {
 	    chatTools: coding.ToolDoc[];
+	    agentTools: coding.ToolDoc[];
 	    codingTools: coding.ToolDoc[];
 	    prompts: chat.PromptParts;
 	    codingPrompt: string;
 	    promptOff: boolean;
 	    maxSearches: number;
 	    maxSteps: number;
+	    maxAgentSteps: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppDocs(source);
@@ -737,12 +753,14 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.chatTools = this.convertValues(source["chatTools"], coding.ToolDoc);
+	        this.agentTools = this.convertValues(source["agentTools"], coding.ToolDoc);
 	        this.codingTools = this.convertValues(source["codingTools"], coding.ToolDoc);
 	        this.prompts = this.convertValues(source["prompts"], chat.PromptParts);
 	        this.codingPrompt = source["codingPrompt"];
 	        this.promptOff = source["promptOff"];
 	        this.maxSearches = source["maxSearches"];
 	        this.maxSteps = source["maxSteps"];
+	        this.maxAgentSteps = source["maxAgentSteps"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -772,10 +790,12 @@ export namespace main {
 	    speedLabel: string;
 	    note: string;
 	    recommended: boolean;
+	    forCoding: boolean;
 	    usesGpu: boolean;
 	    enoughDisk: boolean;
 	    downloading: boolean;
 	    isDefault: boolean;
+	    strata?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ModelInfo(source);
@@ -791,10 +811,12 @@ export namespace main {
 	        this.speedLabel = source["speedLabel"];
 	        this.note = source["note"];
 	        this.recommended = source["recommended"];
+	        this.forCoding = source["forCoding"];
 	        this.usesGpu = source["usesGpu"];
 	        this.enoughDisk = source["enoughDisk"];
 	        this.downloading = source["downloading"];
 	        this.isDefault = source["isDefault"];
+	        this.strata = source["strata"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -863,6 +885,24 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class DriveStatus {
+	    folder: string;
+	    free: number;
+	    total: number;
+	    missing: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DriveStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.folder = source["folder"];
+	        this.free = source["free"];
+	        this.total = source["total"];
+	        this.missing = source["missing"];
+	    }
+	}
 	export class EditorInfo {
 	    id: string;
 	    name: string;
@@ -889,6 +929,10 @@ export namespace main {
 	    vram: number;
 	    hasMTP: boolean;
 	    ram: number;
+	    engine: string;
+	    autoEngine: string;
+	    strata: boolean;
+	    gaveUp: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ModelPlan(source);
@@ -904,6 +948,10 @@ export namespace main {
 	        this.vram = source["vram"];
 	        this.hasMTP = source["hasMTP"];
 	        this.ram = source["ram"];
+	        this.engine = source["engine"];
+	        this.autoEngine = source["autoEngine"];
+	        this.strata = source["strata"];
+	        this.gaveUp = source["gaveUp"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -923,6 +971,56 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class WindowInfo {
+	    kind: string;
+	    chat: string;
+	    title: string;
+	    state: string;
+	    dropped: boolean;
+	    x: number;
+	    y: number;
+	    platform: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new WindowInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.chat = source["chat"];
+	        this.title = source["title"];
+	        this.state = source["state"];
+	        this.dropped = source["dropped"];
+	        this.x = source["x"];
+	        this.y = source["y"];
+	        this.platform = source["platform"];
+	    }
+	}
+	export class WindowRequest {
+	    kind: string;
+	    chat: string;
+	    title: string;
+	    state: string;
+	    dropped: boolean;
+	    x: number;
+	    y: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new WindowRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.chat = source["chat"];
+	        this.title = source["title"];
+	        this.state = source["state"];
+	        this.dropped = source["dropped"];
+	        this.x = source["x"];
+	        this.y = source["y"];
+	    }
 	}
 
 }
@@ -961,6 +1059,7 @@ export namespace schedule {
 	    chatId?: string;
 	    webSearch: boolean;
 	    sheetMode: boolean;
+	    agent?: boolean;
 	    modelId?: string;
 	    repeat: string;
 	    // Go type: time
@@ -985,6 +1084,7 @@ export namespace schedule {
 	        this.chatId = source["chatId"];
 	        this.webSearch = source["webSearch"];
 	        this.sheetMode = source["sheetMode"];
+	        this.agent = source["agent"];
 	        this.modelId = source["modelId"];
 	        this.repeat = source["repeat"];
 	        this.next = this.convertValues(source["next"], null);
@@ -1249,6 +1349,8 @@ export namespace store {
 	    created: any;
 	    compacted?: boolean;
 	    notice?: string;
+	    skills?: string[];
+	    auto?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Message(source);
@@ -1274,6 +1376,8 @@ export namespace store {
 	        this.created = this.convertValues(source["created"], null);
 	        this.compacted = source["compacted"];
 	        this.notice = source["notice"];
+	        this.skills = source["skills"];
+	        this.auto = source["auto"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1296,6 +1400,7 @@ export namespace store {
 	}
 	export class Chat {
 	    coding?: boolean;
+	    agent?: boolean;
 	    folders?: string[];
 	    compactions?: number;
 	    lastLimit?: number;
@@ -1313,6 +1418,14 @@ export namespace store {
 	    sheetMode?: boolean;
 	    lastTokens?: number;
 	    memoryIds: string[];
+	    skillList?: string;
+	    skillsAt?: string;
+	    skillsSum?: string;
+	    day?: string;
+	    dayAt?: string;
+	    dayTold?: string;
+	    canSearch?: boolean;
+	    effort?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Chat(source);
@@ -1321,6 +1434,7 @@ export namespace store {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.coding = source["coding"];
+	        this.agent = source["agent"];
 	        this.folders = source["folders"];
 	        this.compactions = source["compactions"];
 	        this.lastLimit = source["lastLimit"];
@@ -1336,6 +1450,14 @@ export namespace store {
 	        this.sheetMode = source["sheetMode"];
 	        this.lastTokens = source["lastTokens"];
 	        this.memoryIds = source["memoryIds"];
+	        this.skillList = source["skillList"];
+	        this.skillsAt = source["skillsAt"];
+	        this.skillsSum = source["skillsSum"];
+	        this.day = source["day"];
+	        this.dayAt = source["dayAt"];
+	        this.dayTold = source["dayTold"];
+	        this.canSearch = source["canSearch"];
+	        this.effort = source["effort"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1360,6 +1482,7 @@ export namespace store {
 	    id: string;
 	    name: string;
 	    coding?: boolean;
+	    agent?: boolean;
 	    // Go type: time
 	    created: any;
 	
@@ -1372,6 +1495,7 @@ export namespace store {
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.coding = source["coding"];
+	        this.agent = source["agent"];
 	        this.created = this.convertValues(source["created"], null);
 	    }
 	
@@ -1395,6 +1519,7 @@ export namespace store {
 	}
 	export class ChatSummary {
 	    coding?: boolean;
+	    agent?: boolean;
 	    id: string;
 	    title: string;
 	    // Go type: time
@@ -1402,6 +1527,7 @@ export namespace store {
 	    pinned: boolean;
 	    preview: string;
 	    folder?: string;
+	    effort?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ChatSummary(source);
@@ -1410,12 +1536,55 @@ export namespace store {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.coding = source["coding"];
+	        this.agent = source["agent"];
 	        this.id = source["id"];
 	        this.title = source["title"];
 	        this.updated = this.convertValues(source["updated"], null);
 	        this.pinned = source["pinned"];
 	        this.preview = source["preview"];
 	        this.folder = source["folder"];
+	        this.effort = source["effort"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Contact {
+	    id: string;
+	    name: string;
+	    emails: string[];
+	    bio: string;
+	    auto?: boolean;
+	    // Go type: time
+	    created: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Contact(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.emails = source["emails"];
+	        this.bio = source["bio"];
+	        this.auto = source["auto"];
+	        this.created = this.convertValues(source["created"], null);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1519,6 +1688,7 @@ export namespace store {
 	    gpu?: string;
 	    mtp?: string;
 	    idleMinutes?: number;
+	    engine?: string;
 	    cacheBits?: number;
 	
 	    static createFrom(source: any = {}) {
@@ -1537,6 +1707,7 @@ export namespace store {
 	        this.gpu = source["gpu"];
 	        this.mtp = source["mtp"];
 	        this.idleMinutes = source["idleMinutes"];
+	        this.engine = source["engine"];
 	        this.cacheBits = source["cacheBits"];
 	    }
 	}
@@ -1555,7 +1726,13 @@ export namespace store {
 	    onboardingDone: boolean;
 	    noPackageDownloads?: boolean;
 	    pluginTesting?: boolean;
+	    appControl?: boolean;
 	    noAutoMemory?: boolean;
+	    noAutoSkills?: boolean;
+	    noCodingSearch?: boolean;
+	    noAgentSearch?: boolean;
+	    mailContacts?: boolean;
+	    theme?: string;
 	    phoneScreen?: boolean;
 	    phoneControl?: boolean;
 	
@@ -1579,9 +1756,111 @@ export namespace store {
 	        this.onboardingDone = source["onboardingDone"];
 	        this.noPackageDownloads = source["noPackageDownloads"];
 	        this.pluginTesting = source["pluginTesting"];
+	        this.appControl = source["appControl"];
 	        this.noAutoMemory = source["noAutoMemory"];
+	        this.noAutoSkills = source["noAutoSkills"];
+	        this.noCodingSearch = source["noCodingSearch"];
+	        this.noAgentSearch = source["noAgentSearch"];
+	        this.mailContacts = source["mailContacts"];
+	        this.theme = source["theme"];
 	        this.phoneScreen = source["phoneScreen"];
 	        this.phoneControl = source["phoneControl"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class SkillText {
+	    name: string;
+	    when: string;
+	    text: string;
+	    auto?: boolean;
+	    // Go type: time
+	    saved: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new SkillText(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.when = source["when"];
+	        this.text = source["text"];
+	        this.auto = source["auto"];
+	        this.saved = this.convertValues(source["saved"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Skill {
+	    id: string;
+	    name: string;
+	    when: string;
+	    text: string;
+	    auto?: boolean;
+	    // Go type: time
+	    saved: any;
+	    for?: string;
+	    off?: boolean;
+	    // Go type: time
+	    created: any;
+	    uses?: number;
+	    new?: boolean;
+	    draft?: SkillText;
+	    earlier?: SkillText[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Skill(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.when = source["when"];
+	        this.text = source["text"];
+	        this.auto = source["auto"];
+	        this.saved = this.convertValues(source["saved"], null);
+	        this.for = source["for"];
+	        this.off = source["off"];
+	        this.created = this.convertValues(source["created"], null);
+	        this.uses = source["uses"];
+	        this.new = source["new"];
+	        this.draft = this.convertValues(source["draft"], SkillText);
+	        this.earlier = this.convertValues(source["earlier"], SkillText);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1630,6 +1909,7 @@ export namespace terminal {
 	    text: string;
 	    ended: boolean;
 	    code: number;
+	    moved: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Output(source);
@@ -1640,6 +1920,7 @@ export namespace terminal {
 	        this.text = source["text"];
 	        this.ended = source["ended"];
 	        this.code = source["code"];
+	        this.moved = source["moved"];
 	    }
 	}
 

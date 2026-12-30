@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "vite";
 
-let server, diagram, flow, layout;
+let server, diagram, flow, layout, pack;
 before(async () => {
   server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, optimizeDeps: { noDiscovery: true } });
   ({ diagram } = await server.ssrLoadModule("/src/lib/diagram.ts"));
   flow = await server.ssrLoadModule("/src/lib/diagrams/flow.ts");
+  pack = await server.ssrLoadModule("/src/lib/diagrams/pack.ts");
   layout = await server.ssrLoadModule("/src/lib/diagrams/layout.ts");
 });
 after(() => server.close());
@@ -97,6 +98,44 @@ test("boxes never overlap, whatever is joined to what", () => {
       }
     });
   }
+});
+
+test("packed groups stay apart, and arrows go around boxes", () => {
+  let seed = 5, placed = 0, asked = 0;
+  const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let round = 0; round < 40; round++) {
+    const n = 4 + random(14), groups = 2 + random(3);
+    const boxes = Array.from({ length: n }, () => ({ w: 72 + random(110), h: 36 + random(40), group: random(groups + 1) - 1 }));
+    const links = Array.from({ length: n }, () => ({ from: random(n), to: random(n), label: random(3) ? undefined : { w: 20 + random(90), h: 20 } })).filter((l) => l.from !== l.to);
+    for (const way of pack.packed(boxes, links, Array.from({ length: groups }, () => 60), [300, 500], boxes.map(() => true))) {
+      const p = way.place();
+      asked++;
+      if (!p) continue; // the next best way is used instead
+      placed++;
+      const areas = boxes.map((b, i) => [p.at[i][0] - b.w / 2, p.at[i][1] - b.h / 2, p.at[i][0] + b.w / 2, p.at[i][1] + b.h / 2]);
+      const words = links.flatMap((l, i) => { if (!l.label) return []; const [x, y] = p.links[i].label; return [[x - l.label.w / 2, y - l.label.h / 2, x + l.label.w / 2, y + l.label.h / 2]]; });
+      const all = [...areas, ...words];
+      all.forEach((a, i) => {
+        assert.ok(a[0] > -1 && a[1] > -1 && a[2] < p.w + 1 && a[3] < p.h + 1, `round ${round}: ${i} is outside`);
+        for (const b of all.slice(i + 1)) assert.ok(Math.min(a[2], b[2]) - Math.max(a[0], b[0]) < 4 || Math.min(a[3], b[3]) - Math.max(a[1], b[1]) < 4, `round ${round}: ${i} overlaps`);
+      });
+      p.links.forEach((l) => {
+        if (l.square) for (let j = 1; j < l.points.length; j++) {
+          const [[x, y], [u, v]] = [l.points[j - 1], l.points[j]];
+          for (const a of areas) assert.ok(Math.max(x, u) < a[0] + 1 || Math.min(x, u) > a[2] - 1 || Math.max(y, v) < a[1] + 1 || Math.min(y, v) > a[3] - 1, `round ${round}: an arrow goes through a box`);
+        }
+      });
+    }
+  }
+  assert.ok(placed > asked * 0.7, `${placed} of ${asked} could be drawn`);
+  console.log(`packed: ${placed} of ${asked}`);
+});
+
+test("groups fill the width instead of trailing off to one side", () => {
+  const chain = "flowchart TD\n subgraph a[One]\n A1[Input text]\n A2[Tokenizer tables]\n A3[Cache backup]\n A4[System overhead]\n end\n subgraph b[Two]\n" +
+    " B1[Weights]\n B2[Active cache]\n B3[Activations]\n B4[Runtime]\n end\n subgraph c[Three]\n C1[Layer 1] --> C2[Layer 2] --> C3[Layer 3] --> C4[Layer 4]\n end\n A1 --> B1\n A3 --> B2\n B1 --> C1\n C4 --> B1";
+  const [, w, h] = /class="narrow" width="(\d+)" height="(\d+)"/.exec(diagram("mermaid", chain)).map(Number);
+  assert.ok(Math.min(336 / w, 1250 / h) > 0.7, `${w} x ${h}`);
 });
 
 test("mind maps keep their branches apart on one side or two", () => {

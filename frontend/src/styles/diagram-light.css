@@ -1,0 +1,30 @@
+/* Diagrams in the light look, on the computer and the phone. They are drawn
+   once, in the dark look's colours (lib/diagram.ts), and changed over here. */
+[data-theme="light"] :is(.diagram, .enlarged) {
+  & [fill="#fafafa"] { fill: #1b1a18; }
+  & [fill="#e8eaed"] { fill: #23272d; }
+  & [stroke="#e8eaed"] { stroke: #23272d; }
+  & [fill="#e6d9b8"] { fill: #5c4614; }
+  & [fill="#d5dae0"] { fill: #3a4048; }
+  & [fill="#c3c9d0"] { fill: #454c55; }
+  & [fill="#b9bfc7"] { fill: #545b64; }
+  & [fill="#a0a8b2"] { fill: #6b7480; }
+  & [stroke="#a0a8b2"] { stroke: #6b7480; }
+  & [fill="#121416"] { fill: #f7f8f9; }
+  & [fill="#2a2519"] { fill: #fdf3dc; }
+  & [fill="#2b2f35"] { fill: #e1e5ea; }
+  & [stroke="#454b54"] { stroke: #b5bcc5; }
+  & [stroke="#565d67"] { stroke: #a4acb6; }
+  & [fill="#fff"] { fill: #000; }
+  & [stroke="#fff"] { stroke: #000; }
+  & [fill="#80cbff"] { fill: #1c77bd; }
+  & [stroke="#80cbff"] { stroke: #1c77bd; }
+  & [fill="#ffc778"] { fill: #a86400; }
+  & [stroke="#ffc778"] { stroke: #a86400; }
+  & [fill="#65dece"] { fill: #0c8173; }
+  & [stroke="#65dece"] { stroke: #0c8173; }
+  & [fill="#fc9eb8"] { fill: #bf3a62; }
+  & [stroke="#fc9eb8"] { stroke: #bf3a62; }
+  & [fill="#aedcec"] { fill: #3a7389; }
+  & [stroke="#aedcec"] { stroke: #3a7389; }
+}

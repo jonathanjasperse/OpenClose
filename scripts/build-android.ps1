@@ -5,7 +5,7 @@ Set-Location (Split-Path $PSScriptRoot -Parent)
 $local = Join-Path $HOME "android-toolchain"
 if (!$env:JAVA_HOME -and (Test-Path "$local\jdk")) { $env:JAVA_HOME = "$local\jdk" }
 if (!$env:ANDROID_HOME -and (Test-Path "$local\sdk")) { $env:ANDROID_HOME = "$local\sdk" }
-$env:PATH = "$env:JAVA_HOME\bin;$local\gradle\bin;$env:PATH"
+$env:PATH = "$env:JAVA_HOME\bin;$local\gradle-9.9.4\bin;$env:PATH"
 $v = (Get-Content scripts/deps.json -Raw | ConvertFrom-Json).dictation
 $cache = "build/.cache"
 $stage = "android/app/build/phone"

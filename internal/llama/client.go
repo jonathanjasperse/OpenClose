@@ -169,6 +169,9 @@ func (s *Server) Stream(ctx context.Context, r Request, onDelta func(Delta)) (Re
 	// An omitted effort (including scheduled prompts) is off. Only explicit Auto uses the model default.
 	if r.NoThinking || r.Effort == "" || r.Effort == "off" {
 		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+		// Some models' templates have no such switch and think hard unless told
+		// otherwise, so the engine also ends any thinking before it starts.
+		body["thinking_budget_tokens"] = 0
 	}
 	if !r.NoThinking && (r.Effort == "low" || r.Effort == "medium" || r.Effort == "high") {
 		body["reasoning_effort"] = r.Effort
@@ -181,6 +184,9 @@ func (s *Server) Stream(ctx context.Context, r Request, onDelta func(Delta)) (Re
 		body["tools"] = r.Tools
 		if r.NoTools {
 			body["tool_choice"] = "none"
+			// The engine would add a note about this to the last user message,
+			// and then has to read everything after it again.
+			body["prompt_hints"] = false
 		}
 	}
 	buf, _ := json.Marshal(body)

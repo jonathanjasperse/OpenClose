@@ -53,9 +53,7 @@ func (a *App) validatePhoneMessage(q chat.SendRequest) error {
 	if !q.Regenerate && strings.TrimSpace(q.Text) == "" && len(q.AttachmentIDs) == 0 {
 		return errors.New("Type a message or attach a file.")
 	}
-	switch q.Effort {
-	case "", "auto", "off", "low", "medium", "high":
-	default:
+	if q.Effort != "" && !validEffort(q.Effort) {
 		return errors.New("Choose a thinking level.")
 	}
 	if q.ModelID != "" {
@@ -81,6 +79,7 @@ func (a *App) phoneSend(q chat.SendRequest) (any, error) {
 	if err := a.validatePhoneMessage(q); err != nil {
 		return nil, err
 	}
+	q.Goal = q.Goal && q.Agent
 	if !q.Coding {
 		q.Folders = nil
 		q.Permission = ""
@@ -90,7 +89,7 @@ func (a *App) phoneSend(q chat.SendRequest) (any, error) {
 			return nil, errors.New("Wait for the queued messages before trying again.")
 		}
 		c, err := a.GetChat(q.ChatID)
-		if err != nil || c.Coding != q.Coding {
+		if err != nil || c.Coding != q.Coding || c.Agent != q.Agent {
 			return nil, errors.New("Reopen the chat and try again.")
 		}
 		if q.Coding {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -120,6 +121,9 @@ func checkCustomFile(path string) (int64, error) {
 	if strings.HasPrefix(strings.ToLower(name), "mtp") {
 		return 0, errors.New("that is an MTP file, which only helps a model write faster. Choose the main model file instead")
 	}
+	if strings.HasPrefix(strings.ToLower(name), "dflash") {
+		return 0, errors.New("that is a draft file, which only helps a model write faster. Choose the main model file instead")
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return 0, fmt.Errorf("OpenClose couldn't open that file (%v)", err)
@@ -157,11 +161,15 @@ func customModel(e customEntry) Model {
 		Path:        e.Path,
 		Files:       []File{{Role: "model", Path: name, Size: size}},
 	}
-	if d, ok := designOf(e.Path); ok && size > 0 {
+	d, ok := designOf(e.Path)
+	if ok && size > 0 {
 		m.ActiveFrac, m.OnDisk = float64(d.Active)/float64(size), d.OnDisk
 	}
 	dir, own, family := filepath.Dir(e.Path), HelperDir(e.ID), modelFamily(name)
-	for _, c := range []struct{ role, prefix string }{{"vision", "mmproj"}, {"draft", "mtp"}} {
+	for _, c := range []struct{ role, prefix string }{{"vision", "mmproj"}, {"draft", "mtp"}, {"draft", "dflash"}} {
+		if m.File(c.role) != nil {
+			continue // it has an MTP file already
+		}
 		if f, size := companion(dir, family, c.prefix); f != "" {
 			m.Files = append(m.Files, File{Role: c.role, Path: f, Size: size})
 		} else if f, size := companion(own, family, c.prefix); f != "" {
@@ -177,7 +185,7 @@ func customModel(e customEntry) Model {
 	if !m.Vision {
 		m.PictureReader = helperOffer(family, "vision")
 	}
-	if m.File("draft") == nil {
+	if m.File("draft") == nil && !d.MTP {
 		m.SpeedUp = helperOffer(family, "draft")
 	}
 	return m
@@ -191,8 +199,15 @@ func customModel(e customEntry) Model {
 // engine starts again without it.
 func helperOffer(family, role string) *HelperOffer {
 	b, ok := builtIn(family)
-	if h := b.File(role); ok && h != nil {
-		return &HelperOffer{File: *h, From: b.RealName}
+	if !ok {
+		return nil
+	}
+	// Qwen 4 35B A3B has its MTP layer in its own file now, which some other
+	// files of it leave out. The separate one it used to have suits those.
+	for _, files := range [][]File{b.Files, b.older} {
+		if h := (Model{Files: files}).File(role); h != nil {
+			return &HelperOffer{File: *h, From: b.RealName}
+		}
 	}
 	return nil
 }
@@ -203,7 +218,7 @@ func builtIn(family string) (Model, bool) {
 		return Model{}, false
 	}
 	for _, b := range All {
-		if main := b.File("model"); main != nil && modelFamily(main.Path) == family {
+		if main := b.File("model"); main != nil && modelFamily(path.Base(main.Path)) == family {
 			return b, true
 		}
 	}
@@ -231,8 +246,8 @@ func modelFamily(name string) string {
 }
 
 // companion finds a file beside a model that helps it, as downloads of a
-// model usually put them: mmproj files let it read pictures, and mtp files
-// let it write several words at a time. A file named for the model's family
+// model usually put them: mmproj files let it read pictures, and mtp and
+// dflash files let it write several words at a time. A file named for the model's family
 // is chosen, the smallest if there are several; otherwise the only such file
 // that names no model at all, like mmproj-F16.gguf. If it turns out not to
 // fit, the engine starts again without it.

@@ -9,6 +9,8 @@ export function CreateProjectItem(arg1:string,arg2:boolean):Promise<string>;
 
 export function EditorInfo():Promise<main.EditorInfo>;
 
+export function LightLook():Promise<boolean>;
+
 export function OpenLink(arg1:string):Promise<void>;
 
 export function OpenProjectFile(arg1:string):Promise<void>;

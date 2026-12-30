@@ -19,6 +19,8 @@ export const IDLE_MINUTES = [0, 5, 15, 30, 60, 240, -1];
 export const idleName = (minutes: number) =>
   minutes < 0 ? "Never" : minutes < 60 ? `${minutes} minutes` : minutes === 60 ? "1 hour" : `${Math.round(minutes / 6) / 10} hours`;
 
+export const engineName = (engine: string) => (engine === "strata" ? "Strata" : "llama.cpp");
+
 export const onOff = (value: boolean | string) => (value === true || value === "on" ? "On" : "Off");
 
 export const gigabytes = (bytes: number) => `${Math.round(bytes / 2 ** 30)} GB`;

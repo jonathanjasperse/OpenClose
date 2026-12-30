@@ -1,18 +1,33 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { IArrowUp, IBrain, IChip, IChevron, IShield, ICheck, IClose, ICode, IDownload, IFolder, IGlobe, IMicrophone, INew, IPaperclip, ISettings, ISidebar, IStop } from "../components/Icons";
-import type { Chat, LibFile, Permission } from "../lib/types";
+import { IArrowUp, IBrain, IChip, IChevron, IShield, ICheck, IClose, ICode, IDrive, IFolder, IGlobe, IMicrophone, INew, IPaperclip, IMoon, IPeople, ISettings, ISidebar, IStop, ISun, ITarget, ITasks, ITrash } from "../components/Icons";
+import { AgentEye, AgentMark } from "../components/AgentMark";
+import type { Chat, LibFile, ModeName, Permission } from "../lib/types";
 import { apply, call, subscribe, type Feed, type State, type Update } from "./bridge";
-import { Row, imageURL, type Picture } from "./Thread";
+import { Row, type Picture as Pic } from "./Thread";
+import { ChatPhoto } from "./ChatPhoto";
+import { chatPictures } from "../lib/pictures";
 import { Projects } from "./Projects";
 import { Keyboard, Screen } from "./Screen";
-import { chatDefaults, codingDefaults } from "../lib/mode";
+import { Drive } from "./Drive";
+import { ContextLength } from "./Model";
+import { Skills } from "./Skills";
+import { Contacts } from "./Contacts";
+import { Box } from "./parts";
+import { driveNotice } from "./files";
+import { codingDefaults, defaultMode, kindOf } from "../lib/mode";
+import { goalLine, goalOn } from "../lib/goal";
+import { useChatZoom } from "../lib/zoom";
 import { closeEnlarged } from "../lib/enlarge";
+import { isLight, setTheme } from "../lib/theme";
 import { Reader, ReaderSettings, Player, defaults } from "./Reader";
 import "./mobile.css";
+import "../styles/diagram-light.css";
+import "../styles/shared.css";
 
 declare global { interface Window { goBack?:()=>boolean } }
-type Panel = "pair" | "options" | "projects" | "chats" | "queue";
+type Panel = "pair" | "options" | "projects" | "chats" | "queue" | "skills" | "contacts";
+const kinds:ModeName[]=["chat","coding","agent"];
 type Draft = {text:string; files:LibFile[]; folders:string[]};
 const empty: Draft={text:"",files:[],folders:[]};
 function ChatIcon() {
@@ -22,6 +37,8 @@ function ScreenIcon() {
   return <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg>;
 }
 function App() {
+  // The app marks the page before it loads (MainActivity.java).
+  const [light,setLight]=useState(isLight);
   const [reader,setReader]=useState(defaults);
   const [address,setAddress]=useState("");
   const [ip,setIp]=useState("");
@@ -32,36 +49,45 @@ function App() {
   const [feed,setFeed]=useState<Feed>({});
   const [panel,setPanel]=useState<Panel>();
   const [filter,setFilter]=useState("");
-  const [models,setModels]=useState<Record<string,string>>({});
+  const [ticked,setTicked]=useState<Set<string>>(); // the chats chosen to delete
+  const [sure,setSure]=useState(false);             // asking before they go
+  const [picked,setPicked]=useState(""); // a model on its way to being the one in use
   const [showThinking,setShowThinking]=useState(true);
   const [web,setWeb]=useState(false);
   const [efforts,setEfforts]=useState<Record<string,string>>({});
   const [permissions,setPermissions]=useState<Record<string,Permission>>({});
-  const [coding,setCoding]=useState(false);
+  const [aims,setAims]=useState<Record<string,boolean>>({}); // whether the agent keeps working on a goal
+  const [kind,setKind]=useState<ModeName>("chat");
   // The computer's screen takes the place of the chat.
   const [screen,setScreen]=useState(false);
+  const [drive,setDrive]=useState(false); // in its place too, never both
+  const [shared,setShared]=useState(0);   // files from another app, on their way to Drive
+  const driveBack=useRef<(()=>boolean)|undefined>(undefined);
   const [full,fullScreen]=useState(false);
   const [control,setControl]=useState(false); // of its mouse and keyboard
   const setFull=(on:boolean)=>{fullScreen(on);void call("fullscreen",{on});};
   const [chats,setChats]=useState<(Chat|undefined)[]>([]);
   const [drafts,setDrafts]=useState<Record<string,Draft>>({});
   const [keyboard,setKeyboard]=useState(false);
-  const [photo,zoom]=useState<Picture>();
+  const [photo,zoom]=useState<Pic>();
   const [busy,setBusy]=useState("");
   const [voice,setVoice]=useState<""|"record"|"decode">("");
   const [hint,report]=useState("");
   const [below,setBelow]=useState(false);
   const scroll=useRef<HTMLDivElement>(null);
+  const size=useChatZoom(scroll,false);
   const field=useRef<HTMLTextAreaElement>(null);
   const sticky=useRef(true);
   const holding=useRef<number|null>(null);
   const initial=useRef(true);
-  const selection=useRef(["",""]);
-  const revisions=useRef([0,0]);
-  const mode=coding?1:0;
+  const selection=useRef(["","",""]);
+  const revisions=useRef([0,0,0]);
+  const coding=kind==="coding",agent=kind==="agent";
+  const mode=kinds.indexOf(kind);
   const chat=chats[mode];
   const id=chat?.id || "";
-  const key=id || (coding?"new-code":"new-chat");
+  const modeKey="new-"+kind;
+  const key=id || modeKey;
   const draft=drafts[key] ?? {...empty,folders:chat?.folders ?? []};
   const live=feed[id];
   const queue=data?.queues?.[id];
@@ -70,15 +96,37 @@ function App() {
   const locked=!!voice || !!busy;
   const projects=data?.projects ?? [];
   const names=projects.filter(p=>draft.folders.includes(p.id)).map(p=>p.name).join(", ");
-  const modeKey=coding?"new-code":"new-chat";
-  const lastModel=chat?.messages?.at(-1)?.modelId || chat?.messages?.at(-2)?.modelId;
-  const selectedModel=[models[key],lastModel,models[modeKey],data?.model,data?.engine.modelId]
+  // One model is in use at a time, the same one here and on the computer.
+  const selectedModel=[picked,data?.model,data?.engine.modelId]
     .map(choice=>data?.models.find(m=>m.id===choice)).find(Boolean) ?? data?.models[0];
-  const defaultEffort=(coding ? codingDefaults : chatDefaults).effort;
-  const effort=efforts[key] ?? defaultEffort;
+  const defaultEffort=defaultMode(kind).effort;
+  // The computer keeps the thinking level of each chat. An older version of it
+  // doesn't, and a new chat isn't there yet: those are kept here.
+  const effort=chat?.effort ?? efforts[key] ?? defaultEffort;
   const permission=permissions[key] ?? codingDefaults.permission;
-  const setModel=(value:string)=>setModels(prev=>({...prev,[key]:value}));
-  const setEffort=(value:string)=>setEfforts(prev=>({...prev,[key]:value}));
+  const goal=agent?data?.goals?.[id]:undefined;
+  const aim=agent && (aims[key] ?? goalOn(goal));
+  async function setEffort(value:string){
+    if(chat?.effort===undefined){setEfforts(prev=>({...prev,[key]:value}));return;}
+    put(mode,{...chat,effort:value});
+    try {await call("effort",{id,effort:value});}
+    finally {void reload(mode,id);}
+  }
+  async function setCodingWeb(on:boolean){
+    setData(d=>d && {...d,codingWeb:on});
+    try {await call("search",{on});}
+    catch(e) {report((e as Error).message);}
+    finally {void refresh();}
+  }
+  // While you type to a coding chat, the computer reads what comes before the
+  // message, so that the reply starts sooner.
+  const typing=coding && online && data?.codingWeb!==undefined && !queueing && !!draft.text.trim() && draft.folders.length>0;
+  const typedIn=[id,permission,...draft.folders].join(" ");
+  useEffect(()=>{
+    if(!typing || !selectedModel)return;
+    const soon=setTimeout(()=>void call("ahead",{coding,chatId:id,modelId:selectedModel.id,permission,effort,folders:draft.folders}).catch(()=>{}),300);
+    return ()=>clearTimeout(soon);
+  },[typing,typedIn,selectedModel?.id]);
   const setPermission=(value:Permission)=>setPermissions(prev=>({...prev,[key]:value}));
 
   function patch(partial:Partial<Draft>){
@@ -93,6 +141,17 @@ function App() {
       initial.current=false;setWeb(s.web);setShowThinking(s.thinking);
     }
   }
+  async function setModel(value:string){
+    setPicked(value);
+    // An older version on the computer loads it with the next message.
+    if(data?.models[0]?.context===undefined)return;
+    try {await call("model",{id:value});await refresh();}
+    finally {setPicked(p=>p===value?"":p);}
+  }
+  function switchLook(){
+    setTheme(light?"dark":"light");setLight(!light);
+    void call("look",{light:!light});
+  }
   function put(index:number,c?:Chat){
     setChats(cs=>{const n=cs.slice();n[index]=c;return n;});
   }
@@ -104,7 +163,7 @@ function App() {
   }
   function choose(chatID=""){
     if(locked)return;
-    setScreen(false);
+    setScreen(false);setDrive(false);
     selection.current[mode]=chatID;
     put(mode);setPanel(undefined);sticky.current=true;setFilter("");
     if(chatID) {
@@ -112,6 +171,7 @@ function App() {
       void reload(mode,chatID).finally(()=>setBusy(""));
     } else {
       setEfforts(prev=>({...prev,[modeKey]:defaultEffort}));
+      setAims(prev=>({...prev,[modeKey]:false}));
       setDrafts(d=>({...d,[modeKey]:{...empty,folders:coding?draft.folders:[]}}));
     }
   }
@@ -126,10 +186,17 @@ function App() {
       if(type==="reader")setReader(payload);
       if(type==="failure") report(payload);
       if(type==="offline"){setOnline(false);setProblem(payload);}
+      if(type==="shared"){setShared(payload);setPanel(undefined);setScreen(false);setDrive(true);}
+      if(type==="transfers" || type==="fetch")driveNotice(type,payload);
       if(type!=="event")return;
       const e=payload as Update;
+      if(e.type==="drive"){driveNotice("changed",e.text);return;}
       if(e.type==="ping")return;
-      if(e.type==="refresh"){void refresh();return;}
+      if(e.type==="refresh"){
+        void refresh();
+        selection.current.forEach((k,i)=>{if(k && e.chatId===k) void reload(i,k);});
+        return;
+      }
       setFeed(f=>apply(f,e));
       let started=false;
       if(e.type==="sync"){
@@ -158,9 +225,12 @@ function App() {
     window.goBack=()=>{
       if(closeEnlarged())return true;
       if(photo)zoom(undefined);
+      else if(sure)setSure(false);
+      else if(ticked)setTicked(undefined);
       else if(panel)setPanel(undefined);
       else if(voice)cancel();
       else if(full)setFull(false);
+      else if(drive){if(!driveBack.current?.())setDrive(false);}
       else if(screen)setScreen(false);
       else if(keyboard)setKeyboard(false);
       else return false;
@@ -168,7 +238,13 @@ function App() {
     };
     return ()=>{delete window.goBack;};
   });
+  // Pictures are looked at over black, also behind the phone's clock.
+  useEffect(()=>{
+    if(!light || !photo)return;
+    void call("bars",{light:false});return ()=>void call("bars",{light:true});
+  },[light,photo]);
   useEffect(()=>{if(keyboard) field.current?.focus();},[keyboard]);
+  useEffect(()=>{if(panel!=="chats"){setTicked(undefined);setSure(false);}},[panel]);
   useEffect(()=>{if(panel==="chats" || panel==="projects" || panel==="options")void refresh();},[panel]);
   useLayoutEffect(()=>{
     const el=scroll.current;
@@ -179,7 +255,7 @@ function App() {
     const observer=new ResizeObserver(follow);
     observer.observe(el);observer.observe(el.firstElementChild!);
     return ()=>observer.disconnect();
-  },[id,coding,online,screen]);
+  },[id,coding,online,screen,drive]);
   useLayoutEffect(()=>{
     if(field.current){field.current.style.height="auto";field.current.style.height=field.current.scrollHeight+"px";}
   },[draft.text,keyboard]);
@@ -194,8 +270,8 @@ function App() {
   async function forget(){
     await call("forget");stateVersion.current++;initial.current=true;
     setAddress("");setOnline(false);setProblem("");setData(undefined);
-    setFeed({});setChats([]);selection.current=["",""];setDrafts({});setIp("");setCode("");
-    setPermissions({});setEfforts({});setModels({});setWeb(false);
+    setFeed({});setChats([]);selection.current=["","",""];setDrafts({});setIp("");setCode("");
+    setPermissions({});setEfforts({});setAims({});setPicked("");setWeb(false);
   }
   async function attach(){
     if(!online){setPanel("pair");return;}
@@ -204,6 +280,30 @@ function App() {
       const file=await call<LibFile|false>("attach");
       if(file)patch({files:[...draft.files,file]});
     } finally {setBusy("");}
+  }
+  async function changeGoal(what:"pause"|"go"|"end"){
+    const goals=await call<State["goals"]>("goal",{id,do:what});
+    setData(d=>d && {...d,goals});
+  }
+  async function setAim(on:boolean){
+    setAims(prev=>({...prev,[key]:on}));
+    if(!on && goal)await changeGoal("end");
+  }
+  function tick(chatID:string){
+    if(!data?.goals){report("Update OpenClose on your computer to delete chats from your phone.");return;}
+    const next=new Set(ticked);
+    if(!next.delete(chatID))next.add(chatID);
+    setTicked(next.size?next:undefined);
+  }
+  async function deleteTicked(){
+    const ids=[...ticked!];
+    setSure(false);setBusy("Deleting…");
+    try {
+      await call("delete",{ids});
+      setTicked(undefined);
+      selection.current.forEach((k,i)=>{if(ids.includes(k)){selection.current[i]="";put(i);}});
+      setData(d=>d && {...d,chats:d.chats?.filter(c=>!ids.includes(c.id)) ?? null});
+    } finally {setBusy("");void refresh();}
   }
   async function changeQueue(remove?:string){
     setBusy("Updating queue…");
@@ -219,6 +319,7 @@ function App() {
     if(!online){report("Reconnect to send your draft.");return;}
     if(!selectedModel){report("Choose an installed model on the computer first.");return;}
     if(coding && !draft.folders.length){setPanel("projects");return;}
+    if(agent && data && !data.goals){report("Update OpenClose on your computer to use agent mode.");return;}
     if(queueing && data && !data.queues){
       report("Update OpenClose on your computer to queue messages.");
       setKeyboard(true);return;
@@ -226,19 +327,22 @@ function App() {
     setBusy(queueing?"Queuing…":"Sending…");sticky.current=true;
     try {
       const result=await call<{id:string;queued?:string}>("send",{
-        chatId:id,text,attachmentIds:draft.files.map(f=>f.id),webSearch:!coding && web,
-        modelId:selectedModel?.id ?? "",regenerate:redo,coding,permission,effort,folders:coding?draft.folders:[],
+        chatId:id,text,attachmentIds:draft.files.map(f=>f.id),webSearch:kind==="chat" && web,
+        modelId:selectedModel?.id ?? "",regenerate:redo,coding,agent,goal:aim,permission,effort,folders:coding?draft.folders:[],
       });
       selection.current[mode]=result.id;
       if(!id) {
-        setModels(prev=>({...prev,[result.id]:selectedModel?.id ?? ""}));
-        setEfforts(prev=>({...prev,[modeKey]:defaultEffort,[result.id]:effort}));
+        setEfforts(prev=>({...prev,[result.id]:effort}));
         setPermissions(prev=>({...prev,[result.id]:permission}));
       }
+      // From here on the computer says whether there is a goal.
+      if(agent)setAims(({[key]:_,...others})=>others);
       if(!redo)setDrafts(d=>({...d,[key]:{...empty,folders:draft.folders},[result.id]:{...empty,folders:draft.folders}}));
       void refresh();
       if(result.queued)report("Queued on your computer");
       else await reload(mode,result.id).catch(()=>report("Sent. Reopen the chat to refresh it."));
+      // Only now, so that it doesn't jump back before the chat is here.
+      if(!id)setEfforts(({[modeKey]:_,...others})=>others);
     } catch(e) {
       if(!redo){patch({text});setKeyboard(true);}
       report((e as Error).message);
@@ -273,11 +377,16 @@ function App() {
   }
 
   const groups=data?.groups ?? [];
-  const visible=(data?.chats ?? []).filter(c=>!!c.coding===coding && (c.title+" "+c.preview).toLowerCase().includes(filter.toLowerCase()));
-  const subtitle=online ? (coding ? names || "Select a project" : !data ? "Loading models…" : selectedModel ? "Connected to desktop" : "Choose a model on your PC") : address ? "Reconnecting…" : "Pair your computer";
+  const visible=(data?.chats ?? []).filter(c=>kindOf(c)===kind && (c.title+" "+c.preview).toLowerCase().includes(filter.toLowerCase()));
+  const engine=data?.engine;
+  const nameOf=(id?:string)=>data?.models.find(m=>m.id===id)?.name ?? "the model";
+  const loading=engine?.next ? nameOf(engine.next)+" loads after this reply" : engine?.status==="loading" ? engine.message || "Loading "+nameOf(engine.modelId)+"…" :
+    engine?.status==="error" ? "The model couldn't start. Try another one." : "";
+  const subtitle=online ? loading || (coding ? names || "Select a project" : !data ? "Loading models…" : selectedModel ? "Connected to desktop" : "Choose a model on your PC") : address ? "Reconnecting…" : "Pair your computer";
   const showSettings=()=>setPanel(online?"options":"pair");
-  const switchMode=(next:boolean)=>{sticky.current=true;setCoding(next);setScreen(false);setFilter("");};
-  const openList=()=>{setFilter("");setPanel(!online?"pair":coding?"projects":"chats");};
+  const switchMode=(next:ModeName)=>{sticky.current=true;setKind(next);setScreen(false);setDrive(false);setFilter("");};
+  const openList=()=>{setFilter("");setPanel(online?"chats":"pair");};
+  const openProjects=()=>setPanel(online?"projects":"pair");
   const msgs=chat?.messages ?? [];
 
   const modelOptions=data?.models.map(m=><option key={m.id} value={m.id}>{m.name}</option>);
@@ -290,38 +399,56 @@ function App() {
     <option value="yolo">Full auto · Allow edits and runs</option>
   </>;
 
+  const aimOptions=<>
+    <option value="once">Reply and stop</option><option value="goal">Work on a goal until it is reached</option>
+  </>;
+
   const audio=useMemo(()=>({state:reader,disabled:!!voice}),[reader,voice]);
-  return <Reader.Provider value={audio}><main className={screen?(full?"desktop full":"desktop"):""}>
-    {!full && <header>
+  return <Reader.Provider value={audio}><main className={screen?(full?"desktop full":"desktop"):drive?"":"chatting"}>
+    {!full && !drive && <header>
       <button aria-label="Open sidebar" onClick={openList} disabled={locked}><ISidebar size={23}/></button>
       <button className="heading" onClick={showSettings} disabled={locked}>
-        <b>{screen?"Computer screen":chat?.title || (coding?"Coding":"OpenClose")}</b>
+        <b>{screen?"Computer screen":chat?.title || (coding?"Coding":agent?"Agent":"OpenClose")}</b>
         <small><i className={online?"connected":""}/>{screen && online?(control?"You can click and type":"View only"):subtitle}</small>
       </button>
-      <button aria-label="New chat" onClick={()=>choose()} disabled={locked}><INew size={22}/></button>
+      <button className="new-chat" aria-label="New chat" onClick={()=>choose()} disabled={locked}><INew size={22}/></button>
     </header>}
-    {screen ? <Screen online={online} full={full} setFull={setFull} control={control} setControl={setControl} say={report}/> : <div className="thread" ref={scroll} onScroll={e=>{
+    {drive ? <Drive online={online} address={address} problem={problem} back={driveBack} connection={()=>setPanel("pair")} say={report} shared={shared} tookShared={()=>setShared(0)}/>
+      : screen ? <Screen online={online} full={full} setFull={setFull} control={control} setControl={setControl} say={report}/> : <div className="thread" ref={scroll} onScroll={e=>{
       const s=e.currentTarget;sticky.current=s.scrollHeight-s.clientHeight-s.scrollTop<65;setBelow(!sticky.current);
+    }} onClickCapture={e=>{
+      // The sources open below their button, which stays in view.
+      if((e.target as Element).closest(".sources"))sticky.current=false;
     }}>
-      <div className="messages" key={online?"online":"offline"}>
+      <div className="messages" style={{zoom:size}} key={online?"online":"offline"}>
         {!msgs.length && !live && <div className="empty">
-          <h1>{!address?"Connect OpenClose":coding?(names || "Choose a project"):"What’s on your mind?"}</h1>
+          {agent && <AgentEye size={76}/>}
+          <h1>{!address?"Connect OpenClose":coding?(names || "Choose a project"):agent?"What should I do for you?":"What’s on your mind?"}</h1>
           {!online ? <>
             <p>{problem || (address?"Connecting to "+address:"Pair with your desktop over Tailscale to start a chat.")}</p>
             <button className="pill" onClick={()=>setPanel("pair")} disabled={locked}>{address?"Connection settings":"Pair computer"}</button>
-          </> : coding && !names ? <button className="pill" onClick={openList} disabled={locked}><IFolder/>Projects</button> :
-            <p>{coding?"Ask about the code or describe a change.":"Hold to talk or switch to the keyboard."}</p>}
+          </> : coding && !names ? <button className="pill" onClick={openProjects} disabled={locked}><IFolder/>Projects</button> :
+            <p>{coding?"Ask about the code or describe a change.":agent?(data && !data.goals?"Update OpenClose on your computer to use agent mode.":
+              data?.gmail===false?"It finds files on your computer and searches the web. To let it send emails, connect Gmail in agent mode on your computer.":
+              "“Find the March invoice in my downloads and email it to Stefan.”"):"Hold to talk or switch to the keyboard."}</p>}
         </div>}
-        {msgs.map((m,i)=><Row key={m.id} m={m} coding={coding} thinking={showThinking} zoom={zoom}
-          redo={!coding && !queueing && i===msgs.length-1 && !locked ? ()=>send("",true):undefined}/>)}
-        {live && !msgs.some(m=>m.id===live.id) && <Row key={live.id} m={live} live coding={coding} thinking={showThinking} zoom={zoom}/>}
+        {msgs.map((m,i)=><Row key={m.id} m={m} chat={id} kind={kind} thinking={showThinking} zoom={zoom}
+          redo={kind==="chat" && !queueing && i===msgs.length-1 && !locked ? ()=>send("",true):undefined}/>)}
+        {live && !msgs.some(m=>m.id===live.id) && <Row key={live.id} m={live} chat={id} live kind={kind} thinking={showThinking} zoom={zoom}/>}
       </div>
     </div>}
-    {below && !screen && <button className="down" aria-label="Latest message" onClick={()=>{sticky.current=true;scroll.current?.scrollTo(0,scroll.current.scrollHeight);}}>↓</button>}
+    {below && !screen && !drive && <button className="down" aria-label="Latest message" onClick={()=>{sticky.current=true;scroll.current?.scrollTo(0,scroll.current.scrollHeight);}}>↓</button>}
     {!full && <footer>
       <Player/>
-      {address && !online && <button className="lost" onClick={()=>setPanel("pair")}>Disconnected · Check Tailscale</button>}
-      {!screen && <>{online && queueing && <div className="waiting">
+      {address && !online && !drive && <button className="lost" onClick={()=>setPanel("pair")}>Disconnected · Check Tailscale</button>}
+      {!screen && !drive && <>{online && goal && <div className="waiting goal">
+        <span><b>{goal.text}</b><small>{goalLine(goal)}</small></span>
+        {goal.state==="waiting" && <button disabled={locked} onClick={()=>changeGoal("go")}>Look now</button>}
+        {goal.state==="paused" && <button disabled={locked} onClick={()=>changeGoal("go")}>Go on</button>}
+        {(goal.state==="working" || goal.state==="waiting") && <button disabled={locked} onClick={()=>changeGoal("pause")}>Pause</button>}
+        <button aria-label={goal.state==="done"?"Hide the goal":"End the goal"} disabled={locked} onClick={()=>setAim(false)}><IClose size={16}/></button>
+      </div>}
+      {online && queueing && <div className="waiting">
         {queue ? <button disabled={locked} onClick={()=>setPanel("queue")}>
           {queue.paused?"Queue paused · ":""}{queue.items.length} queued <IChevron size={15}/>
         </button> : <span>Next message will queue</span>}
@@ -332,18 +459,21 @@ function App() {
           <select aria-label="Desktop model" disabled={locked || !selectedModel} value={selectedModel?.id || ""} onChange={e=>setModel(e.target.value)}>{modelOptions}</select>
         </label>
         <label className={effort && effort!=="off"?"thinking-on":""}><IBrain size={16}/>
-          <span>{coding?"":"Thinking · "}{effort ? effort[0].toUpperCase()+effort.slice(1) : "Auto"}</span><IChevron size={12}/>
+          <span>{kind==="chat"?"Thinking · ":""}{effort ? effort[0].toUpperCase()+effort.slice(1) : "Auto"}</span><IChevron size={12}/>
           <select aria-label="Thinking" disabled={locked} value={effort} onChange={e=>setEffort(e.target.value)}>{effortOptions}</select>
         </label>
         {coding && <label><IShield size={15}/><span>{permission==="ask"?"Ask":permission==="read"?"Read only":"Full auto"}</span><IChevron size={12}/>
           <select aria-label="Coding permissions" disabled={locked} value={permission} onChange={e=>setPermission(e.target.value as Permission)}>{permissionOptions}</select>
+        </label>}
+        {agent && <label>{aim?<ITarget size={15}/>:<IStop size={13}/>}<span>{aim?"Goal":"Reply"}</span><IChevron size={12}/>
+          <select aria-label="When it stops" disabled={locked} value={aim?"goal":"once"} onChange={e=>setAim(e.target.value==="goal")}>{aimOptions}</select>
         </label>}
       </div>}
       {draft.files.length>0 && <div className="chips">{draft.files.map(f=><button className="chip" key={f.id} disabled={locked}
         onClick={()=>patch({files:draft.files.filter(a=>a.id!==f.id)})}>{f.name}<IClose/></button>)}</div>}
       {keyboard ? <div className="compose">
         <button aria-label="Attach file" disabled={locked} onClick={attach}><IPaperclip size={21}/></button>
-        <textarea rows={1} placeholder={queueing?"Queue a message":coding?"Ask about your project":"Message OpenClose"} ref={field} value={draft.text}
+        <textarea rows={1} placeholder={queueing?"Queue a message":coding?"Ask about your project":aim && !goalOn(goal)?"What should it work on?":agent?"What should the agent do?":"Message OpenClose"} ref={field} value={draft.text}
           disabled={locked} onChange={e=>patch({text:e.target.value})}/>
         <button aria-label="Voice mode" disabled={locked} onClick={()=>setKeyboard(false)}><IMicrophone size={22}/></button>
         <button className="send" aria-label={queueing?"Queue message":"Send"} disabled={locked || (!draft.text.trim() && !draft.files.length)}
@@ -360,19 +490,27 @@ function App() {
       <nav>
         <button aria-label="Settings" disabled={locked} onClick={()=>setPanel("pair")}><ISettings size={23}/></button>
         <div className="modes">
-          <button aria-label="Chat" disabled={locked} aria-pressed={!coding && !screen} onClick={()=>switchMode(false)}><ChatIcon/>Chat</button>
-          <button aria-label="Code" disabled={locked} aria-pressed={coding && !screen} onClick={()=>switchMode(true)}><ICode size={24}/>Code</button>
-          <button aria-label="Screen" disabled={locked} aria-pressed={screen} onClick={()=>{setKeyboard(false);setScreen(true);}}><ScreenIcon/>Screen</button>
+          <button aria-label="Chat" disabled={locked} aria-pressed={kind==="chat" && !screen && !drive} onClick={()=>switchMode("chat")}><ChatIcon/>Chat</button>
+          <button aria-label="Code" disabled={locked} aria-pressed={coding && !screen && !drive} onClick={()=>switchMode("coding")}><ICode size={24}/>Code</button>
+          <button aria-label="Agent" disabled={locked} aria-pressed={agent && !screen && !drive} onClick={()=>switchMode("agent")}><AgentMark size={24}/>Agent</button>
+          <button aria-label="Screen" disabled={locked} aria-pressed={screen} onClick={()=>{setKeyboard(false);setDrive(false);setScreen(true);}}><ScreenIcon/>Screen</button>
+          <button aria-label="Drive" disabled={locked} aria-pressed={drive} onClick={()=>{setKeyboard(false);setScreen(false);setDrive(true);}}><IDrive size={23}/>Drive</button>
         </div>
-        {screen ? <span className="gap"/> : coding ? <button aria-label="Projects" disabled={locked} onClick={openList}><IFolder size={23}/></button> :
+        {screen || drive ? <span className="gap"/> : coding ? <button aria-label="Projects" disabled={locked} onClick={openProjects}><IFolder size={23}/></button> :
+          agent ? <button aria-label="Contacts" disabled={locked} onClick={()=>setPanel(online?"contacts":"pair")}><IPeople size={23}/></button> :
           <button aria-label="Web search" disabled={locked} aria-pressed={web} onClick={()=>{setWeb(!web);report(web?"Web search off":"Web search and pictures on");}}><IGlobe size={22}/></button>}
       </nav>
     </footer>}
 
     {panel && <div className="shade" onClick={()=>setPanel(undefined)}>
       <aside onClick={e=>e.stopPropagation()}>
-        <div className="line"><h2>{panel==="queue"?"Message queue":panel==="pair"?"Settings":panel==="options"?"Conversation":coding?"Code":"Chats"}</h2>
-          <button aria-label="Close" onClick={()=>setPanel(undefined)}><IClose size={23}/></button></div>
+        {ticked ? <div className="line choose">
+          <button aria-label="Cancel selection" onClick={()=>setTicked(undefined)}><IClose size={22}/></button>
+          <h2>{ticked.size} selected</h2>
+          <button aria-label="Select all" onClick={()=>setTicked(new Set(visible.map(c=>c.id)))}><ITasks size={21}/></button>
+          <button className="pill danger" disabled={locked || !online} onClick={()=>setSure(true)}><ITrash size={18}/>{busy || "Delete"}</button>
+        </div> : <div className="line"><h2>{panel==="queue"?"Message queue":panel==="pair"?"Settings":panel==="options"?"Conversation":panel==="skills"?"Skills":panel==="contacts"?"Contacts":coding?"Code":agent?"Agent":"Chats"}</h2>
+          <button aria-label="Close" onClick={()=>setPanel(undefined)}><IClose size={23}/></button></div>}
         {panel==="queue" && <div className="list">
           {!queue ? <p>No messages waiting in this chat.</p> : <>
             <p>{queue.paused || "Your computer sends these in order after each reply, even when your phone is locked."}</p>
@@ -384,24 +522,29 @@ function App() {
             </div>)}
           </>}
         </div>}
-        {coding && (panel==="chats" || panel==="projects") && <div className="modes tabs">
-          <button aria-pressed={panel==="projects"} onClick={()=>setPanel("projects")}>Projects</button>
+        {coding && !ticked && (panel==="chats" || panel==="projects") && <div className="modes tabs">
           <button aria-pressed={panel==="chats"} onClick={()=>setPanel("chats")}>Chats</button>
+          <button aria-pressed={panel==="projects"} onClick={()=>setPanel("projects")}>Projects</button>
         </div>}
         {panel==="projects" && <Projects items={projects} selected={draft.folders} change={folders=>patch({folders})} refresh={refresh} report={report}/>}
         {panel==="chats" && <div className="list">
-          <button className="row" onClick={()=>choose()}><INew/>New {coding?"coding ":""}chat</button>
+          {!ticked && <button className="row" onClick={()=>choose()}><INew/>New {coding?"coding ":agent?"agent ":""}chat</button>}
           <input type="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Find a chat"/>
-          {[{id:"",name:"Recent"}, ...groups.filter(g=>!!g.coding===coding)].map(g=>{
+          {[{id:"",name:"Recent"}, ...groups.filter(g=>kindOf(g)===kind)].map(g=>{
             const list=visible.filter(c=>(c.folder||"")===g.id);
             if(!list.length)return null;
             return <section key={g.id}><small>{g.name}</small>
-              {list.map(c=><button className="row" aria-pressed={id===c.id} key={c.id} onClick={()=>choose(c.id)}>
-                {feed[c.id] && <i className="writing"/>}<span>{c.title || "Untitled"}<small>{data?.queues?.[c.id] && (data.queues[c.id].paused?"Queue paused · ":data.queues[c.id].items.length+" queued · ")}{c.preview}</small></span>
+              {list.map(c=><button className="row chat-row" key={c.id} onClick={()=>ticked?tick(c.id):choose(c.id)}
+                {...(ticked?{role:"checkbox","aria-checked":ticked.has(c.id)}:{"aria-pressed":id===c.id})}
+                onContextMenu={e=>{e.preventDefault();if(!locked && !ticked?.has(c.id))tick(c.id);}}>
+                {ticked && <span className="box-tick">{ticked.has(c.id) && <ICheck/>}</span>}{feed[c.id] && <i className="writing"/>}<span>{c.title || "Untitled"}<small>{goalOn(data?.goals?.[c.id]) && goalLine(data!.goals![c.id])+" · "}{data?.queues?.[c.id] && (data.queues[c.id].paused?"Queue paused · ":data.queues[c.id].items.length+" queued · ")}{c.preview}</small></span>
               </button>)}</section>;
           })}
-          {!visible.length && <p className="muted">No chats here yet.</p>}
+          {!visible.length && <p className="muted">{filter?"No chat matches that.":"No chats here yet."}</p>}
+          {visible.length>0 && !ticked && <p className="muted">Hold a chat to select and delete.</p>}
         </div>}
+        {panel==="contacts" && <Contacts changed={data} online={online} say={report}/>}
+        {panel==="skills" && <Skills changed={data} online={online} say={report}/>}
         {panel==="pair" && <div className="list">
           <h3>Tailscale</h3>
           {address ? <>
@@ -411,15 +554,19 @@ function App() {
             <button className="row danger" onClick={forget}>Forget this computer</button>
             <p>To revoke access, use Turn off and forget in desktop Settings.</p>
             {online && <button className="row" onClick={()=>setPanel("options")}>Model and conversation settings ›</button>}
+            {online && <button className="row" onClick={()=>setPanel("skills")}>Skills ›</button>}
           </> : <>
             <ol><li>Connect Tailscale on your phone and PC using the same account.</li>
               <li>Open desktop Settings, find Android phone and choose Pair phone.</li>
               <li>Enter the address and private code below. Keep the computer awake.</li>
+              <li>If Android asks about devices nearby, allow it. OpenClose only connects to your computer.</li>
             </ol>
             <label>Computer address<input autoComplete="off" value={ip} placeholder="100.x.x.x" inputMode="decimal" onChange={e=>setIp(e.target.value)}/></label>
             <label>Pairing code<input type="password" autoComplete="off" spellCheck={false} autoCapitalize="none" value={code} placeholder="Eight groups of four" onChange={e=>setCode(e.target.value)}/></label>
             <button className="pill bright" disabled={locked || !ip || !code} onClick={pair}>{busy || "Connect"}</button>
           </>}
+          <h3>Look</h3>
+          <button className="row" role="switch" aria-checked={light} onClick={switchLook}>{light?<IMoon/>:<ISun/>}{light?"Switch to dark mode":"Switch to light mode"}</button>
           <ReaderSettings update={setReader}/>
           <h3>Dictation</h3>
           <p>Whisper runs in English on this phone. Hold for up to two minutes and release to send the transcript and any attached files. Slide up to cancel. Audio stays on your phone.</p>
@@ -431,7 +578,9 @@ function App() {
           <label>Thinking<select value={effort} onChange={e=>setEffort(e.target.value)}>
             {effortOptions}
           </select></label>
-          <p>Changes apply to your next message. Some models have a fixed thinking level.</p>
+          <p>The model is the one in use on your computer, and choosing another loads it there. If a reply is being written, that finishes first. Some models have a fixed thinking level.</p>
+          {selectedModel?.context!==undefined && <ContextLength key={selectedModel.id} id={selectedModel.id} saved={selectedModel.context}
+            disabled={locked || !online || !!picked} writing={Object.keys(feed).length>0} done={refresh} say={report}/>}
           <button className="row" aria-pressed={showThinking} onClick={()=>setShowThinking(!showThinking)}>
             <IBrain/>Show thinking in replies {showThinking && <ICheck/>}
           </button>
@@ -441,6 +590,17 @@ function App() {
             </select></label>
             <p>{permission==="yolo"?"The AI can run commands and edit selected projects without asking.":"Choose the project folders in the sidebar."}</p>
             <button className="row" onClick={()=>setPanel("projects")}><IFolder/>{names || "Select projects"}</button>
+            {data?.codingWeb===undefined ? <p>The AI can search the web while it codes. That switch is in Settings on your computer, under Coding.</p> : <>
+              <button className="row" disabled={locked || !online} aria-pressed={data.codingWeb} onClick={()=>void setCodingWeb(!data.codingWeb)}><IGlobe/>Search the web {data.codingWeb && <ICheck/>}</button>
+              <p>When enabled, the AI can look things up while it codes. Search engines see the words it searches for, which can include some from your project.</p>
+            </>}
+          </> : agent ? <>
+            <label>When it stops<select value={aim?"goal":"once"} onChange={e=>setAim(e.target.value==="goal")}>
+              {aimOptions}
+            </select></label>
+            <p>With a goal it keeps working by itself, and looks again later when it has to wait, until it is done or you stop it. Your computer has to stay on.</p>
+            <button className="row" onClick={()=>setPanel("contacts")}><IPeople/>Contacts</button>
+            <p>Gmail, web search and emailing contacts without asking are set in Settings on your computer, under Agent.</p>
           </> : <>
             <button className="row" aria-pressed={web} onClick={()=>setWeb(!web)}><IGlobe/>Search the web {web && <ICheck/>}</button>
             <p>When enabled, your computer can send queries to search engines and download pages and pictures from their sites.</p>
@@ -449,11 +609,12 @@ function App() {
         </div>}
       </aside>
     </div>}
-    {photo && <div className="photo" onClick={()=>zoom(undefined)}>
-      <div className="line"><button aria-label="Close picture"><IClose size={23}/></button>
-        <button aria-label="Save picture" onClick={e=>{e.stopPropagation();void call("save",photo);}}><IDownload size={23}/></button></div>
-      <img src={imageURL(photo.id)} alt={photo.caption||photo.name}/><p>{photo.caption}</p>
-    </div>}
+    {sure && ticked && <Box title={ticked.size===1?"Delete this chat?":`Delete ${ticked.size} chats?`} close={()=>setSure(false)}>
+      <p>{ticked.size===1?"It is":"They are"} deleted from your computer too, and can’t be brought back.{coding?" The project’s files stay as they are.":""}</p>
+      <div className="answers"><button className="pill" onClick={()=>setSure(false)}>Cancel</button>
+        <button className="pill bright" onClick={()=>void deleteTicked()}>Delete</button></div>
+    </Box>}
+    {photo && <ChatPhoto pic={photo} list={chatPictures([...msgs,live])} open={zoom} close={()=>zoom(undefined)}/>}
     {hint && <button role="status" className="toast" onClick={()=>report("")}>{hint}</button>}
   </main></Reader.Provider>;
 }

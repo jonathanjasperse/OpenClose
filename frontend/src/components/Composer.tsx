@@ -1,20 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent } from "react";
+import { AgentStrip } from "./Agent";
 import { Effort, Projects } from "./Coding";
+import { kindOf } from "../lib/mode";
 import { LoadOptions } from "./LoadOptions";
 import { useDictation } from "./Dictation";
-import type { Mode, Project, Settings, LibFile, ModelInfo, QueuedMessage } from "../lib/types";
+import type { Goal, Mode, Project, Settings, LibFile, ModelInfo, QueuedMessage, Skill } from "../lib/types";
 import { api, errText } from "../lib/api";
 import { size } from "../lib/format";
 import { Tip } from "./Glow";
 import { Menu } from "./Popover";
 import {
-  IArrowUp, ICheck, IChevron, IChip, IClock, IClose, IGlobe, IPaperclip, IPlus, IQueue, ISheet, IStop, fileClass, fileIcon,
+  IArrowUp, IBook, ICheck, IChevron, IChip, IClock, IClose, IGlobe, IPaperclip, IPlus, IQueue, ISheet, IStop, fileClass, fileIcon,
 } from "./Icons";
 
 export interface ComposerProps {
   chatId: string | null;
   mode: Mode;
   onMode: (m: Mode) => void;
+  /** What this agent chat was left on to do. */
+  goal?: Goal;
   projects: Project[];
   onAdded: (f: Project) => void;
   onRemoved: (id: string) => void;
@@ -28,6 +32,12 @@ export interface ComposerProps {
   pending: LibFile[];
   onRemovePending: (id: string) => void;
   onAddPending: (files: LibFile[]) => void;
+  /** The skills that work here, and the IDs of those chosen for this message. */
+  skills: Skill[];
+  chosen: string[];
+  onChoose: (ids: string[]) => void;
+  /** Opens the Skills page. */
+  onSkills: () => void;
   onSend: (text: string) => void;
   busy: boolean;
   onStop: () => void;
@@ -51,6 +61,8 @@ export interface ComposerProps {
   /** Messages written while the AI was answering; they send one by one. */
   queue: QueuedMessage[];
   onRemoveQueued: (id: string) => void;
+  /** Stops the answer being written and sends a waiting message instead. */
+  onSendNow: (id: string) => void;
   /** Open the scheduler with whatever is in the box. */
   onSchedule: (text: string) => void;
 }
@@ -61,7 +73,7 @@ export function Composer(p: ComposerProps) {
   const [modelMenu, setModelMenu] = useState<HTMLElement | null>(null);
   const [uploading, setUploading] = useState(0);
   const ta = useRef<HTMLTextAreaElement>(null);
-  const dictation = useDictation(ta, JSON.stringify([p.chatId, p.mode.coding, p.prefill?.n]), p.onDraft, p.onError);
+  const dictation = useDictation(ta, JSON.stringify([p.chatId, kindOf(p.mode), p.prefill?.n]), p.onDraft, p.onError);
 
   useEffect(() => {
     if (p.prefill) {
@@ -73,7 +85,11 @@ export function Composer(p: ComposerProps) {
     }
   }, [p.prefill?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { ta.current?.focus(); }, []);
+  useEffect(() => {
+    const el = ta.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length); // a chat that moved keeps what was written
+  }, []);
 
   useLayoutEffect(() => {
     const el = ta.current;
@@ -82,6 +98,7 @@ export function Composer(p: ComposerProps) {
     el.style.height = Math.min(el.scrollHeight, window.innerHeight * 0.38) + "px";
   }, [p.draft]);
 
+  const chosen = p.skills.filter((k) => p.chosen.includes(k.id));
   const installed = p.models.filter((m) => m.installed);
   const current = installed.find((m) => m.model.id === p.modelId) ?? installed[0];
   // While the AI is answering, sending adds the message to the queue instead.
@@ -152,6 +169,7 @@ export function Composer(p: ComposerProps) {
               <span className="qt">{q.text || `${q.attachments.length} file${q.attachments.length === 1 ? "" : "s"}`}</span>
               {q.text && q.attachments.length > 0 && <span className="qa">+{q.attachments.length} file{q.attachments.length === 1 ? "" : "s"}</span>}
               <span className="qn">{i === 0 ? "Sends next" : `In line · ${i + 1}`}</span>
+              <button className="qnow" onClick={() => p.onSendNow(q.id)} title="Stop this answer and send this message now">Send now</button>
               <button className="qx" onClick={() => p.onRemoveQueued(q.id)} aria-label="Remove from queue" title="Remove"><IClose size={12} /></button>
             </div>
           ))}
@@ -159,8 +177,18 @@ export function Composer(p: ComposerProps) {
       )}
       <div className={`composer ${p.dragging ? "dragging" : ""}`}>
         {p.mode.coding && <Projects p={p} />}
-        {(p.pending.length > 0 || uploading > 0 || (p.adding ?? 0) > 0) && (
+        {p.mode.agent && <AgentStrip p={p} />}
+        {(p.pending.length > 0 || uploading > 0 || (p.adding ?? 0) > 0 || chosen.length > 0) && (
           <div className="composer-atts">
+            {chosen.map((k) => (
+              <div className="composer-att" key={k.id}>
+                <div className="file-chip" title={k.when}>
+                  <span className="fi doc"><IBook size={17} /></span>
+                  <span className="nm"><div>{k.name}</div><div>Skill</div></span>
+                </div>
+                <button className="x" onClick={() => p.onChoose(p.chosen.filter((id) => id !== k.id))} aria-label={`Don't use ${k.name}`}><IClose size={11} /></button>
+              </div>
+            ))}
             {p.pending.map((f) => (
               <div className="composer-att" key={f.id}>
                 {f.kind === "image" ? (
@@ -199,6 +227,7 @@ export function Composer(p: ComposerProps) {
               ? "Download an AI model to start chatting"
               : p.busy ? "Write your next message — it sends when this answer is done"
               : p.mode.coding ? "Describe a change, ask about the code, or plan a feature"
+              : p.mode.agent ? (p.mode.goal && !p.goal ? "What should it work on until it's done?" : "What should the agent do? For example: find the March invoice and email it to Stefan")
               : p.sheet ? "Describe the spreadsheet you want, or attach one to change"
               : p.web ? "Ask anything — I'll search the web" : "Ask anything"
           }
@@ -214,23 +243,23 @@ export function Composer(p: ComposerProps) {
               <IPlus size={19} />
             </button>
           </Tip>
-          {!p.mode.coding && <><Tip tip={p.web
-            ? <><b>Web search is on</b>I'll search the web and cite every source I use. If you ask to see something, I can also find pictures online.</>
-            : <><b>Web search is off</b>Answers come only from what the AI already knows — nothing is looked up online. Click to turn it on.</>}>
-            <button className={`tool-btn ${p.web ? "on" : ""}`} onClick={() => p.onWeb(!p.web)} aria-pressed={p.web}>
-              <IGlobe size={16} /> Web search
+          <Tip tip={p.web
+            ? <><b>Web search is on</b>{p.mode.coding ? "The AI can look up how a library works or what an error means. It is told to keep your code out of its searches, and you see each one in the reply. Click to turn it off."
+              : "I'll search the web and cite every source I use. If you ask to see something, I can also find pictures online."}</>
+            : <><b>Web search is off</b>{p.mode.coding ? "The AI works from your project and what it already knows, and looks nothing up online." : p.mode.agent ? "The agent works with what is on this computer and looks nothing up online." : "Answers come only from what the AI already knows — nothing is looked up online."} Click to turn it on.</>}>
+            <button className={`tool-btn ${p.web ? "on" : ""}`} onClick={() => p.onWeb(!p.web)} aria-pressed={p.web} aria-label="Web search">
+              <IGlobe size={16} /> <span className="wide">Web search</span>
             </button>
           </Tip>
-          <Tip tip={<><b>Schedule a message</b>Send something later, or every day — like a morning news summary.</>}>
+          {!p.mode.coding && <Tip tip={<><b>Schedule a message</b>Send something later, or every day — like a morning news summary.</>}>
             <button className="tool-btn round" disabled={dictation.busy} onClick={() => p.onSchedule(p.draft)} aria-label="Schedule a message">
               <IClock size={17} />
             </button>
-          </Tip>
-          </>}
+          </Tip>}
           {p.sheet && (
             <Tip tip={<><b>Spreadsheet mode</b>Replies can create or edit real Excel files. Click to turn off.</>}>
               <button className="tool-btn sheet-on" onClick={() => p.onSheet(false)}>
-                <ISheet size={15} /> Spreadsheet <IClose size={13} />
+                <ISheet size={15} /> <span className="wide">Spreadsheet</span> <IClose size={13} />
               </button>
             </Tip>
           )}
@@ -282,25 +311,34 @@ export function Composer(p: ComposerProps) {
       )}
 
       {plusMenu && (
-        <Menu anchor={plusMenu} onClose={() => setPlusMenu(null)} above>
+        <Menu anchor={plusMenu} onClose={() => setPlusMenu(null)} above width={270}>
           <button onClick={pick}><IPaperclip size={16} /> Add photos & files</button>
-          {!p.mode.coding && <button onClick={() => { p.onSheet(!p.sheet); setPlusMenu(null); }}>
+          {!p.mode.coding && !p.mode.agent && <button onClick={() => { p.onSheet(!p.sheet); setPlusMenu(null); }}>
             <ISheet size={16} /> {p.sheet ? "Stop making spreadsheets" : "Create or edit a spreadsheet"}
           </button>}
+          <div className="sep" />
+          <div className="menu-title label">Use a skill</div>
+          {p.skills.length > 0 && <div className="menu-list">{p.skills.map((k) => {
+            const on = p.chosen.includes(k.id);
+            return <button key={k.id} title={k.when} aria-pressed={on} onClick={() => { p.onChoose(on ? p.chosen.filter((id) => id !== k.id) : [...p.chosen, k.id]); setPlusMenu(null); }}>
+              <IBook size={16} /><span className="grow">{k.name}</span>{on && <ICheck size={16} />}
+            </button>;
+          })}</div>}
+          <button onClick={() => { p.onSkills(); setPlusMenu(null); }}><IPlus size={16} /> {p.skills.length ? "Manage skills…" : "Make a skill…"}</button>
         </Menu>
       )}
       {modelMenu && (
         <Menu anchor={modelMenu} onClose={() => setModelMenu(null)} align="right" above width={300}>
           <div className="menu-title label">AI model</div>
-          {installed.map((m) => (
-            <button key={m.model.id} onClick={() => { p.onModel(m.model.id); setModelMenu(null); }}>
+          <div className="menu-list" ref={showChosen}>{installed.map((m) => (
+            <button key={m.model.id} aria-current={m.model.id === current?.model.id} onClick={() => { p.onModel(m.model.id); setModelMenu(null); }}>
               <span style={{ flex: 1 }}>
                 <div>{m.model.title}</div>
                 <div className="muted" style={{ fontSize: 12 }}>{m.model.custom ? "Your file" : m.model.maker} · {m.speedLabel}</div>
               </span>
               {m.model.id === current?.model.id && <ICheck size={16} />}
             </button>
-          ))}
+          ))}</div>
           <div className="sep" />
           <button onClick={() => { setAdvanced(true); setModelMenu(null); }}><IChip size={16} /> Advanced model settings…</button>
           <button onClick={() => { p.onManageModels(); setModelMenu(null); }}><IChip size={16} /> Get more models…</button>
@@ -308,6 +346,11 @@ export function Composer(p: ComposerProps) {
       )}
     </div>
   );
+}
+
+/** Scrolls a long list to the model in use, once the menu has its size. */
+function showChosen(list: HTMLDivElement | null) {
+  requestAnimationFrame(() => list?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" }));
 }
 
 function Ring({ pct }: { pct: number }) {

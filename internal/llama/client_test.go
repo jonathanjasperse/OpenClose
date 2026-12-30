@@ -37,6 +37,10 @@ func TestThinkingIsOptIn(t *testing.T) {
 				}
 				template, _ := body["chat_template_kwargs"].(map[string]any)
 				on, level := template["enable_thinking"], body["reasoning_effort"]
+				budget, limited := body["thinking_budget_tokens"]
+				if off := effort == "" || effort == "off"; limited != off || off && budget != 0.0 {
+					t.Errorf("only Off should limit thinking, and to nothing: got %v", budget)
+				}
 				switch effort {
 				case "", "off":
 					if on != false || level != nil {
@@ -127,7 +131,7 @@ func TestStreamToolCalls(t *testing.T) {
 	if _, err := s.Stream(context.Background(), Request{Messages: []Message{{Role: "user", Content: "news?"}}, Tools: []Tool{tool}, NoTools: true}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if tools, _ := got["tools"].([]any); len(tools) != 1 || got["tool_choice"] != "none" {
-		t.Fatalf("want the tools sent with tool_choice none, got tools %v, tool_choice %v", got["tools"], got["tool_choice"])
+	if tools, _ := got["tools"].([]any); len(tools) != 1 || got["tool_choice"] != "none" || got["prompt_hints"] != false {
+		t.Fatalf("want the tools sent with tool_choice none and no hints, got tools %v, tool_choice %v, prompt_hints %v", got["tools"], got["tool_choice"], got["prompt_hints"])
 	}
 }

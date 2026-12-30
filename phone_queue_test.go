@@ -29,9 +29,9 @@ func TestPhoneFollowUps(t *testing.T) {
 		}
 		return reply
 	}
-	a.chats.EnsureModel = func(ctx context.Context, _ string) (string, error) {
+	a.chats.EnsureModel = func(ctx context.Context, _ string, _ func()) (string, func(), error) {
 		<-ctx.Done()
-		return "", ctx.Err()
+		return "", nil, ctx.Err()
 	}
 	done := make(chan chat.Event, 4)
 	a.chats.Emit = func(e chat.Event) {

@@ -8,17 +8,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"openclose/internal/agent"
+	"openclose/internal/apps"
 	"openclose/internal/coding"
 	"openclose/internal/docs"
 	"openclose/internal/llama"
+	"openclose/internal/mail"
 	"openclose/internal/search"
 	"openclose/internal/sheets"
 	"openclose/internal/store"
@@ -42,11 +47,15 @@ type Event struct {
 	// shows what it prints.
 	Command string `json:"command,omitempty"`
 
+	Goal *store.Goal `json:"goal,omitempty"` // with a goal event; none when it was ended
+
 	Interrupted bool `json:"-"` // stop or failure pauses automatic follow-ups
 }
 
 type SendRequest struct {
 	Coding        bool     `json:"coding"`
+	Agent         bool     `json:"agent"`
+	Goal          bool     `json:"goal"` // keep working until it is reached (goals.go)
 	Folders       []string `json:"folders"`
 	Permission    string   `json:"permission"`
 	Effort        string   `json:"effort"`
@@ -57,6 +66,8 @@ type SendRequest struct {
 	SheetMode     bool     `json:"sheetMode"`
 	ModelID       string   `json:"modelId"`
 	Regenerate    bool     `json:"regenerate"`
+	SkillIDs      []string `json:"skillIds,omitempty"` // skills the user picked for this message
+	auto          bool     // the app goes on with a goal
 }
 
 type SendResult struct {
@@ -67,17 +78,20 @@ type SendResult struct {
 }
 
 type Service struct {
-	Store       *store.Store
-	LLM         *llama.Server
-	Search      *search.Engine
-	EnsureModel func(ctx context.Context, modelID string) (string, error)
+	Store  *store.Store
+	LLM    *llama.Server
+	Search *search.Engine
+	// EnsureModel loads the model a reply is written with and keeps it loaded
+	// until done is called. It calls waiting if other replies have to end first.
+	EnsureModel func(ctx context.Context, modelID string, waiting func()) (id string, done func(), err error)
 	Emit        func(Event)
 	Shell       coding.Shell // the user's own terminal, see coding.Session
 
 	mu        sync.Mutex
 	running   map[string]context.CancelFunc
-	lives     map[string]*coding.Live       // what each reply being written has open
+	lives     map[string]*coding.Live       // what each reply being written has open, and web apps kept from earlier ones
 	commands  map[string]*coding.CommandLog // what the AI ran in each chat since the app started
+	desks     map[string]*apps.Desk         // the apps each chat may use
 	approvals map[string]chan bool
 	sendMu    sync.Mutex
 	textMu    sync.Mutex
@@ -86,25 +100,67 @@ type Service struct {
 
 	// OnMemory hears what the AI saved to memory after a chat (memory.go).
 	OnMemory func(saved []string)
+	// OnSkill hears that the AI wrote, changed or suggested a skill (skills.go).
+	OnSkill func(store.SkillChange)
+	// OnContacts hears that the AI saved a contact, and OnGoalReply that the
+	// app had it write a reply by itself.
+	OnContacts  func()
+	OnGoalReply func(chatID string)
+	// Files finds files on this computer for agent mode, and TakeFile copies
+	// one into the library so a reply can show it.
+	Files    *agent.Finder
+	TakeFile func(path, name string) (store.File, error)
+	found    map[string][]string // the files each agent chat has spoken of
+	mailFrom func() string       // the connected Gmail, or ""
+	mailSend func(ctx context.Context, name string, m mail.Message) error
+	goals    goalClock
 	review   review
+	ahead    ahead
 }
 
 // readingBudget is how many tokens of extra material (web pages) fit into
 // about `seconds` of reading on this computer, within the model's memory.
 func (s *Service) readingBudget(nCtx int, seconds float64) int {
+	return max(1200, min(s.readIn(seconds), nCtx*28/100))
+}
+
+// readIn is about how many tokens the loaded model reads in that time.
+func (s *Service) readIn(seconds float64) int {
 	s.mu.Lock()
 	tps := s.promptTPS
 	s.mu.Unlock()
 	if tps <= 0 {
 		tps = 250 // unknown yet: assume a modest CPU
 	}
-	b := int(tps * seconds)
-	return max(1200, min(b, nCtx*28/100))
+	return int(tps * seconds)
+}
+
+// readSpeed remembers how fast the model read, if it read enough to tell.
+func (s *Service) readSpeed(res llama.Result) {
+	if res.PromptPerSec > 0 {
+		s.mu.Lock()
+		s.promptTPS = res.PromptPerSec
+		s.mu.Unlock()
+	}
+}
+
+// fileBudget is how many tokens of attached files go with a message: up to 45%
+// of what the model can keep in mind, as far as it can read that in about three
+// minutes. A slow computer still reads what fits in 45% of 32K.
+func (s *Service) fileBudget(nCtx int) int {
+	return min(nCtx*45/100, max(14700, s.readIn(180)))
+}
+
+// notesBudget is how many tokens of a chat are read to condense it. That may
+// take four minutes in all, so reading gets two and a half.
+func (s *Service) notesBudget(nCtx int) int {
+	return min(nCtx*55/100, max(4000, s.readIn(150)))
 }
 
 func New(st *store.Store, llm *llama.Server, se *search.Engine) *Service {
-	s := &Service{Store: st, LLM: llm, Search: se, running: map[string]context.CancelFunc{}, lives: map[string]*coding.Live{}, commands: map[string]*coding.CommandLog{}, images: map[string]string{}}
+	s := &Service{Store: st, LLM: llm, Search: se, running: map[string]context.CancelFunc{}, Files: &agent.Finder{}, lives: map[string]*coding.Live{}, commands: map[string]*coding.CommandLog{}, images: map[string]string{}}
 	s.review.ask = s.askModel
+	s.mailFrom, s.mailSend = mail.Connected, mail.Send
 	return s
 }
 
@@ -138,12 +194,76 @@ func (s *Service) WatchBrowser(chatID string, after int) coding.Screen {
 	return coding.Screen{}
 }
 
-// AIAddresses are the web apps the AI has running for that reply.
+// AIAddresses are the web apps the AI has running, those of this chat first.
 func (s *Service) AIAddresses(chatID string) []string {
-	if live := s.live(chatID); live != nil {
-		return live.Addresses()
+	var out []string
+	for _, live := range s.allLives() {
+		if live == s.live(chatID) {
+			out = append(live.Addresses(), out...)
+		} else {
+			out = append(out, live.Addresses()...)
+		}
 	}
-	return nil
+	return out
+}
+
+// StopApp stops the AI's web app at an address, whichever chat it is from.
+func (s *Service) StopApp(address string) bool {
+	for _, live := range s.allLives() {
+		if live.StopAt(address) {
+			return true
+		}
+	}
+	return false
+}
+
+// StopProjectApps stops the web apps kept from a project.
+func (s *Service) StopProjectApps(project string) {
+	for _, live := range s.allLives() {
+		live.StopProject(project)
+	}
+}
+
+// EndApps stops everything the AI has running in a chat, or in all with "".
+// What a reply being written has open goes when it ends.
+func (s *Service) EndApps(chatID string) {
+	s.mu.Lock()
+	if delete(s.desks, chatID); chatID == "" {
+		clear(s.desks)
+	}
+	var ending []*coding.Live
+	for id, live := range s.lives {
+		if chatID == "" || id == chatID {
+			ending = append(ending, live)
+			if s.running[id] == nil {
+				delete(s.lives, id)
+			}
+		}
+	}
+	s.mu.Unlock()
+	for _, live := range ending {
+		live.End()
+	}
+}
+
+func (s *Service) allLives() []*coding.Live {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Collect(maps.Values(s.lives))
+}
+
+// wake gives a reply what lasts while it is written, with the web apps that
+// earlier replies in the chat left running.
+func (s *Service) wake(chatID string) *coding.Live {
+	live := s.live(chatID)
+	if live == nil {
+		live = coding.NewLive()
+	}
+	live.Wake()
+	s.mu.Lock()
+	s.lives[chatID] = live
+	s.mu.Unlock()
+	return live
 }
 
 // Commands is what the AI ran in a chat, for the side panel. after is the
@@ -191,8 +311,10 @@ func (s *Service) Stop(chatID string) {
 }
 
 // StopAll interrupts every reply being written and waits (briefly) for them
-// to finish saving, so nothing is written to disk afterwards.
+// to finish saving, so nothing is written to disk afterwards. Goals rest
+// until StartGoals.
 func (s *Service) StopAll() {
+	s.holdGoals()
 	s.mu.Lock()
 	for _, c := range s.running {
 		c()
@@ -207,6 +329,8 @@ func (s *Service) StopAll() {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	s.EndApps("")
+	s.ahead.stop()
 	s.review.stop()
 }
 
@@ -235,7 +359,7 @@ func (s *Service) Send(req SendRequest) (SendResult, error) {
 		isNew = true
 	}
 
-	if !isNew && chat.Coding != req.Coding {
+	if !isNew && (chat.Coding != req.Coding || chat.Agent != req.Agent) || req.Coding && req.Agent {
 		return SendResult{}, errors.New("Start a new conversation to switch modes.")
 	}
 	if req.Coding {
@@ -251,6 +375,14 @@ func (s *Service) Send(req SendRequest) (SendResult, error) {
 		req.SheetMode = false
 		req.WebSearch = false
 	}
+	if req.Agent {
+		if req.Regenerate {
+			return SendResult{}, errors.New("Ask again in a new message. Trying again could send an email twice.")
+		}
+		chat.Agent = true
+		req.SheetMode = false
+		req.WebSearch = false // its own switch decides, in Settings
+	}
 	var user store.Message
 	if req.Regenerate {
 		for len(chat.Messages) > 0 && chat.Messages[len(chat.Messages)-1].Role == "assistant" {
@@ -263,11 +395,21 @@ func (s *Service) Send(req SendRequest) (SendResult, error) {
 		req.WebSearch = user.WebSearch
 		req.Text = user.Content
 	} else {
-		user = store.Message{ID: store.NewID(), Role: "user", Content: req.Text, WebSearch: req.WebSearch, Created: time.Now()}
+		user = store.Message{ID: store.NewID(), Role: "user", Content: req.Text, WebSearch: req.WebSearch, Created: time.Now(), Auto: req.auto}
+		// Only the first: a message that waited in line may carry a level the
+		// user has changed since.
+		if chat.Effort == "" {
+			chat.Effort = req.Effort
+		}
 		for _, id := range req.AttachmentIDs {
 			if f, ok := s.Store.GetFile(id); ok {
 				f.ChatID = chat.ID
 				user.Attachments = append(user.Attachments, f)
+			}
+		}
+		for _, k := range s.Store.ActiveSkills(chat.Coding) {
+			if slices.Contains(req.SkillIDs, k.ID) {
+				user.Skills = append(user.Skills, k.Name)
 			}
 		}
 		chat.Messages = append(chat.Messages, user)
@@ -282,6 +424,9 @@ func (s *Service) Send(req SendRequest) (SendResult, error) {
 	if err := s.Store.SaveChat(chat); err != nil {
 		return SendResult{}, err
 	}
+	if chat.Agent {
+		s.goalAsked(chat.ID, req)
+	}
 
 	asstID := store.NewID()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -290,6 +435,9 @@ func (s *Service) Send(req SendRequest) (SendResult, error) {
 	s.mu.Unlock()
 	s.review.pause() // a reply always comes before looking back
 	go s.run(ctx, chat.ID, user.ID, asstID, req, isNew)
+	if req.auto && s.OnGoalReply != nil {
+		s.OnGoalReply(chat.ID)
+	}
 	return SendResult{ChatID: chat.ID, UserMessage: user, AssistantID: asstID, IsNew: isNew}, nil
 }
 
@@ -323,7 +471,11 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	emit := func(e Event) { e.ChatID = chatID; e.MessageID = asstID; s.emit(e) }
 	started := time.Now()
 	status := func(t string) { s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "status", Text: t}) }
+	// Another reply may load another model once this one is done with its own.
+	letGo := func() {}
+	defer func() { letGo() }()
 	fail := func(err error) {
+		letGo()
 		msg := err.Error()
 		if errors.Is(err, context.Canceled) {
 			msg = ""
@@ -337,6 +489,9 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		m := store.Message{ID: asstID, Role: "assistant", Error: msg, Actions: actions, Created: time.Now()}
 		chat.Messages = append(chat.Messages, m)
 		_ = s.Store.SaveChat(chat)
+		if chat.Agent {
+			s.goalTurn(chatID, nil, msg == "", msg)
+		}
 		s.release(chatID)
 		s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "done", Message: &m, Interrupted: true})
 		if msg != "" {
@@ -347,11 +502,14 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	if s.LLM.Running() == "" || (req.ModelID != "" && s.LLM.Running() != req.ModelID) {
 		status("Getting the AI ready…")
 	}
-	modelID, err := s.EnsureModel(ctx, req.ModelID)
+	modelID, done, err := s.EnsureModel(ctx, req.ModelID, func() {
+		status("Waiting for another chat's reply to finish, because it uses a different model…")
+	})
 	if err != nil {
 		fail(err)
 		return
 	}
+	letGo = done
 	chat, err := s.Store.GetChat(chatID)
 	if err != nil {
 		fail(err)
@@ -383,7 +541,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 			chat.ActiveSheet = a.ID
 		}
 	}
-	if !chat.Coding && (req.SheetMode || hasSheet || wantsSheet(user.Content)) {
+	if !chat.Coding && !chat.Agent && (req.SheetMode || hasSheet || wantsSheet(user.Content)) {
 		chat.SheetMode = true
 	}
 
@@ -391,6 +549,16 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	// themselves whether to search and what to search for. Older models
 	// can't, so the app searches for them before they answer.
 	useTools := req.WebSearch && s.LLM.ToolCalls()
+	if chat.Agent && !s.LLM.ToolCalls() {
+		fail(errors.New("This model can't use tools, which agent mode needs. Choose another model."))
+		return
+	}
+	// Skills count as instructions, so a chat without a system prompt gets
+	// only the ones the user picks for a message.
+	var skills []store.Skill
+	if !settings.SystemPromptOff || chat.Coding || chat.Agent || chat.SheetMode {
+		skills = s.Store.ActiveSkills(chat.Coding)
+	}
 	if req.Regenerate {
 		saveToolLog(chatID, user.ID, nil) // forget the searches of the reply being redone
 	}
@@ -399,12 +567,20 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	var sources []search.Result
 	var queries []string
 	var trimmed []string // attached files too long to read in full
+	skill := &skillUse{s: s, coding: chat.Coding, asked: asksForSkill.MatchString(user.Content)}
+	var ag *agentRun // in agent mode
+	skill.ownWords = func() bool { return len(sources) == 0 && (ag == nil || !ag.outside) && onlyOwnWords(chat) }
+	goal, hasGoal := s.Store.Goal(chatID)
 	ctxFile := filepath.Join(store.ContextDir(chatID), user.ID+".txt")
 	sent, readErr := os.ReadFile(ctxFile)
 	if readErr != nil || !req.Regenerate {
-		docBudget := int(float64(nCtx) * 0.45 * 3.5) // characters
+		docBudget := s.fileBudget(nCtx) * 7 / 2 // characters
 		var b strings.Builder
-		b.WriteString(user.Content)
+		if user.Auto {
+			b.WriteString(goalNudge(goal, time.Now()))
+		} else {
+			b.WriteString(user.Content)
+		}
 		readDoc := false
 		for _, a := range user.Attachments {
 			switch a.Kind {
@@ -479,12 +655,42 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 				b.WriteString("\n\n" + sourcesPrompt(res))
 			}
 		}
+		if !settings.SystemPromptOff || chat.Coding || chat.Agent || chat.SheetMode {
+			b.WriteString(newDay(&chat, userIdx, time.Now()))
+		}
 		if chat.Coding {
 			b.WriteString(taskNote(chat.Messages[:userIdx]))
+			b.WriteString(appNote(chat.Messages[:userIdx], s.live(chatID).Running()))
+		}
+		if chat.Agent && !user.Auto {
+			b.WriteString(s.contactNote(user.Content))
+			if hasGoal && req.Goal {
+				b.WriteString(goalNote(goal, goal.Text == user.Content))
+			}
+		}
+		text, chosen := chosenSkills(user.Skills, s.Store.ActiveSkills(chat.Coding))
+		b.WriteString(text)
+		if s.LLM.ToolCalls() {
+			b.WriteString(newSkillList(&chat, userIdx, skills, nCtx))
+			if k := bestSkill(user.Content, skills); k != nil && len(chosen) == 0 && !skill.asked { // asked is about skills themselves
+				fmt.Fprintf(&b, "\n\n[Note from the app: the user's saved skill %s may be for this. If it is, call use_skill with that name first.]", k.Name)
+			}
+		} else if k := bestSkill(user.Content, skills); k != nil && len(chosen) == 0 {
+			b.WriteString("\n\n" + skillText(*k) + "\n[Note from the app: this is one of the user's saved skills. " + followSkill + "]")
+			chosen = append(chosen, *k)
+		}
+		for _, k := range chosen {
+			skill.note(k)
 		}
 		sent = []byte(b.String())
 		_ = os.MkdirAll(store.ContextDir(chatID), 0o755)
 		_ = os.WriteFile(ctxFile, sent, 0o644)
+	} else {
+		skill.used = slices.Clone(user.Skills) // they are in what was sent before
+		// The first skill may have come after that.
+		if chat.SkillList == "" {
+			chat.SkillList = skillList(skills, nCtx)
+		}
 	}
 	if ctx.Err() != nil {
 		fail(ctx.Err())
@@ -494,8 +700,18 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	// ---- Assemble the conversation, condensing older parts if needed.
 	var msgs []llama.Message
 	est := 0
+	var agentTools []llama.Tool
+	toolRoom := 0
+	if chat.Agent {
+		agentTools = s.agentTools(settings, hasGoal, skills, chat.SkillList)
+		toolRoom = toolsTokens(agentTools)
+	}
+	build := func(text string) {
+		msgs, est = s.buildMessages(chat, userIdx, text, settings)
+		est += toolRoom
+	}
 	if !chat.Coding {
-		msgs, est = s.buildMessages(chat, userIdx, string(sent), settings)
+		build(string(sent))
 	}
 	reserve := min(max(nCtx/4, 1024), 6144)
 	if !chat.Coding && est+reserve > nCtx*9/10 {
@@ -503,13 +719,13 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		if s.compact(ctx, &chat, userIdx) {
 			s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "compacted",
 				Text: "To keep things running smoothly, earlier messages were summarized."})
-			msgs, est = s.buildMessages(chat, userIdx, string(sent), settings)
+			build(string(sent))
 		}
 		if est+reserve > nCtx*9/10 { // a single message is still too big: trim it
 			over := (est + reserve - nCtx*9/10) * 35 / 10
 			if over < len(sent) {
 				trimmed := string(sent[:len(sent)-over]) + "\n[…the rest was too long to include]"
-				msgs, est = s.buildMessages(chat, userIdx, trimmed, settings)
+				build(trimmed)
 			}
 		}
 	}
@@ -536,32 +752,75 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	if useTools {
 		tools = []llama.Tool{webSearchTool, findImageTool}
 	}
+	skillCalls := 0
+	if s.LLM.ToolCalls() && !chat.Coding && (!settings.SystemPromptOff || chat.SheetMode || chat.Agent) {
+		if len(skills) > 0 && !chat.Agent {
+			tools = append(tools, coding.UseSkillTool(chat.SkillList))
+			skillCalls = maxSkillCalls
+		}
+		if !settings.NoAutoSkills && mentionsSkill(chat.Messages[:userIdx+1]) {
+			tools = append(tools, saveSkillTool)
+			skillCalls = maxSkillCalls
+		}
+	}
 	// Apps the AI starts, and the browser it looks at them with, last until
-	// this reply ends.
-	live := coding.NewLive()
+	// this reply ends. Web apps stay up after it, for the user.
+	live := s.wake(chatID)
 	live.Libraries = !settings.NoWebLibraries
 	if chat.Coding {
 		live.Commands = s.commandLog(chatID)
 	}
-	defer live.Close()
-	s.mu.Lock()
-	s.lives[chatID] = live
-	s.mu.Unlock()
 	defer func() {
+		if live.Rest() {
+			return
+		}
 		s.mu.Lock()
 		if s.lives[chatID] == live {
 			delete(s.lives, chatID)
 		}
 		s.mu.Unlock()
 	}()
-	// One tool result may fill about an eighth of what the model can hold.
-	session := coding.Session{Folders: req.Folders, Permission: req.Permission, Image: settings.SandboxImage, Chat: chatID, Reply: asstID,
-		Budget: max(6000, min(24000, nCtx*42/100)), Live: live, Vision: s.LLM.Vision(), Packages: !settings.NoPackageDownloads,
-		Plugins: settings.PluginTesting, SendShot: s.shotSaver(chatID), Shell: s.Shell}
+	session := s.codingSession(&chat, req, settings, len(skills) > 0, nCtx, live)
+	session.Reply = asstID
 	session.Approve = func(label, detail string, change *store.Change) bool {
-		return s.approve(ctx, chatID, asstID, label, detail, change)
+		return s.approve(ctx, chatID, asstID, label, detail, "Working on the project…", change)
 	}
-	maxRounds := maxSearches + maxImageSearches + 1
+	maxRounds := 1 + skillCalls
+	if useTools {
+		maxRounds += maxSearches + maxImageSearches
+	}
+	toolTokens, searches, pictureSearches, written := 0, 0, 0, 0
+	if session.UseSkill != nil {
+		session.UseSkill = skill.use
+	}
+	if session.SaveSkill != nil {
+		session.SaveSkill = skill.save
+	}
+	if session.UseApp != nil {
+		session.UseApp = func(ctx context.Context, c llama.ToolCall) (string, string) {
+			return s.useApp(ctx, chatID, asstID, c, live, session.Budget, session.Vision, "Working on the project…")
+		}
+	}
+	if session.Search != nil {
+		budget := session.Budget
+		session.Search = func(ctx context.Context, query string) string {
+			if s.Store.Settings().NoCodingSearch { // it may have been switched off meanwhile
+				return searchOff
+			}
+			if searches >= maxCodingSearches {
+				return fmt.Sprintf("You have already searched %d times in this reply. Go on with what you have found.", maxCodingSearches)
+			}
+			before := len(sources)
+			out, ran := s.webSearch(ctx, query, &sources, true, false, budget*10/35, nCtx, status)
+			if ran {
+				searches++
+			}
+			if len(sources) > before {
+				emit(Event{Type: "sources", Sources: storeSources(sources)})
+			}
+			return out
+		}
+	}
 	if chat.Coding {
 		if !s.LLM.ToolCalls() {
 			fl.close()
@@ -571,22 +830,46 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		tools = session.Tools()
 		maxRounds = maxCodingSteps
 	}
+	mostSearches, mostPictures := maxSearches, maxImageSearches
+	if chat.Agent {
+		ag = &agentRun{s: s, chat: chat, user: user, asstID: asstID, sent: string(sent), nCtx: nCtx, status: status, sources: &sources,
+			approve: func(label, detail, then string) bool { return s.approve(ctx, chatID, asstID, label, detail, then, nil) }}
+		tools = append(agentTools, tools...)
+		maxRounds = maxAgentSteps
+		if appsOn(settings) {
+			maxRounds = maxAppSteps
+		}
+		ag.app = func(c llama.ToolCall) (string, string) {
+			return s.useApp(ctx, chatID, asstID, c, live, max(2000, min(9000, nCtx*42/100)), session.Vision, "Working on it…")
+		}
+		mostSearches, mostPictures = maxAgentSearches, maxAgentSearches/2
+	}
+	steps := chat.Coding || chat.Agent // it works in many steps, with tools throughout
 	var toolLog []llama.Message
 	var res llama.Result
-	toolTokens, searches, pictureSearches, written := 0, 0, 0, 0
 	// Why the reply stopped before the model was done, if it then tried to
 	// carry on anyway: "limit", "stuck", or "unread" for a call the engine
 	// couldn't read. The call is hidden and a note says how to continue.
 	stuck, overran := false, ""
-	planning := 0 // steps spent only on the model's task list, which don't count
+	pushed, push := false, "" // said once to an agent that stopped too soon
+	planning := 0             // steps spent only on the model's task list, which don't count
+	if !chat.Coding {
+		s.ahead.stop()
+	}
 	for round := 0; ; round++ {
 		// Once the steps are used up it has to answer, so the tools can't be
-		// called any more. In coding mode they stay in the prompt, which a
+		// called any more. In coding and agent mode they stay in the prompt, which a
 		// last note tells it to answer, so the engine can reuse what it has
 		// already read of a long conversation.
 		offer := tools
 		last := round >= maxRounds
-		if last && !chat.Coding {
+		if chat.Agent && appsOn(settings) && nCtx*9/10-reserve/2-est-toolTokens < 3500 {
+			toolTokens = forgetLooks(toolLog)
+		}
+		if chat.Agent && round > 0 && nCtx*9/10-reserve/2-est-toolTokens < 500 {
+			last = true // no room left for what another tool would answer
+		}
+		if last && !steps {
 			offer = nil // it keeps asking to search: have it answer instead
 		}
 		if chat.Coding {
@@ -595,11 +878,28 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 				break
 			}
 			toolTokens = 0
+			if round == 0 {
+				waited := false
+				s.ahead.join(ctx, aheadKey(msgs, offer), func(pct int) {
+					waited = true
+					status(fmt.Sprintf("%s… %d%%", readingWhat, pct))
+				})
+				if waited {
+					status("")
+				}
+			}
 		}
 		send := append(msgs[:len(msgs):len(msgs)], toolLog...)
-		if last && chat.Coding {
+		if last && steps {
 			// Said last, as its own message, so the model can't miss it.
-			send = append(send, llama.Message{Role: "user", Content: finishNote})
+			finish := finishNote
+			if chat.Agent {
+				finish = agentFinish
+			}
+			send = append(send, llama.Message{Role: "user", Content: finish})
+		} else if push != "" {
+			send = append(send, llama.Message{Role: "user", Content: push})
+			push = ""
 		}
 		tagParser := &thinkTags{}
 		cutter := &callCut{steps: chat.Coding}
@@ -645,8 +945,8 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 			}
 		}
 		res, err = s.LLM.Stream(roundCtx, llama.Request{
-			Messages: send, Tools: offer, NoTools: last, Effort: req.Effort, SerialTools: chat.Coding,
-			MaxTokens: max(nCtx-est-toolTokens-64, 512), Temperature: tempFor(chat.SheetMode),
+			Messages: send, Tools: offer, NoTools: last, Effort: req.Effort, SerialTools: steps,
+			MaxTokens: max(nCtx-est-toolTokens-64, 512), Temperature: tempFor(chat),
 		}, func(d llama.Delta) {
 			if d.ToRead > 0 {
 				pct := int(d.Progress * 100)
@@ -699,22 +999,27 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 			thinkDur += thinkEnd.Sub(thinkStart)
 		}
 		written += res.CompletionTokens
-		if res.PromptPerSec > 0 {
-			s.mu.Lock()
-			s.promptTPS = res.PromptPerSec
-			s.mu.Unlock()
-		}
+		s.readSpeed(res)
 		if res.PromptTokens > 0 {
 			emit(Event{Type: "usage", Used: res.PromptTokens + res.CompletionTokens, Max: nCtx})
 		}
 		// Never honor a tool call if this turn didn't offer any tools.
 		if err != nil || last || len(offer) == 0 || len(res.ToolCalls) == 0 || res.FinishReason == "length" {
+			if ag != nil && err == nil && !last && !pushed && overran == "" && res.FinishReason != "length" {
+				if push = ag.goOn(content.String()[roundStart:]); push != "" {
+					pushed = true
+					text := content.String()[:roundStart]
+					content.Reset()
+					content.WriteString(text)
+					continue
+				}
+			}
 			break
 		}
 
-		if chat.Coding {
+		if steps {
 			if len(res.ToolCalls) > 8 {
-				err = errors.New("Too many actions at once. Ask for one change at a time.")
+				err = errors.New("Too many actions at once. Ask for one thing at a time.")
 				break
 			}
 			for i := range res.ToolCalls {
@@ -754,29 +1059,59 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 				}
 				emit(Event{Type: "action", Action: &action})
 				out = coding.Clip(action.Result, session.Budget)
+			case !slices.ContainsFunc(tools, func(t llama.Tool) bool { return t.Function.Name == call.Function.Name }):
+				// Never run one that wasn't offered: web search may be off.
+				names := make([]string, len(tools))
+				for i, t := range tools {
+					names[i] = t.Function.Name
+				}
+				out = fmt.Sprintf("There is no tool called %q. The tools are: %s.", call.Function.Name, strings.Join(names, ", "))
+			case ag != nil && ag.handles(call.Function.Name):
+				action := ag.call(ctx, call)
+				action.At = utf8.RuneCountInString(content.String())
+				actions = append(actions, action)
+				same := func(a store.Action) bool { return a.Label == action.Label && a.Result == action.Result }
+				if n := len(actions); n >= 3 && same(actions[n-2]) && same(actions[n-3]) {
+					maxRounds = round + 1
+					stuck = true
+				}
+				emit(Event{Type: "action", Action: &action})
+				out = action.Result
+			case call.Function.Name == useSkillTool.Function.Name:
+				name, _, _ := coding.SkillArgs(call)
+				status("Reading a skill…")
+				out = skill.use(name)
+			case call.Function.Name == saveSkillTool.Function.Name:
+				status("Saving a skill…")
+				out = skill.save(coding.SkillArgs(call))
 			case call.Function.Name == findImageTool.Function.Name:
-				if pictureSearches >= maxImageSearches {
+				if pictureSearches >= mostPictures {
 					out = "You have already shown pictures for this message. Answer now."
 					break
 				}
 				pictureSearches++
 				pics, note := s.findImages(ctx, chatID, toolQuery(call.Function.Arguments), status)
+				if ag != nil {
+					ag.did, ag.outside = true, true
+				}
 				for _, a := range pics {
 					a := a
 					actions = append(actions, a)
 					emit(Event{Type: "action", Action: &a})
 				}
 				out = note
-			case call.Function.Name != webSearchTool.Function.Name:
-				out = fmt.Sprintf("There is no tool called %q. The tools are web_search and find_image.", call.Function.Name)
-			case searches >= maxSearches:
-				out = fmt.Sprintf("You have already searched %d times for this message. Answer now with the results you have.", maxSearches)
+			case searches >= mostSearches:
+				out = fmt.Sprintf("You have already searched %d times for this message. Go on with the results you have.", mostSearches)
 			default:
 				q := toolQuery(call.Function.Arguments)
 				room := nCtx*9/10 - reserve - est - toolTokens
 				before := len(sources)
 				var ran bool
-				out, ran = s.webSearch(ctx, q, &sources, searches+1 >= maxSearches, room, nCtx, status)
+				out, ran = s.webSearch(ctx, q, &sources, false, searches+1 >= mostSearches, room, nCtx, status)
+				if ag != nil {
+					ag.did = true
+					ag.log = append(ag.log, out)
+				}
 				if ran {
 					searches++
 					queries = append(queries, q)
@@ -807,12 +1142,19 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 			maxRounds++
 		}
 		status("")
+		if ag != nil && ag.stands != "" && strings.TrimSpace(res.Content) != "" {
+			break // it said how the goal stands along with its last words
+		}
 		readingWhat = "Reading the web pages"
 		if chat.Coding {
 			readingWhat = "Reading project results"
+		} else if chat.Agent {
+			readingWhat = "Reading what it found"
+		} else if searches+pictureSearches == 0 {
+			readingWhat = "Reading the skill"
 		}
 	}
-	live.Close() // stop the apps now rather than after the reply is saved
+	live.Rest() // stop what it was using now rather than after the reply is saved
 	fl.close()
 	stopped := errors.Is(err, context.Canceled)
 	if err != nil && !stopped {
@@ -823,12 +1165,18 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	raw := content.String()
 	final := strings.TrimSpace(raw)
 	placeActions(actions, raw, final)
-	if len(sources) > 0 && final != "" {
+	if len(sources) > 0 && final != "" && !chat.Coding { // [1, 2] in a coding reply may be code
 		final = fixCitations(final, sources)
 	}
 	m := store.Message{
 		ID: asstID, Role: "assistant", Content: final, Actions: actions, Thinking: strings.TrimSpace(thinking.String()),
-		ModelID: modelID, Created: time.Now(), WebSearch: req.WebSearch, Sources: storeSources(sources),
+		ModelID: modelID, Created: time.Now(), WebSearch: req.WebSearch, Sources: storeSources(sources), Skills: skill.used,
+	}
+	if steps {
+		m.Sources = citedOnly(final, m.Sources)
+	}
+	if ag != nil {
+		m.Files = ag.files
 	}
 	if thinkDur > 0 {
 		m.ThinkingSec = thinkDur.Seconds()
@@ -880,6 +1228,10 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		saveToolLog(chatID, userID, toolLog)
 		s.Store.LookBackLater(chatID)
 	}
+	if ag != nil {
+		s.goalTurn(chatID, ag, stopped, "")
+	}
+	letGo()
 	s.release(chatID)
 	s.emit(Event{ChatID: chatID, MessageID: asstID, Type: "done", Message: &m, Interrupted: stopped, Used: chat.LastTokens, Max: nCtx})
 
@@ -899,6 +1251,8 @@ func (s *Service) reloadMerge(chatID string, mine store.Chat) (store.Chat, error
 	cur.Compactions = mine.Compactions
 	cur.SheetMode = mine.SheetMode
 	cur.ActiveSheet = mine.ActiveSheet
+	cur.SkillList, cur.SkillsAt, cur.SkillsSum = mine.SkillList, mine.SkillsAt, mine.SkillsSum
+	cur.Day, cur.DayAt, cur.DayTold, cur.CanSearch = mine.Day, mine.DayAt, mine.DayTold, mine.CanSearch
 	compacted := map[string]bool{}
 	for _, m := range mine.Messages {
 		if m.Compacted {
@@ -913,8 +1267,15 @@ func (s *Service) reloadMerge(chatID string, mine store.Chat) (store.Chat, error
 	return cur, nil
 }
 
-func tempFor(sheet bool) float64 {
-	if sheet {
+func tempFor(chat store.Chat) float64 {
+	if chat.Agent || chat.Coding {
+		// They work through tools, where being exact beats variety. For agents
+		// it was measured to help (see agentRules). For coding it made little
+		// difference with a 4 GB model: 5 of 9 small jobs came out right, and 4
+		// of 9 at the 0.7 of a chat.
+		return 0.3
+	}
+	if chat.SheetMode {
 		return 0.4
 	}
 	return 0.7
@@ -988,6 +1349,11 @@ func (s *Service) buildMessages(chat store.Chat, userIdx int, current string, st
 					est += toolMsgTokens(c)
 				}
 				said = withoutSteps(m.Content)
+			}
+			// An agent chat replays what its tools answered, unless a reply
+			// was stopped before it said anything.
+			if chat.Agent && strings.TrimSpace(m.Content) != "" {
+				older = nil
 			}
 			// Replies saved before calls written as text were hidden may
 			// still hold one. Don't show the model that as an example.

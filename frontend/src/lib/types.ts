@@ -9,7 +9,7 @@ export interface LibFile {
   size: number;
   created: string;
   chatId?: string;
-  origin: "uploaded" | "created";
+  origin: "uploaded" | "created" | "found";
   preview?: string;
   sheets?: number;
   rows?: number;
@@ -49,8 +49,12 @@ export interface SearchHit { path: string; line: number; column: number; text: s
 export interface SearchResults { hits: SearchHit[]; more: boolean }
 export interface EditorInfo { id: string; name: string; platform: string }
 export type Permission = "ask" | "read" | "yolo";
+export type ModeName = "chat" | "coding" | "agent";
 export interface Mode {
   coding: boolean;
+  agent?: boolean;
+  /** In agent mode: keep working by itself until the goal is reached. */
+  goal?: boolean;
   folders: string[];
   permission: Permission;
   effort: string;
@@ -95,10 +99,28 @@ export interface Message {
   created: string;
   compacted?: boolean;
   notice?: string;
+  /** Names of the skills the user chose for this message, or this reply used. */
+  skills?: string[];
+  /** The app wrote it, to go on with a goal. */
+  auto?: boolean;
 }
+
+/** What an agent chat was left on to do. */
+export interface Goal {
+  text: string;
+  state: "working" | "waiting" | "asking" | "paused" | "done";
+  /** When it looks again, while it waits. */
+  next: string;
+  /** Why it stopped. */
+  note?: string;
+}
+
+/** Someone the agent knows. The first address is the one used. */
+export interface Contact { id: string; name: string; emails: string[] | null; bio: string; auto?: boolean; created: string }
 
 export interface Chat {
   coding?: boolean;
+  agent?: boolean;
   folders?: string[];
   compactions?: number;
   lastLimit?: number;
@@ -113,10 +135,13 @@ export interface Chat {
   activeSheet?: string;
   sheetMode?: boolean;
   lastTokens?: number;
+  /** How hard the AI thinks in this chat, once that was chosen. */
+  effort?: string;
 }
 
 export interface ChatSummary {
   coding?: boolean;
+  agent?: boolean;
   id: string;
   title: string;
   updated: string;
@@ -132,6 +157,8 @@ export interface ChatFolder {
   name: string;
   /** Holds Coding mode chats, and shows only in Coding mode. */
   coding?: boolean;
+  /** The same for agent mode. */
+  agent?: boolean;
   created: string;
 }
 
@@ -151,6 +178,7 @@ export interface ModelOptions {
   mtp?: "" | "off";
   /** Unload after this long without use; -1 is never. */
   idleMinutes?: number;
+  engine?: "" | "llama" | "strata";
 }
 
 /** What a model runs with. Each setting has the same name as in ModelOptions. */
@@ -184,6 +212,29 @@ export interface ModelPlan {
   vram: number;
   ram: number;
   hasMTP: boolean;
+  /** What the model runs with, and what Auto picks. */
+  engine: "llama" | "strata";
+  autoEngine: "llama" | "strata";
+  /** Strata can run it here, so there is a choice. */
+  strata: boolean;
+  /** Auto leaves Strata out, because it couldn't start this model. */
+  gaveUp: boolean;
+}
+
+/** What a skill says: instructions for one kind of task. */
+export interface SkillText { name: string; when: string; text: string; auto?: boolean; saved: string }
+export interface Skill extends SkillText {
+  id: string;
+  /** Used in only one of the two, or in both when missing. */
+  for?: "chat" | "coding";
+  off?: boolean;
+  uses?: number;
+  /** The AI suggests it; it isn't used until the user accepts it. */
+  new?: boolean;
+  /** A change the AI suggests. */
+  draft?: SkillText;
+  /** Versions before this one, newest first. */
+  earlier?: SkillText[];
 }
 
 export interface Memory { id: string; text: string; auto?: boolean; created: string }
@@ -194,11 +245,69 @@ export interface Memories { chat: Memory[]; coding: Memory[] }
 export interface Site { url: string; title: string; ai: boolean; refuses: boolean }
 /** What the AI's browser shows. image is empty when it hasn't changed. */
 export interface BrowserScreen { open: boolean; url: string; image: string; n: number }
-export interface TerminalOutput { text: string; ended: boolean; code: number }
+export interface TerminalOutput {
+  text: string; ended: boolean; code: number;
+  /** Another window shows the terminal now. */
+  moved: boolean;
+}
+
+/** What a window of its own shows (see popout.go). */
+export type WindowKind = "chat" | "terminal" | "browser" | "commands";
+export interface WindowRequest {
+  kind: WindowKind;
+  chat: string;
+  title: string;
+  /** The page's own note of what was on screen, as JSON. */
+  state: string;
+  /** It was dragged out, to x and y on the screen. */
+  dropped: boolean; x: number; y: number;
+}
+export interface WindowInfo extends WindowRequest { platform: string }
+/** A window closed. state is empty when there is nothing to take back. */
+export interface WindowClosed { id: string; kind: WindowKind; chat: string; state: string }
+
+/** A chat on its way between windows. */
+export interface ChatState {
+  chatId: string;
+  mode?: Mode;
+  sheet?: boolean;
+  draft: string;
+  pending: LibFile[];
+  skills?: string[];
+  queue: QueuedMessage[];
+  live?: Live;
+  usage?: { used: number; max: number };
+  /** The user asked for it back, rather than just closing the window. */
+  back?: boolean;
+}
+/** A terminal on its way between windows. The shell itself stays put. */
+export interface TerminalState {
+  id: string; name: string; project: string;
+  /** What is on its screen, and how large that is. */
+  text: string; cols: number; rows: number;
+  /** The shell has ended. */
+  over: boolean;
+}
+/** What a separate window tells the main one. */
+export type ToMain =
+  | { run: { commands: string[]; project: string; chat: string } }
+  | { watch: string } | { page: string } | { printed: string } | { models: true } | { skills: true };
+/** What the main window tells the browser's and the AI terminal's. */
+export interface ToWindow { chatId?: string | null; working?: boolean; printed?: string[]; page?: string }
 
 export interface Settings {
   /** The AI may not add to the chat memory by itself. */
   noAutoMemory?: boolean;
+  /** The AI may not write or change skills by itself. */
+  noAutoSkills?: boolean;
+  /** The AI may not search the web while it codes. */
+  noCodingSearch?: boolean;
+  /** The AI may not search the web in agent mode. */
+  noAgentSearch?: boolean;
+  /** The agent may email people in the contacts without showing it first. */
+  mailContacts?: boolean;
+  /** "light", or empty for the dark look. */
+  theme?: string;
   /** The paired phone may see this computer's screen. */
   phoneScreen?: boolean;
   /** It may click and type on it too. */
@@ -210,6 +319,8 @@ export interface Settings {
   noPackageDownloads?: boolean;
   /** The AI may load the audio plugins it builds in REAPER. Off unless turned on. */
   pluginTesting?: boolean;
+  /** The AI may use the user's own apps, each once they allow it in a chat. */
+  appControl?: boolean;
   modelOptions?: Record<string, ModelOptions>;
   defaultModel: string;
   webSearch: boolean;
@@ -232,6 +343,8 @@ export interface CatalogModel {
   vision: boolean;
   thinks: boolean;
   license: string;
+  /** What to know before using it, if its license isn't free for everyone. */
+  terms?: string;
   /** What is downloaded: the model ("model", in pieces if it is big), its
    *  picture reader ("vision") and MTP file ("draft"), each from a
    *  Hugging Face repo. A model file the user added has no repo. */
@@ -255,11 +368,15 @@ export interface ModelInfo {
   speed: number;
   speedLabel: string;
   note: string;
+  /** The pick for everyday chats, and the one for coding and research. */
   recommended: boolean;
+  forCoding: boolean;
   usesGpu: boolean;
   enoughDisk: boolean;
   downloading: boolean;
   isDefault: boolean;
+  /** Bytes to download for the faster engine, if it helps here and isn't installed. */
+  strata?: number;
 }
 
 export interface GPU { name: string; vendor: string; vram: number; discrete: boolean; }
@@ -286,6 +403,10 @@ export interface EngineState {
   hint?: string;
   nCtx: number;
   vision: boolean;
+  /** The model that loads once the replies being written are done. */
+  next?: string;
+  /** "strata" when that runs the model instead of llama.cpp. */
+  engine?: string;
 }
 
 export interface Bootstrap {
@@ -320,7 +441,9 @@ export interface ChatEvent {
   requestId?: string;
   chatId: string;
   messageId: string;
-  type: "approval" | "resolved" | "progress" | "usage" | "action" | "status" | "sources" | "thinking" | "content" | "done" | "error" | "title" | "compacted";
+  type: "approval" | "resolved" | "progress" | "usage" | "action" | "status" | "sources" | "thinking" | "content" | "done" | "error" | "title" | "compacted" | "drive" | "goal";
+  /** With a goal event: how it stands now, or nothing when it ended. */
+  goal?: Goal;
   text?: string;
   sources?: Source[];
   message?: Message;
@@ -379,6 +502,8 @@ export interface ScheduledTask {
   chatId?: string;
   webSearch: boolean;
   sheetMode: boolean;
+  /** Sent in agent mode. */
+  agent?: boolean;
   modelId?: string;
   repeat: Repeat;
   next: string;
@@ -397,6 +522,8 @@ export interface QueuedMessage {
   attachments: LibFile[];
   web: boolean;
   sheet: boolean;
+  /** IDs of the skills chosen for it. */
+  skills?: string[];
 }
 
 /** What "Delete my data" would remove. */
@@ -420,10 +547,12 @@ export interface ToolDoc { name: string; group: string; what: string; when: stri
 /** What the Docs section in Settings shows, read from the code that uses it. */
 export interface AppDocs {
   chatTools: ToolDoc[];
+  agentTools: ToolDoc[];
   codingTools: ToolDoc[];
-  prompts: { chat: string; sheets: string; finish: string; attachments: string };
+  prompts: { chat: string; agent: string; sheets: string; finish: string; attachments: string };
   codingPrompt: string;
   promptOff: boolean;
   maxSearches: number;
   maxSteps: number;
+  maxAgentSteps: number;
 }

@@ -52,8 +52,8 @@ function useCommands(chatId: string | null, looking: boolean, working: boolean):
         have.current = { chat: chatId, n: news.n, list };
       }
       setShown((s) => (s.chat === chatId && s.list === have.current.list ? s : { chat: chatId, list: have.current.list }));
-      // An app is closed just after the reply ends, so look until it is.
-      if (working || have.current.list.some((c) => c.state === "running")) timer = window.setTimeout(look, 250);
+      // A web app can go on after the reply, so look now and then.
+      if (working || have.current.list.some((c) => c.state === "running")) timer = window.setTimeout(look, working ? 250 : 1000);
     };
     look();
     return () => { on = false; clearTimeout(timer); };

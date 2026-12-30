@@ -90,6 +90,9 @@ func Browse(dir string) (Choices, error) {
 	return c, nil
 }
 
+// Choosable says whether the paired user's picker may offer this folder.
+func Choosable(dir string) error { return checkChoice(dir) }
+
 func Pick(dir string) (Folder, error) {
 	if err := checkChoice(dir); err != nil {
 		return Folder{}, err

@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -55,7 +56,13 @@ type session struct {
 	held   []byte
 	ended  bool // no more output will come
 	code   int
-	closed bool // the user closed it
+	closed bool   // the user closed it
+	reader string // who shows it now, see Attach
+
+	// Since the user pressed Ctrl+C, see settle.
+	stopped bool
+	after   []byte    // the end of what was printed since
+	printed time.Time // and when
 }
 
 // Output is what a terminal printed since the last time it was asked.
@@ -63,6 +70,7 @@ type Output struct {
 	Text  string `json:"text"`
 	Ended bool   `json:"ended"` // the shell has ended, and this is the last of it
 	Code  int    `json:"code"`
+	Moved bool   `json:"moved"` // another window shows the terminal now
 }
 
 // Open starts a shell in dir. id is the caller's name for it.
@@ -113,6 +121,11 @@ func (t *session) pump() {
 		if !t.closed {
 			t.held = append(t.held, buf[:n]...)
 		}
+		if t.stopped && n > 0 {
+			t.after = append(t.after, buf[:n]...)
+			t.after = t.after[max(0, len(t.after)-1024):]
+			t.printed = time.Now()
+		}
 		t.more.Broadcast()
 		t.mu.Unlock()
 		if err != nil {
@@ -133,16 +146,34 @@ func (s *Set) get(id string) *session {
 	return s.open[id]
 }
 
+// Attach makes reader the one that gets what the terminal prints. A Read that
+// waits for another reader ends with Moved, and nothing printed is lost when
+// a terminal moves to another window.
+func (s *Set) Attach(id, reader string) error {
+	t := s.get(id)
+	if t == nil {
+		return errGone
+	}
+	t.mu.Lock()
+	t.reader = reader
+	t.more.Broadcast()
+	t.mu.Unlock()
+	return nil
+}
+
 // Read waits until the terminal prints something or ends, and gives it.
-func (s *Set) Read(id string) (Output, error) {
+func (s *Set) Read(id, reader string) (Output, error) {
 	t := s.get(id)
 	if t == nil {
 		return Output{}, errGone
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for whole(t.held) == 0 && !t.ended && !t.closed {
+	for whole(t.held) == 0 && !t.ended && !t.closed && t.reader == reader {
 		t.more.Wait()
+	}
+	if t.reader != reader && !t.closed {
+		return Output{Moved: true}, nil
 	}
 	n := whole(t.held)
 	if t.ended || t.closed {
@@ -175,6 +206,11 @@ func (s *Set) Write(id, text string) error {
 	t := s.get(id)
 	if t == nil {
 		return errGone
+	}
+	if strings.Contains(text, "\x03") {
+		t.mu.Lock()
+		t.stopped, t.after = true, nil
+		t.mu.Unlock()
 	}
 	if _, err := io.WriteString(t.con, text); err != nil {
 		return errGone

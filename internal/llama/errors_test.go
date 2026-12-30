@@ -28,6 +28,19 @@ func TestNewerModelIsExplainedAndNotRetried(t *testing.T) {
 	}
 }
 
+func TestDamagedAndMissingFilesAreExplained(t *testing.T) {
+	for line, want := range map[string]string{
+		"0.38 E llama_model_load: error loading model: tensor 'token_embd.weight' data is not within the file bounds, model is corrupted or incomplete": "damaged or only partly there",
+		"0.26 E gguf_init_from_reader: failed to read header":                                          "damaged or only partly there",
+		"0.25 E gguf_init_from_file: failed to open GGUF file 'D:/x.gguf' (No such file or directory)": "moved, renamed or deleted",
+	} {
+		var known plainError
+		if err := logOf(line, "0.38 E srv  server_run_i: exiting due to model loading error").lastError(); !errors.As(err, &known) || !known.final || !strings.Contains(known.msg, want) {
+			t.Errorf("%s\ngot %v", line, err)
+		}
+	}
+}
+
 func TestMemoryAndOtherFailures(t *testing.T) {
 	var known plainError
 	err := logOf("0.01 E ggml_backend: failed to allocate buffer of size 9000 MiB").lastError()

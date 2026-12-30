@@ -97,8 +97,11 @@ func TestPlanModel(t *testing.T) {
 	if p.Use.Context != 65536 || p.Use.KeyBits != 32 || p.Use.Threads != 1 || p.Use.IdleMinutes != -1 {
 		t.Errorf("%+v", p.Use)
 	}
-	if p.Auto.Context == 65536 || p.Auto.KeyBits == 32 || p.Auto.Threads != auto.Use.Threads || p.Auto.IdleMinutes < 15 {
+	if p.Auto.KeyBits == 32 || p.Auto.Threads != auto.Use.Threads || p.Auto.IdleMinutes < 15 {
 		t.Errorf("%+v", p.Auto)
+	}
+	if short := a.PlanModel(m.ID, store.ModelOptions{Context: 4096}); short.Use.Context != 4096 || short.Auto.Context != auto.Use.Context {
+		t.Errorf("Auto should say what it would pick instead of 4096: %+v", short)
 	}
 	if p.Use.Memory <= auto.Use.Memory {
 		t.Errorf("a longer and more precise conversation should take more memory: %d and %d", p.Use.Memory, auto.Use.Memory)

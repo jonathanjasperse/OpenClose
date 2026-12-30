@@ -24,6 +24,7 @@ type Task struct {
 	ChatID     string    `json:"chatId,omitempty"` // post into this chat; empty = a new chat each time
 	WebSearch  bool      `json:"webSearch"`
 	SheetMode  bool      `json:"sheetMode"`
+	Agent      bool      `json:"agent,omitempty"` // for a chat in agent mode
 	ModelID    string    `json:"modelId,omitempty"`
 	Repeat     string    `json:"repeat"` // once, daily, weekdays, weekly
 	Next       time.Time `json:"next"`

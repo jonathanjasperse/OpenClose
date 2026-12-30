@@ -117,3 +117,22 @@ func exists(p string) bool {
 
 // Exists reports whether a path exists.
 func Exists(p string) bool { return exists(p) }
+
+// Within reports whether inner is outer or inside it. It compares folders as
+// the system sees them, so letter case and links don't matter.
+func Within(inner, outer string) bool {
+	o, err := os.Stat(outer)
+	if err != nil {
+		return false
+	}
+	for d := inner; ; {
+		if info, err := os.Stat(d); err == nil && os.SameFile(info, o) {
+			return true
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return false
+		}
+		d = parent
+	}
+}

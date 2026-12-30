@@ -7,8 +7,8 @@ import {main} from '../models';
 import {llama} from '../models';
 import {schedule} from '../models';
 import {phone} from '../models';
-import {terminal} from '../models';
 import {chat} from '../models';
+import {terminal} from '../models';
 import {sheets} from '../models';
 
 export function AddCustomModel():Promise<catalog.Model>;
@@ -16,6 +16,10 @@ export function AddCustomModel():Promise<catalog.Model>;
 export function AddMemory(arg1:boolean,arg2:string):Promise<store.Memories>;
 
 export function AddProject():Promise<coding.Folder>;
+
+export function AnswerSkill(arg1:string,arg2:boolean):Promise<Array<store.Skill>>;
+
+export function AttachTerminal(arg1:string,arg2:string):Promise<void>;
 
 export function Bootstrap():Promise<main.Bootstrap>;
 
@@ -31,9 +35,15 @@ export function ChatFolders():Promise<Array<store.ChatFolder>>;
 
 export function CheckSite(arg1:string):Promise<coding.Site>;
 
+export function ChooseDriveFolder():Promise<main.DriveStatus>;
+
 export function CloseTerminal(arg1:string):Promise<void>;
 
-export function CreateChatFolder(arg1:string,arg2:boolean):Promise<store.ChatFolder>;
+export function ConnectGmail(arg1:string,arg2:string):Promise<string>;
+
+export function Contacts():Promise<Array<store.Contact>>;
+
+export function CreateChatFolder(arg1:string,arg2:string):Promise<store.ChatFolder>;
 
 export function DataUsage():Promise<store.Usage>;
 
@@ -43,29 +53,51 @@ export function DeleteChat(arg1:string):Promise<void>;
 
 export function DeleteChatFolder(arg1:string):Promise<void>;
 
+export function DeleteContact(arg1:string):Promise<Array<store.Contact>>;
+
 export function DeleteFile(arg1:string):Promise<void>;
 
 export function DeleteModel(arg1:string):Promise<void>;
 
 export function DeleteSchedule(arg1:string):Promise<void>;
 
+export function DeleteSkill(arg1:string):Promise<Array<store.Skill>>;
+
+export function DisconnectGmail():Promise<void>;
+
 export function DownloadHelper(arg1:string,arg2:string):Promise<void>;
 
 export function DownloadModel(arg1:string):Promise<void>;
 
+export function DownloadStrata(arg1:string):Promise<void>;
+
+export function DraftSkill(arg1:string,arg2:string,arg3:string,arg4:string):Promise<store.SkillText>;
+
+export function DriveStatus():Promise<main.DriveStatus>;
+
 export function EditMemory(arg1:string,arg2:string):Promise<store.Memories>;
 
+export function EndGoal(arg1:string):Promise<void>;
+
 export function EngineState():Promise<llama.State>;
+
+export function ForgetDriveFolder():Promise<main.DriveStatus>;
 
 export function ForgetMemory(arg1:string):Promise<store.Memories>;
 
 export function ForgetPhone():Promise<void>;
+
+export function FrontWindow(arg1:string):Promise<void>;
 
 export function GetChat(arg1:string):Promise<store.Chat>;
 
 export function GetDocs():Promise<main.AppDocs>;
 
 export function GetSettings():Promise<store.Settings>;
+
+export function Gmail():Promise<string>;
+
+export function Goals():Promise<Record<string, store.Goal>>;
 
 export function ImportData(arg1:string,arg2:string):Promise<store.File>;
 
@@ -87,6 +119,8 @@ export function MoveChatToFolder(arg1:string,arg2:string):Promise<void>;
 
 export function OpenDataFolder():Promise<void>;
 
+export function OpenDriveFolder():Promise<void>;
+
 export function OpenEditor(arg1:string):Promise<void>;
 
 export function OpenFile(arg1:string):Promise<void>;
@@ -97,7 +131,11 @@ export function OpenTerminal(arg1:string,arg2:string,arg3:number,arg4:number):Pr
 
 export function OpenURL(arg1:string):Promise<void>;
 
+export function OpenWindow(arg1:main.WindowRequest):Promise<string>;
+
 export function PairPhone():Promise<phone.Status>;
+
+export function PauseGoal(arg1:string):Promise<void>;
 
 export function PhoneStatus():Promise<phone.Status>;
 
@@ -113,7 +151,9 @@ export function Projects():Promise<Array<coding.Folder>>;
 
 export function RanCommands(arg1:string):Promise<Record<string, number>>;
 
-export function ReadTerminal(arg1:string):Promise<terminal.Output>;
+export function ReadAhead(arg1:chat.SendRequest):Promise<void>;
+
+export function ReadTerminal(arg1:string,arg2:string):Promise<terminal.Output>;
 
 export function Recommendation():Promise<Array<main.ModelInfo>>;
 
@@ -127,11 +167,15 @@ export function ResizeTerminal(arg1:string,arg2:number,arg3:number):Promise<void
 
 export function ResolveAction(arg1:string,arg2:boolean):Promise<boolean>;
 
+export function ResumeGoal(arg1:string):Promise<void>;
+
 export function RevealFile(arg1:string):Promise<void>;
 
 export function RunInTerminal(arg1:string,arg2:string,arg3:Array<string>):Promise<boolean>;
 
 export function RunScheduleNow(arg1:string):Promise<void>;
+
+export function SaveContact(arg1:store.Contact):Promise<Array<store.Contact>>;
 
 export function SaveFileAs(arg1:string):Promise<string>;
 
@@ -139,7 +183,11 @@ export function SaveSchedule(arg1:schedule.Task):Promise<schedule.Task>;
 
 export function SaveSettings(arg1:store.Settings):Promise<store.Settings>;
 
+export function SaveSkill(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string):Promise<Array<store.Skill>>;
+
 export function Send(arg1:chat.SendRequest):Promise<chat.SendResult>;
+
+export function SetChatEffort(arg1:string,arg2:string):Promise<void>;
 
 export function SetDefaultModel(arg1:string):Promise<store.Settings>;
 
@@ -149,7 +197,15 @@ export function SetWebSearch(arg1:boolean):Promise<void>;
 
 export function SheetPreview(arg1:string):Promise<Array<sheets.Grid>>;
 
+export function Skills():Promise<Array<store.Skill>>;
+
 export function Stop(arg1:string):Promise<void>;
+
+export function StopSite(arg1:string):Promise<boolean>;
+
+export function SwitchSkill(arg1:string,arg2:boolean):Promise<Array<store.Skill>>;
+
+export function TellWindow(arg1:string,arg2:string):Promise<void>;
 
 export function TranscribePrompt(arg1:string,arg2:string):Promise<string>;
 

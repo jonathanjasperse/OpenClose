@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { chatPictures, useTurn, type ChatPicture } from "../lib/pictures";
 import { ICheck, IChevron } from "./Icons";
 
 /** A small floating menu anchored to an element, or opened at a point such
@@ -13,18 +14,22 @@ export function Menu({
   align?: "left" | "right"; above?: boolean; width?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
 
   useLayoutEffect(() => {
     if ((!anchor && !at) || !ref.current) return;
     const a = at ? { left: at.x, right: at.x, top: at.y, bottom: at.y - 6 } : anchor!.getBoundingClientRect();
     const m = ref.current.getBoundingClientRect();
-    let left = align === "right" ? a.right - m.width : a.left;
-    let top = above ? a.top - m.height - 6 : a.bottom + 6;
-    if (top + m.height > window.innerHeight - 8) top = a.top - m.height - 6;
-    if (top < 8) top = 8;
-    left = Math.max(8, Math.min(left, window.innerWidth - m.width - 8));
-    setPos({ top, left });
+    // Open on the side asked for if it fits there, or else where there is more
+    // room. A list too long for that side scrolls, so none of it is ever out
+    // of reach and it never covers the button it came from.
+    const height = ref.current.scrollHeight + 2; // with its border, before any limit
+    const over = a.top - 14, under = window.innerHeight - a.bottom - 14;
+    const up = above ? height <= over || over >= under : height > under && over > under;
+    const maxHeight = Math.max(120, up ? over : under), shown = Math.min(height, maxHeight);
+    const top = Math.max(8, Math.min(up ? a.top - shown - 6 : a.bottom + 6, window.innerHeight - shown - 8));
+    const left = Math.max(8, Math.min(align === "right" ? a.right - m.width : a.left, window.innerWidth - m.width - 8));
+    setPos({ top, left, maxHeight });
   }, [anchor, at, align, above]);
 
   useEffect(() => {
@@ -47,7 +52,7 @@ export function Menu({
     <div
       ref={ref}
       className="menu"
-      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width, visibility: pos ? "visible" : "hidden" }}
+      style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, maxHeight: pos?.maxHeight, width, visibility: pos ? "visible" : "hidden" }}
       onClick={(e) => e.stopPropagation()}
     >
       {children}
@@ -154,12 +159,67 @@ export function Toasts({ items, onDismiss }: { items: Toast[]; onDismiss: (id: n
   );
 }
 
-/** Full-screen image viewer. */
-export function Lightbox({ src, onClose }: { src: string; onClose: () => void }) {
+const none: ChatPicture[] = [];
+const fileURL = (id: string) => `/files/${id}`;
+
+/** Full-screen image viewer. From a picture in a chat, the buttons at the
+ *  sides, the arrow keys and a swipe lead to the chat's other pictures. */
+export function Lightbox({ src, messages, onOpen, onClose }: {
+  src: string; messages?: Parameters<typeof chatPictures>[0]; onOpen: (src: string) => void; onClose: () => void;
+}) {
+  const list = messages ? chatPictures(messages) : none;
+  const { at, turn } = useTurn(list, src.slice(fileURL("").length), fileURL, (p) => onOpen(fileURL(p.id)));
+  const [slide, setSlide] = useState(0);
+  const from = useRef<{ x: number; y: number }>(undefined);
+  const moved = useRef(false); // the click after a swipe doesn't close it
+  const wheel = useRef({ far: 0, time: 0, done: false });
+  const several = at >= 0 && list.length > 1;
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
-  return createPortal(<div className="lightbox" onClick={onClose}><img src={src} alt="" /></div>, document.body);
+  const lift = (e: PointerEvent) => {
+    if (!from.current) return;
+    from.current = undefined;
+    setSlide(0);
+    if (e.type === "pointerup" && Math.abs(slide) > 70) turn(slide < 0 ? 1 : -1)?.();
+  };
+  const side = (by: 1 | -1) => {
+    const go = turn(by);
+    // At either end the button stays and does nothing, so that one click too
+    // many doesn't close the picture.
+    return <button className={`turn ${by < 0 ? "last" : "next"}`} aria-label={by < 0 ? "Previous picture" : "Next picture"} aria-disabled={!go}
+      onClick={(e) => { e.stopPropagation(); go?.(); }}><IChevron size={24} /></button>;
+  };
+  return createPortal(<div className={`lightbox ${several ? "several" : ""}`} role="dialog" aria-modal="true" aria-label="Picture"
+    onClick={() => { if (!moved.current) onClose(); }}
+    onPointerDown={(e) => {
+      moved.current = false;
+      if (!several || !e.isPrimary || e.button !== 0 || (e.target as Element).closest("button")) return;
+      from.current = { x: e.clientX, y: e.clientY };
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }}
+    onPointerMove={(e) => {
+      if (!from.current || !e.isPrimary) return;
+      const by = e.clientX - from.current.x;
+      if (Math.hypot(by, e.clientY - from.current.y) > 9) moved.current = true;
+      if (moved.current) setSlide(turn(by < 0 ? 1 : -1) ? by : by / 4);
+    }}
+    onPointerUp={lift} onPointerCancel={lift}
+    onWheel={(e) => {
+      // Two fingers sideways on a touchpad. One swipe goes one picture on,
+      // however long the page would have kept rolling.
+      const w = wheel.current;
+      if (e.timeStamp - w.time > 180) { w.far = 0; w.done = false; }
+      w.time = e.timeStamp;
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      w.far += e.deltaX;
+      if (w.done || Math.abs(w.far) < 60) return;
+      w.done = true;
+      turn(w.far > 0 ? 1 : -1)?.();
+    }}>
+    <img src={src} alt={list[at]?.caption || list[at]?.name || ""} draggable={false} style={slide ? { transform: `translateX(${slide}px)` } : undefined} />
+    {several && <>{side(-1)}{side(1)}<span className="count" aria-live="polite">{at + 1} of {list.length}</span></>}
+  </div>, document.body);
 }

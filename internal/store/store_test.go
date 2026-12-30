@@ -151,8 +151,8 @@ func TestChatsCanBeFiledInFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	work, _ := s.CreateChatFolder("  Work   stuff ", false)
-	home, _ := s.CreateChatFolder("", false)
+	work, _ := s.CreateChatFolder("  Work   stuff ", "chat")
+	home, _ := s.CreateChatFolder("", "chat")
 	if work.Name != "Work stuff" || home.Name != "New folder" {
 		t.Fatalf("names: %q %q", work.Name, home.Name)
 	}
@@ -205,8 +205,8 @@ func TestFoldersBelongToOneMode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	chats, _ := s.CreateChatFolder("Notes", false)
-	projects, _ := s.CreateChatFolder("Projects", true)
+	chats, _ := s.CreateChatFolder("Notes", "chat")
+	projects, _ := s.CreateChatFolder("Projects", "coding")
 	if chats.Coding || !projects.Coding {
 		t.Fatalf("modes: %+v %+v", chats, projects)
 	}

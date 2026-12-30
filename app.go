@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -20,8 +22,10 @@ import (
 	"openclose/internal/dictation"
 	"openclose/internal/docs"
 	"openclose/internal/download"
+	"openclose/internal/drive"
 	"openclose/internal/hardware"
 	"openclose/internal/llama"
+	"openclose/internal/mail"
 	"openclose/internal/paths"
 	"openclose/internal/phone"
 	"openclose/internal/procutil"
@@ -30,6 +34,7 @@ import (
 	"openclose/internal/search"
 	"openclose/internal/sheets"
 	"openclose/internal/store"
+	"openclose/internal/strata"
 	"openclose/internal/terminal"
 )
 
@@ -53,18 +58,21 @@ type App struct {
 	watching  watching     // the phone is looking at this screen
 	hands     screen.Hands // and using its mouse and keyboard
 	terminals terminal.Set // the user's own, in the side panel (panel.go)
+	drive     *drive.Drive // the user's files for the phone (phone_drive.go)
+	windows   windowSet    // chats, terminals and the browser in windows of their own (popout.go)
 }
 
 func NewApp() *App {
 	st := store.Open()
 	llm := llama.NewServer()
 	se := search.New()
-	a := &App{store: st, llm: llm, search: se, downloads: download.NewManager()}
+	a := &App{store: st, llm: llm, search: se, downloads: download.NewManager(), drive: drive.Open()}
 	se.CustomURL = func() string { return st.Settings().SearchURL }
 	a.chats = chat.New(st, llm, se)
-	a.chats.EnsureModel = a.ensureModel
+	a.chats.EnsureModel = a.useModel
 	a.chats.Shell = userShell()
 	a.sched = schedule.New(a.runScheduled)
+	a.agentReady()
 	return a
 }
 
@@ -72,32 +80,39 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.chats.Emit = func(e chat.Event) {
 		a.events.Publish(e)
-		wr.EventsEmit(ctx, "chat", e)
+		a.emit("chat", e)
 		if e.Type == "done" {
 			a.phoneFinished(e)
 		}
 	}
-	a.chats.OnMemory = func(saved []string) { wr.EventsEmit(ctx, "memory", saved) }
+	a.chats.OnMemory = func(saved []string) { a.emit("memory", saved) }
+	a.chats.OnSkill = func(c store.SkillChange) { a.skillsChanged(&c) }
 	a.chats.LookBackSoon() // chats that ended just before the app was closed
 	a.phone.Restore(ctx, a.phoneAPI())
-	a.llm.OnState = func(s llama.State) { wr.EventsEmit(ctx, "engine", s) }
-	a.downloads.OnEvent = func(p download.Progress) { wr.EventsEmit(ctx, "download", p) }
-	a.sched.OnChange = func(t []schedule.Task) { wr.EventsEmit(ctx, "schedules", t) }
+	a.llm.OnState = func(s llama.State) {
+		a.emit("engine", s)
+		a.phoneRefresh()
+	}
+	a.downloads.OnEvent = func(p download.Progress) { a.emit("download", p) }
+	a.sched.OnChange = func(t []schedule.Task) { a.emit("schedules", t) }
 	a.sched.OnRun = func(t schedule.Task, chatID string, err error) {
 		ev := map[string]any{"title": t.Title, "chatId": chatID}
 		if err != nil {
 			ev["error"] = err.Error()
 		}
-		wr.EventsEmit(ctx, "schedule-run", ev)
+		a.emit("schedule-run", ev)
 	}
 	a.sched.Start()
+	a.chats.StartGoals()
 	go hardware.Detect() // warm the cache for the welcome screen
+	go func() { a.drive.Tidy(); drive.TidySmall() }()
 	if a.store.Settings().WebSearch {
 		a.search.Warm()
 	}
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.windows.closeAll()
 	_ = a.phone.Close(false)
 	a.hands.LetGo()
 	a.waiting.clear()
@@ -128,6 +143,9 @@ type ModelInfo struct {
 	catalog.Fit
 	Downloading bool `json:"downloading"`
 	IsDefault   bool `json:"isDefault"`
+	// Strata is how much there is to download for the faster engine, if it
+	// helps with this model on this computer and isn't installed yet.
+	Strata int64 `json:"strata,omitempty"`
 }
 
 func (a *App) Bootstrap() Bootstrap {
@@ -147,7 +165,18 @@ func (a *App) Bootstrap() Bootstrap {
 }
 
 func (a *App) wrap(f catalog.Fit) ModelInfo {
-	return ModelInfo{Fit: f, Downloading: a.downloads.Active(f.Model.ID), IsDefault: a.store.Settings().DefaultModel == f.Model.ID}
+	return ModelInfo{Fit: f, Downloading: a.downloads.Active(f.Model.ID), IsDefault: a.store.Settings().DefaultModel == f.Model.ID,
+		Strata: strataSize(f.Model)}
+}
+
+// strataSize is how much there is to download for Strata, or 0 if it wouldn't
+// help with this model here or is installed already.
+func strataSize(m catalog.Model) int64 {
+	if strata.Installed() {
+		return 0
+	}
+	size, _ := strata.Fit(hardware.Detect(), m)
+	return size
 }
 
 // ListModels returns every model with how well it suits this computer.
@@ -175,16 +204,24 @@ func (a *App) DownloadModel(id string) error {
 	if !ok || m.Custom {
 		return errors.New("unknown model")
 	}
-	hw := hardware.Detect()
-	if hw.DiskFree > 0 && hw.DiskFree < uint64(m.TotalSize())+512<<20 {
-		return fmt.Errorf("there isn't enough free disk space (this needs %.1f GB)", float64(m.TotalSize())/1e9)
+	if err := enoughDisk(m.TotalSize()); err != nil {
+		return err
 	}
 	var items []download.Item
 	for _, f := range m.Files {
 		items = append(items, download.Item{URL: f.URL(), Dest: m.PathOf(f), Size: f.Size})
 	}
+	// Where Strata helps it comes along, if there is room for it as well.
+	if size := strataSize(m); size > 0 && enoughDisk(m.TotalSize()+size) == nil {
+		items = append(items, strata.Package(id))
+	}
 	return a.downloads.Start(id, items, func(err error) {
 		if err == nil {
+			// Without Strata the model runs with llama.cpp, so a failure here
+			// is nothing to report. The Models page offers it again.
+			if strata.Downloaded(id) {
+				_ = strata.Install(id)
+			}
 			hardware.Refresh()
 			a.store.UpdateSettings(func(s *store.Settings) {
 				if s.DefaultModel == "" {
@@ -192,11 +229,57 @@ func (a *App) DownloadModel(id string) error {
 				}
 			})
 		}
-		wr.EventsEmit(a.ctx, "models", a.ListModels())
+		a.emit("models", a.ListModels())
 	})
 }
 
+func enoughDisk(size int64) error {
+	if hw := hardware.Detect(); hw.DiskFree > 0 && hw.DiskFree < uint64(size)+512<<20 {
+		return fmt.Errorf("there isn't enough free disk space (this needs %.1f GB)", float64(size)/1e9)
+	}
+	return nil
+}
+
 func (a *App) CancelDownload(id string) { a.downloads.Cancel(id) }
+
+// DownloadStrata adds the faster engine for a model that is here already. It
+// downloads Strata itself; Strata then fetches the part made for this
+// computer's graphics card when the model first starts with it.
+func (a *App) DownloadStrata(id string) error {
+	m, ok := catalog.Get(id)
+	size := strataSize(m)
+	if !ok || !m.Installed() || size == 0 {
+		return errors.New("there's nothing to download for this model")
+	}
+	if err := enoughDisk(size); err != nil {
+		return err
+	}
+	it := strata.Package(id)
+	it.Extra = false // it is all that was asked for
+	return a.downloads.Start(id, []download.Item{it}, func(err error) {
+		if err == nil {
+			if err = strata.Install(id); err != nil {
+				a.downloads.OnEvent(download.Progress{ID: id, State: "error", Error: err.Error()})
+			} else {
+				a.loadAgain(id)
+			}
+		}
+		a.emit("models", a.ListModels())
+	})
+}
+
+// loadAgain starts a model that is loaded again, because something was added
+// for it, as soon as no reply is being written, so none is cut off.
+func (a *App) loadAgain(id string) {
+	go func() {
+		for a.chats.Writing() {
+			time.Sleep(2 * time.Second)
+		}
+		if a.llm.Running() == id {
+			a.PrepareModel(id)
+		}
+	}()
+}
 
 // DownloadHelper downloads a file that helps a model file the user added:
 // the picture reader ("vision") that lets it see pictures, or the MTP
@@ -210,25 +293,16 @@ func (a *App) DownloadHelper(id, role string) error {
 		return errors.New("there's nothing to download for this model file")
 	}
 	f := m.Offer(role).File
-	if hw := hardware.Detect(); hw.DiskFree > 0 && hw.DiskFree < uint64(f.Size)+512<<20 {
-		return fmt.Errorf("there isn't enough free disk space (this needs %.1f GB)", float64(f.Size)/1e9)
+	if err := enoughDisk(f.Size); err != nil {
+		return err
 	}
 	items := []download.Item{{URL: f.URL(), Dest: filepath.Join(catalog.HelperDir(id), filepath.Base(f.Path)), Size: f.Size}}
 	return a.downloads.Start(id, items, func(err error) {
 		if err == nil {
 			hardware.Refresh()
-			// A model that is loaded starts again with the new file as soon
-			// as no reply is being written, so none is cut off.
-			go func() {
-				for a.chats.Writing() {
-					time.Sleep(2 * time.Second)
-				}
-				if a.llm.Running() == id {
-					_, _ = a.ensureModel(context.Background(), id)
-				}
-			}()
+			a.loadAgain(id)
 		}
-		wr.EventsEmit(a.ctx, "models", a.ListModels())
+		a.emit("models", a.ListModels())
 	})
 }
 
@@ -250,6 +324,9 @@ func (a *App) DeleteModel(id string) error {
 	} else if err := os.RemoveAll(m.Dir()); err != nil {
 		return err
 	}
+	if err := tidyStrata(id); err != nil {
+		return err
+	}
 	a.store.UpdateSettings(func(s *store.Settings) {
 		if s.DefaultModel == id {
 			s.DefaultModel = ""
@@ -259,8 +336,19 @@ func (a *App) DeleteModel(id string) error {
 		}
 	})
 	hardware.Refresh()
-	wr.EventsEmit(a.ctx, "models", a.ListModels())
+	a.emit("models", a.ListModels())
 	return nil
+}
+
+// tidyStrata deletes what Strata made for a model that was removed, and Strata
+// itself once no model is left that it helps with.
+func tidyStrata(id string) error {
+	for _, m := range append(catalog.Customs(), catalog.All...) {
+		if _, fits := strata.Fit(hardware.Detect(), m); fits && m.Installed() {
+			return strata.RemoveModel(id)
+		}
+	}
+	return strata.Remove()
 }
 
 // AddCustomModel lets the user pick a model file they already have on their
@@ -279,40 +367,57 @@ func (a *App) AddCustomModel() (*catalog.Model, error) {
 		return nil, err
 	}
 	a.store.UpdateSettings(func(s *store.Settings) { s.DefaultModel = m.ID })
-	wr.EventsEmit(a.ctx, "models", a.ListModels())
+	a.emit("models", a.ListModels())
 	a.PrepareModel(m.ID)
 	return &m, nil
 }
 
 func (a *App) SetDefaultModel(id string) store.Settings {
-	return a.store.UpdateSettings(func(s *store.Settings) { s.DefaultModel = id })
+	s := a.store.UpdateSettings(func(s *store.Settings) { s.DefaultModel = id })
+	a.emit("settings", s)
+	a.phoneRefresh()
+	return s
 }
 
-// PrepareModel loads a model in the background so the first reply is quick.
+// PrepareModel loads the model the user chose in the background, so the next
+// reply is quick. Replies being written with another model finish first.
 func (a *App) PrepareModel(id string) {
-	go func() { _, _ = a.ensureModel(context.Background(), id) }()
+	if _, launch, err := a.launchFor(id); err == nil {
+		go func() { _ = a.llm.Prepare(context.Background(), launch) }()
+	}
 }
 
 func (a *App) UnloadModel() { a.llm.Stop() }
 
 func (a *App) EngineState() llama.State { return a.llm.State() }
 
-// ensureModel loads the chosen (or default) model with automatic tuning.
-func (a *App) ensureModel(ctx context.Context, id string) (string, error) {
+// useModel loads the chosen (or default) model for a reply, and keeps it
+// loaded until done is called.
+func (a *App) useModel(ctx context.Context, id string, waiting func()) (string, func(), error) {
+	id, launch, err := a.launchFor(id)
+	if err != nil {
+		return "", nil, err
+	}
+	done, err := a.llm.Use(ctx, launch, waiting)
+	return id, done, err
+}
+
+// launchFor tunes the chosen (or default) model for this computer.
+func (a *App) launchFor(id string) (string, llama.Launch, error) {
 	if id == "" {
 		id = a.store.Settings().DefaultModel
 	}
 	m, ok := catalog.Get(id)
 	if !ok || !m.Installed() {
 		if m, ok = catalog.BestInstalled(); !ok {
-			return "", errors.New("No AI model is installed yet. Choose one on the Models page to get started.")
+			return "", llama.Launch{}, errors.New("No AI model is installed yet. Choose one on the Models page to get started.")
 		}
 	}
 	opts := a.store.Settings().Models[m.ID]
 	if err := validateOptions(opts); err != nil {
-		return "", err
+		return "", llama.Launch{}, err
 	}
-	return m.ID, a.llm.Ensure(ctx, llama.Plan(hardware.Detect(), m, choices(opts)))
+	return m.ID, llama.Plan(hardware.Detect(), m, choices(opts)), nil
 }
 
 // ---------------------------------------------------------------- chats
@@ -326,7 +431,9 @@ func (a *App) DeleteChat(id string) error {
 	defer a.waiting.mu.Unlock()
 	delete(a.waiting.chats, id)
 	a.chats.Stop(id)
+	a.chats.EndApps(id)
 	a.chats.ForgetCommands(id)
+	a.windows.closeChats(id)
 	return a.store.DeleteChat(id)
 }
 
@@ -336,7 +443,12 @@ func (a *App) RenameChat(id, title string) error {
 		return err
 	}
 	c.Title = strings.TrimSpace(title)
-	return a.store.SaveChat(c)
+	if err := a.store.SaveChat(c); err != nil {
+		return err
+	}
+	// Its own window, if it has one, shows the name too.
+	a.events.Publish(chat.Event{ChatID: id, Type: "title", Title: c.Title})
+	return nil
 }
 
 func (a *App) PinChat(id string, pinned bool) error {
@@ -348,13 +460,30 @@ func (a *App) PinChat(id string, pinned bool) error {
 	return a.store.SaveChat(c)
 }
 
+// SetChatEffort changes how hard the AI thinks in a chat. The chat keeps it,
+// on the computer and on the phone, until the user chooses another.
+func (a *App) SetChatEffort(id, effort string) error {
+	if !validEffort(effort) {
+		return errors.New("Choose a thinking level.")
+	}
+	if err := a.store.SetEffort(id, effort); err != nil {
+		return errors.New("The thinking level couldn't be saved. Open the chat again and try once more.")
+	}
+	a.events.Publish(chat.Event{ChatID: id, Type: "refresh"}) // for the phone
+	return nil
+}
+
+func validEffort(effort string) bool {
+	return slices.Contains([]string{"auto", "off", "low", "medium", "high"}, effort)
+}
+
 // ChatFolders lists the folders chats can be filed in.
 func (a *App) ChatFolders() []store.ChatFolder { return a.store.ChatFolders() }
 
-// CreateChatFolder makes a folder for Chat mode, or for Coding mode when
-// coding is true. Each mode shows only its own folders.
-func (a *App) CreateChatFolder(name string, coding bool) (store.ChatFolder, error) {
-	return a.store.CreateChatFolder(name, coding)
+// CreateChatFolder makes a folder for the chats of a mode: chat, coding or
+// agent. Each mode shows only its own folders.
+func (a *App) CreateChatFolder(name, mode string) (store.ChatFolder, error) {
+	return a.store.CreateChatFolder(name, mode)
 }
 
 func (a *App) RenameChatFolder(id, name string) error { return a.store.RenameChatFolder(id, name) }
@@ -369,6 +498,10 @@ func (a *App) MoveChatToFolder(chatID, folderID string) error {
 }
 
 func (a *App) Send(req chat.SendRequest) (chat.SendResult, error) { return a.chats.Send(req) }
+
+// ReadAhead has the engine read a coding chat while the user is typing in it,
+// so that the reply starts sooner.
+func (a *App) ReadAhead(req chat.SendRequest) { a.chats.ReadAhead(req) }
 
 func (a *App) Stop(chatID string) { a.chats.Stop(chatID) }
 
@@ -401,9 +534,12 @@ func (a *App) runScheduled(t schedule.Task) (string, error) {
 			chatID = ""
 		}
 	}
-	res, err := a.chats.Send(chat.SendRequest{
-		ChatID: chatID, Text: t.Prompt, WebSearch: t.WebSearch, SheetMode: t.SheetMode, ModelID: t.ModelID,
-	})
+	q := chat.SendRequest{ChatID: chatID, Text: t.Prompt, WebSearch: t.WebSearch, SheetMode: t.SheetMode, ModelID: t.ModelID, Agent: t.Agent}
+	if g, ok := a.store.Goal(chatID); ok && q.Agent {
+		q.Goal, q.Effort = g.State != store.GoalDone, g.Effort // the goal it is on goes on
+	}
+	q.Effort = cmp.Or(a.store.Effort(chatID), q.Effort)
+	res, err := a.chats.Send(q)
 	if err != nil {
 		return "", err
 	}
@@ -412,15 +548,17 @@ func (a *App) runScheduled(t schedule.Task) (string, error) {
 
 // ---------------------------------------------------------------- files
 
+var filesDialog = wr.OpenDialogOptions{
+	Title: "Add photos & files",
+	Filters: []wr.FileFilter{
+		{DisplayName: "Photos, documents & spreadsheets", Pattern: "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.pdf;*.docx;*.pptx;*.odt;*.txt;*.md;*.rtf;*.html;*.htm;*.csv;*.tsv;*.xlsx;*.xlsm;*.json;*.xml"},
+		{DisplayName: "All files", Pattern: "*.*"},
+	},
+}
+
 // PickFiles opens the system file picker and imports the chosen files.
 func (a *App) PickFiles() ([]store.File, error) {
-	sel, err := wr.OpenMultipleFilesDialog(a.ctx, wr.OpenDialogOptions{
-		Title: "Add photos & files",
-		Filters: []wr.FileFilter{
-			{DisplayName: "Photos, documents & spreadsheets", Pattern: "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.pdf;*.docx;*.pptx;*.odt;*.txt;*.md;*.rtf;*.html;*.htm;*.csv;*.tsv;*.xlsx;*.xlsm;*.json;*.xml"},
-			{DisplayName: "All files", Pattern: "*.*"},
-		},
-	})
+	sel, err := wr.OpenMultipleFilesDialog(a.ctx, filesDialog)
 	if err != nil || len(sel) == 0 {
 		return nil, err
 	}
@@ -444,7 +582,7 @@ func (a *App) ImportFiles(list []string) ([]store.File, error) {
 	}
 	if len(problems) > 0 {
 		// Some files worked: attach those, and still tell the user about the rest.
-		wr.EventsEmit(a.ctx, "notice", "Couldn't add:\n"+strings.Join(problems, "\n"))
+		a.emit("notice", "Couldn't add:\n"+strings.Join(problems, "\n"))
 	}
 	return out, nil
 }
@@ -597,8 +735,12 @@ func (a *App) SaveFileAs(id string) (string, error) {
 	if !ok {
 		return "", errors.New("file not found")
 	}
+	return saveCopy(a.ctx, f)
+}
+
+func saveCopy(ctx context.Context, f store.File) (string, error) {
 	home, _ := os.UserHomeDir()
-	dst, err := wr.SaveFileDialog(a.ctx, wr.SaveDialogOptions{
+	dst, err := wr.SaveFileDialog(ctx, wr.SaveDialogOptions{
 		Title: "Save a copy", DefaultFilename: f.Name, DefaultDirectory: filepath.Join(home, "Documents"),
 	})
 	if err != nil || dst == "" {
@@ -633,7 +775,8 @@ func validateOptions(o store.ModelOptions) error {
 			return errors.New("Choose a cache size from the list.")
 		}
 	}
-	if o.GPU != "" && o.GPU != "on" && o.GPU != "off" || o.MTP != "" && o.MTP != "off" {
+	if o.GPU != "" && o.GPU != "on" && o.GPU != "off" || o.MTP != "" && o.MTP != "off" ||
+		o.Engine != "" && o.Engine != "llama" && o.Engine != strata.Name {
 		return errors.New("Choose On, Off or Auto from the list.")
 	}
 	for _, n := range []struct{ value, least, most int }{
@@ -651,7 +794,7 @@ func choices(o store.ModelOptions) llama.Choices {
 	return llama.Choices{
 		Context: o.Context, KeyBits: o.KeyBits, ValueBits: o.ValueBits,
 		Threads: o.Threads, BatchThreads: o.BatchThreads, Batch: o.Batch,
-		CacheMB: o.CacheMB, GPU: o.GPU, MTP: o.MTP, IdleMinutes: o.IdleMinutes,
+		CacheMB: o.CacheMB, GPU: o.GPU, MTP: o.MTP, IdleMinutes: o.IdleMinutes, Engine: o.Engine,
 	}
 }
 
@@ -664,8 +807,16 @@ type ModelPlan struct {
 	Threads int    `json:"threads"` // most threads this computer has
 	Card    string `json:"card"`    // its graphics card, if it has one
 	VRAM    int64  `json:"vram"`    // that card's own memory
-	HasMTP  bool   `json:"hasMTP"`  // the model has an MTP file
+	HasMTP  bool   `json:"hasMTP"`  // the model has an MTP layer or a draft
 	RAM     int64  `json:"ram"`
+
+	// Engine is what the model runs with, "llama" or "strata", and AutoEngine
+	// what Auto picks. Strata says whether there is a choice, and GaveUp that
+	// Auto leaves Strata out because it couldn't start this model.
+	Engine     string `json:"engine"`
+	AutoEngine string `json:"autoEngine"`
+	Strata     bool   `json:"strata"`
+	GaveUp     bool   `json:"gaveUp"`
 }
 
 // maxContext is the longest context length the app offers for any model.
@@ -677,7 +828,7 @@ func (a *App) PlanModel(id string, o store.ModelOptions) ModelPlan {
 	hw := hardware.Detect()
 	m, _ := catalog.Get(id)
 	d := llama.Describe(m)
-	p := ModelPlan{Max: maxContext, Use: llama.Tune(hw, d, choices(o)), Threads: hw.Threads, HasMTP: d.Draft > 0, RAM: int64(hw.RAM)}
+	p := ModelPlan{Max: maxContext, Use: llama.Tune(hw, d, choices(o)), Threads: hw.Threads, HasMTP: d.Draft > 0 || d.MTP, RAM: int64(hw.RAM)}
 	if d.Context > 0 {
 		p.Max = min(max(d.Context, 4096), maxContext)
 	}
@@ -686,11 +837,24 @@ func (a *App) PlanModel(id string, o store.ModelOptions) ModelPlan {
 	} else if hw.UnifiedMemory && len(hw.GPUs) > 0 {
 		p.Card = hw.GPUs[0].Name
 	}
+	engine := func(c llama.Choices) string { return cmp.Or(llama.EngineFor(hw, m, c), "llama") }
+	_, fits := strata.Fit(hw, m)
+	p.Strata = fits && strata.Installed()
+	p.GaveUp = p.Strata && strata.GaveUp(id)
+	p.Engine = engine(choices(o))
+	c := choices(o)
+	c.Engine = ""
+	p.AutoEngine = engine(c)
+	tune := llama.Tune
+	if p.Engine == strata.Name {
+		tune = llama.WithStrata
+		p.Use, p.HasMTP = tune(hw, d, choices(o)), true
+	}
 	// Take back one choice at a time to see what Auto would do instead.
 	auto := func(clear func(*llama.Choices)) llama.Tuning {
 		c := choices(o)
 		clear(&c)
-		return llama.Tune(hw, d, c)
+		return tune(hw, d, c)
 	}
 	p.Auto = llama.Tuning{
 		Context:      auto(func(c *llama.Choices) { c.Context = 0 }).Context,
@@ -730,12 +894,13 @@ func (a *App) SaveSettings(s store.Settings) (store.Settings, error) {
 	if !s.PhoneControl {
 		a.hands.LetGo()
 	}
+	a.emit("settings", s)
 	return s, nil
 }
 
 // SetWebSearch remembers the web toggle and warms up search when turned on.
 func (a *App) SetWebSearch(on bool) {
-	a.store.UpdateSettings(func(s *store.Settings) { s.WebSearch = on })
+	a.emit("settings", a.store.UpdateSettings(func(s *store.Settings) { s.WebSearch = on }))
 	if on {
 		a.search.Warm()
 	}
@@ -764,21 +929,31 @@ func (a *App) DataUsage() store.Usage { return a.store.Usage() }
 // DeleteAllData permanently deletes every chat, file, scheduled message, log
 // and the personal details in Settings. AI models are never touched, and
 // neither are the user's own files: OpenClose works on copies of them, and
-// coding mode's project folders lose only their link and undo history.
+// coding mode's project folders lose only their link and undo history, and the
+// Drive folder only its link.
 func (a *App) DeleteAllData() error {
 	if err := a.ForgetPhone(); err != nil {
 		return errors.New("Couldn't forget your phone. Close any program using OpenClose's files and try again.")
 	}
+	if err := a.drive.Forget(); err != nil {
+		return err
+	}
+	a.windows.closeChats("")
 	a.voice.Stop("")
 	a.chats.StopAll()
 	a.chats.ForgetCommands("")
 	a.sched.Clear()
+	// The app password may be in the Mac's Keychain rather than in a file.
+	if err := mail.Disconnect(); err != nil {
+		return err
+	}
 	// Stop the engine and search service so their log files can be deleted.
 	a.llm.Stop()
 	a.search.Close()
-	if err := a.store.Wipe(); err != nil {
+	if err := errors.Join(strata.Forget(), a.store.Wipe()); err != nil {
 		return fmt.Errorf("some of your data couldn't be deleted (%v). Close any program that has these files open and try again", err)
 	}
+	a.chats.StartGoals() // for goals set from now on
 	return nil
 }
 
@@ -795,6 +970,14 @@ func (a *App) OpenURL(u string) {
 // fileHandler serves library files and thumbnails to the interface at
 // /files/<id> and /thumbs/<id>.
 func (a *App) fileHandler() http.Handler {
+	return serveFiles(func(id string) (string, bool) {
+		f, ok := a.store.GetFile(id)
+		return f.Path, ok
+	})
+}
+
+// serveFiles does that with where giving the path of a library file.
+func serveFiles(where func(id string) (string, bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.Trim(r.URL.Path, "/")
 		parts := strings.SplitN(p, "/", 2)
@@ -807,12 +990,11 @@ func (a *App) fileHandler() http.Handler {
 		case "thumbs":
 			path = filepath.Join(paths.FilesDir(), "thumbs", parts[1]+".jpg")
 		case "files":
-			f, ok := a.store.GetFile(parts[1])
-			if !ok {
+			var ok bool
+			if path, ok = where(parts[1]); !ok {
 				http.NotFound(w, r)
 				return
 			}
-			path = f.Path
 		default:
 			http.NotFound(w, r)
 			return

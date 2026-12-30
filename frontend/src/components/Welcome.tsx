@@ -1,7 +1,8 @@
+import { useState } from "react";
 import type { DownloadProgress, Hardware, ModelInfo } from "../lib/types";
 import { eta, gb, memGB, speed } from "../lib/format";
 import { GlowCard } from "./Glow";
-import { IBrain, IDownload, IEye, IWarn } from "./Icons";
+import { IBrain, IDownload, IEye, IPlus, IWarn } from "./Icons";
 
 /** The power meter: how capable a model is, out of 8. */
 export function Power({ tier }: { tier: number }) {
@@ -34,6 +35,31 @@ export function hardwareLine(hw: Hardware): string {
   return parts.join(" · ");
 }
 
+/** The model recommended for coding and research wherever it runs well
+ *  (CodingPick in internal/catalog). */
+const CODING_PICK = "qwen4-35b-a3b";
+
+/** Says why a smaller model is the pick for coding and research here. */
+function smallerPick(models: ModelInfo[], options: ModelInfo[], hw: Hardware): string {
+  const first = models.find((m) => m.model.id === CODING_PICK);
+  const instead = options.find((m) => m.forCoding);
+  if (!first || !instead || first.forCoding) return "";
+  const why = !first.fits ? `it needs about 48 GB of memory${hw.unifiedMemory ? "" : ", or 32 GB and a graphics card with 12 GB"}`
+    : !first.enoughDisk ? `it needs ${gb(first.size)} of free disk space`
+    : "it would reply slowly on this computer";
+  return `For coding and research our first choice is ${first.model.title}, but ${why}. ${instead.model.title} is the best fit here.`;
+}
+
+/** What a model is picked for on this computer, if it is. */
+export function pickName(m: ModelInfo): string {
+  if (m.recommended && m.forCoding) return "Best choice";
+  return m.recommended ? "Everyday chats" : m.forCoding ? "Coding and research" : "";
+}
+
+/** What a model's download adds on a computer where Strata helps. */
+export const withStrata = (bytes: number) =>
+  `Comes with Strata, an engine that is faster on your graphics card: ${gb(bytes)} more, most of it when the model first starts.`;
+
 /** One model card with download controls. */
 export function ModelCard({
   m, progress, onDownload, onCancel, big,
@@ -41,10 +67,11 @@ export function ModelCard({
   m: ModelInfo; progress?: DownloadProgress; onDownload: () => void; onCancel: () => void; big?: boolean;
 }) {
   const downloading = m.downloading || progress?.state === "downloading";
+  const pick = pickName(m);
   return (
-    <GlowCard className={`model-card ${m.recommended ? "recommended" : ""}`}>
+    <GlowCard className={`model-card ${pick ? "recommended" : ""}`}>
       <div className="top">
-        {m.recommended ? <span className="label best">Best choice</span> : <span className="label">{m.model.tier <= 2 ? "Lightest" : m.model.tier >= 7 ? "Most capable" : "Balanced"}</span>}
+        {pick ? <span className="label best">{pick}</span> : <span className="label">{m.model.tier <= 2 ? "Lightest" : m.model.tier >= 7 ? "Most capable" : "Balanced"}</span>}
         <Power tier={m.model.tier} />
       </div>
       <div>
@@ -62,6 +89,7 @@ export function ModelCard({
         {m.model.vision && <span className="pill"><IEye size={13} /> Sees pictures</span>}
         {m.model.thinks && <span className="pill"><IBrain size={13} /> Thinks step by step</span>}
       </div>
+      {m.strata && !m.installed && <div className="tile-offer">{withStrata(m.strata)}</div>}
       {m.note && <div className="note"><IWarn size={14} /> {m.note}</div>}
       {m.installed ? (
         <span className="pill green" style={{ alignSelf: "flex-start" }}>Installed</span>
@@ -71,7 +99,7 @@ export function ModelCard({
           <button className="btn ghost small" style={{ marginTop: 8 }} onClick={onCancel}>Cancel</button>
         </div>
       ) : (
-        <button className={`btn block ${m.recommended ? "primary" : ""}`} onClick={onDownload} disabled={!m.enoughDisk}>
+        <button className={`btn block ${pick ? "primary" : ""}`} onClick={onDownload} disabled={!m.enoughDisk}>
           <IDownload size={16} /> Download
         </button>
       )}
@@ -80,17 +108,23 @@ export function ModelCard({
   );
 }
 
-/** First run: no model yet. Shows three choices, lightest to most capable. */
+/** First run: no model yet. Shows three choices, lightest to most capable, and
+ *  a way to use a model file that is already on the computer. */
 export function Welcome({
-  options, hardware, downloads, onDownload, onCancel, onSeeAll,
+  options, models, hardware, downloads, onDownload, onCancel, onSeeAll, onAddOwn,
 }: {
-  options: ModelInfo[]; hardware: Hardware; downloads: Record<string, DownloadProgress>;
+  options: ModelInfo[]; models: ModelInfo[]; hardware: Hardware; downloads: Record<string, DownloadProgress>;
   onDownload: (id: string) => void; onCancel: (id: string) => void; onSeeAll: () => void;
+  onAddOwn: () => Promise<void>;
 }) {
+  const [adding, setAdding] = useState(false);
+  const smaller = smallerPick(models, options, hardware);
   return (
     <div className="scroll welcome-scroll">
       <div className="welcome fade-in">
         <div className="welcome-head">
+          <h1>Choose your first AI model</h1>
+          <p>It runs on this computer, so your chats stay here. You can add more or switch at any time.</p>
           {hardware.summary && <div className="hw-line">Your computer: {hardwareLine(hardware)}</div>}
         </div>
         <div className="model-grid">
@@ -99,9 +133,18 @@ export function Welcome({
               onDownload={() => onDownload(m.model.id)} onCancel={() => onCancel(m.model.id)} />
           ))}
         </div>
-        <div style={{ textAlign: "center", marginTop: 22 }}>
-          <button className="btn ghost" onClick={onSeeAll}>See all models</button>
-        </div>
+        {smaller && <p className="welcome-note">{smaller}</p>}
+        <GlowCard className="own-file">
+          <div>
+            <h3>Use a model file from your computer</h3>
+            <div className="desc">Already have an AI model? Choose its .gguf file and start. Nothing is copied or uploaded.</div>
+          </div>
+          <button className="btn" disabled={adding} onClick={async () => {
+            setAdding(true);
+            try { await onAddOwn(); } finally { setAdding(false); }
+          }}><IPlus size={16} /> {adding ? "Choosing…" : "Choose a file…"}</button>
+        </GlowCard>
+        <div className="welcome-all"><button className="btn ghost" onClick={onSeeAll}>See all models</button></div>
       </div>
     </div>
   );

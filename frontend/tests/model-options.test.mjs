@@ -66,3 +66,15 @@ test("home screen offers spreadsheet, research and coding shortcuts", () => load
   // The title has a readable name, and the drawing over it is a picture only.
   assert.match(html, /<h1 class="ascii-title" role="img" aria-label="OpenClose"><span>[^<]+<\/span><canvas><\/canvas><\/h1>/);
 }));
+
+test("a model says that it comes with Strata only where that helps", () => load(async (server) => {
+  const { ModelCard } = await server.ssrLoadModule("/src/components/Welcome.tsx");
+  const { engineName } = await server.ssrLoadModule("/src/lib/modelOptions.ts");
+  const card = (more) => renderToStaticMarkup(createElement(ModelCard, { onDownload() {}, onCancel() {}, m: {
+    model: { id: "m", title: "Model", maker: "Someone", description: "", tier: 7 }, size: 36e9, fits: true, speedLabel: "Fast", enoughDisk: true, ...more } }));
+  assert.match(card({ strata: 2480572000 }), /Comes with Strata, .*2\.5 GB more/);
+  assert.doesNotMatch(card({}), /Strata/);
+  assert.doesNotMatch(card({ strata: 2480572000, installed: true }), /Comes with/); // the Models page has a button then
+  assert.equal(engineName("strata"), "Strata");
+  assert.equal(engineName("llama"), "llama.cpp");
+}));

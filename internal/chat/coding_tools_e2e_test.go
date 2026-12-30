@@ -163,7 +163,10 @@ func codingService(t *testing.T) (*Service, chan Event) {
 	llm := llama.NewServer()
 	t.Cleanup(llm.Stop)
 	svc := New(store.Open(), llm, nil)
-	svc.EnsureModel = func(ctx context.Context, id string) (string, error) { return "test", llm.Ensure(ctx, launch) }
+	svc.EnsureModel = func(ctx context.Context, id string, waiting func()) (string, func(), error) {
+		done, err := llm.Use(ctx, launch, waiting)
+		return "test", done, err
+	}
 	events := make(chan Event, 100000)
 	svc.Emit = func(e Event) { events <- e }
 	return svc, events

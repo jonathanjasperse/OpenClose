@@ -7,7 +7,7 @@ export interface Placed {
   w: number; h: number;
   at: Point[];                     // the middle of each box
   row: number[];                   // the step each box belongs to
-  links: { points: Point[]; label?: Point; back: boolean }[];
+  links: { points: Point[]; label?: Point; back: boolean; square?: boolean }[]; // square ones turn corners
   frames: { x: number; y: number; w: number; h: number }[]; // around groups
 }
 
