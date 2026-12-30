@@ -122,6 +122,9 @@ func TestNothingOutsideIsReached(t *testing.T) {
 		if d.Trash([]string{p}) == nil {
 			t.Errorf("trashed %q", p)
 		}
+		if _, err := d.Rename(p, "new name"); err == nil || d.Move([]string{p}, "a") == nil || d.Copy([]string{p}, "a") == nil {
+			t.Errorf("renamed, moved or copied %q", p)
+		}
 		if p != "link" && p != "in.txt/" {
 			if d.Move([]string{"in.txt"}, p) == nil || d.Copy([]string{"in.txt"}, p) == nil {
 				t.Errorf("wrote to %q", p)

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -37,6 +38,9 @@ func radeonCard(name string, vram uint64) hardware.GPU {
 
 func TestFit(t *testing.T) {
 	setup(t)
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" {
+		t.Skip("Intel Macs aren't offered every model used here")
+	}
 	model := func(id string) catalog.Model {
 		m, ok := catalog.Get(id)
 		if !ok {

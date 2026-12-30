@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"openclose/internal/catalog"
-	"openclose/internal/procutil"
 	"openclose/internal/strata"
 )
 
@@ -34,7 +33,6 @@ func fakeStrata() {
 		os.Exit(6)
 	}
 	server := exec.Command(os.Args[0], "--port", arg("--port"))
-	procutil.Prepare(server)
 	if server.Start() != nil {
 		os.Exit(1)
 	}

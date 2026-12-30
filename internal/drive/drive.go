@@ -442,6 +442,9 @@ func (d *Drive) Rename(p, name string) (it Item, err error) {
 			if err != nil {
 				return err
 			}
+			if !shown(a.Name(), a) {
+				return errPath
+			}
 			if b, err := root.Lstat(filepath.FromSlash(to)); err == nil && !os.SameFile(a, b) {
 				return errors.New("There is already something with this name here.")
 			}
@@ -501,6 +504,9 @@ func (d *Drive) Move(list []string, to string) error {
 			if err != nil {
 				return err
 			}
+			if !shown(info.Name(), info) {
+				return errPath
+			}
 			name, err := spare(root, dir, path.Base(p), info.IsDir())
 			if err != nil {
 				return err
@@ -546,6 +552,9 @@ func (d *Drive) Copy(list []string, to string) error {
 			info, err := root.Lstat(from)
 			if err != nil {
 				return err
+			}
+			if !shown(info.Name(), info) {
+				return errPath
 			}
 			if info.IsDir() && inside(to, p) {
 				return errors.New("A folder can't be copied into itself.")

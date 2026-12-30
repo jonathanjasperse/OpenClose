@@ -1,4 +1,5 @@
-# Build the personal sideload or an x86-64 debug APK for a local emulator.
+# Build the APK for every phone and Chromebook with Android 10 or newer, or an
+# x86-64 debug APK for a local emulator.
 param([switch]$Emulator, [switch]$Offline)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
@@ -82,7 +83,7 @@ if ($Emulator) {
     $env:OPENCLOSE_APK_PASSWORD = (Get-Content android/.env-signing/openclose.password -Raw).Trim()
     $gradleArgs += ":app:assembleRelease"
     $variant = "release"
-    $name = "OnePlus"
+    $name = "Android"
 }
 try {
     gradle.bat @gradleArgs

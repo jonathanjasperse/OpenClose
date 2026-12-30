@@ -43,6 +43,9 @@ func (d *Drive) Trash(list []string) error {
 			if err != nil {
 				return err
 			}
+			if !shown(info.Name(), info) {
+				return errPath
+			}
 			t := Trashed{ID: newID(), Path: p, When: time.Now().UnixMilli(), Star: stars[p], Item: item(p, info)}
 			box := filepath.Join(trashDir, t.ID)
 			if err := root.Mkdir(box, 0o700); err != nil {
