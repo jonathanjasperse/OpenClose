@@ -1,6 +1,6 @@
 # OpenClose
 
-Free, private local AI. Chat, web, coding, remote desktop, drive, and an Agent. No account or subscription. External inference servers and polular vendor APIs supported.
+Free, private local AI. Chat, web, coding, remote desktop, drive, and an Agent. No account or subscription. External inference servers and popular vendor APIs supported.
 
 ![The OpenClose home screen](docs/screenshots/home.png)
 
