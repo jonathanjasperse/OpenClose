@@ -93,6 +93,12 @@ var toolDocs = []ToolDoc{
 		What: "Builds an audio plugin, loads it in a hidden copy of REAPER and tests it: its parameters, what it does to test sounds at several sample rates, whether its saved settings come back, its window and its speed. The model gets a report of what it found. In Ask before changes, you approve it first."},
 	{Name: "reaper_script", Group: "Audio plugins", When: running + " Only with Audio plugin testing on and REAPER installed.",
 		What: "Runs a short Lua script in the REAPER that test_plugin started, to check more about the plugin, such as reading or setting its parameters."},
+	{Name: "run_in_emulator", Group: "Android apps", When: running + " Only with Android app testing on and its tools installed.",
+		What: "Builds an Android app, installs it on an emulated phone, opens it and shows the model what is on the screen, or how it crashed. The phone runs out of your sight, starts empty for each reply and closes when the reply ends. It can use the internet. It doesn't use a phone of your own, even when it is plugged in. In Ask before changes, you approve it first."},
+	{Name: "look_at_emulator", Group: "Android apps", When: running + " Only with Android app testing on and its tools installed.",
+		What: "Looks at the emulated phone's screen again, or reads what the app wrote to its log."},
+	{Name: "use_emulator", Group: "Android apps", When: running + " Only with Android app testing on and its tools installed.",
+		What: "Taps, types, presses keys such as Back, scrolls or turns the emulated phone, then looks at its screen again."},
 	{Name: "web_search", Group: "Looking things up", When: "In all three modes, while Web search is on in the message box. Let the AI search the web, above, is the same switch.",
 		What: "Searches the web through the search service built into OpenClose and reads the best pages, up to eight times in a reply. The model uses it to look up how a library works or what an error means. The model writes the search words itself, and you see each search as a step in the reply."},
 	{Name: "use_skill", Group: "Skills", When: "In all three modes, when you have skills for coding.",
@@ -140,7 +146,9 @@ func ToolDocs() []ToolDoc {
 
 // everything is a reply with every tool turned on.
 func everything() Session {
-	return Session{Permission: "yolo", Live: NewLive(), Vision: true, Packages: true, Plugins: true,
+	live := NewLive()
+	live.Android = true
+	return Session{Permission: "yolo", Live: live, Vision: true, Packages: true, Plugins: true,
 		SendShot:  func([]byte, string, string) (string, error) { return "", nil },
 		Search:    func(context.Context, string) string { return "" },
 		UseSkill:  func(string) string { return "" },

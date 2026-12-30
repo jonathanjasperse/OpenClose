@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   Bootstrap, Chat, ChatEvent, ChatFolder, ChatState, ChatSummary, DownloadProgress, EngineState, Goal, HistoryEntry, LibFile, Live, Message, ModelInfo,
-  Mode, ModeName, Project, QueuedMessage, ScheduledTask, Settings, Skill, ToMain, WindowClosed,
+  Mode, ModeName, Project, QueuedMessage, RemoteModel, ScheduledTask, Settings, Skill, ToMain, WindowClosed,
 } from "./lib/types";
 import { api, errText, offFileDrop, on, onFileDrop, ownWindow, separate } from "./lib/api";
 import { add, isChat, itemsOf, remove, type Item, type Side } from "./lib/layout";
 import { defaultMode, kindOf } from "./lib/mode";
+import { picked, picks } from "./lib/pick";
 import { playAsk, playDone } from "./lib/sound";
 import { RunContext, type Runner } from "./lib/run";
 import { latestTasks } from "./lib/tasks";
@@ -124,6 +125,7 @@ export default function App({ own }: { own?: ChatState }) {
   const goalsRef = useRef(goals);
   goalsRef.current = goals;
   const [modelId, setModelId] = useState("");
+  const [remote, setRemote] = useState<RemoteModel[]>([]); // models that run elsewhere
   const loadsNext = useRef<string>(undefined); // the model that waits for a reply to end
   const [downloads, setDownloads] = useState<Record<string, DownloadProgress>>({});
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -216,6 +218,7 @@ export default function App({ own }: { own?: ChatState }) {
       refreshHistory();
       setSettings(b.settings);
       setModels(b.models ?? []);
+      setRemote(b.remote ?? []);
       setRecommendation(b.recommendation ?? []);
       setChats(b.chats ?? []);
       refreshFolders();
@@ -333,6 +336,7 @@ export default function App({ own }: { own?: ChatState }) {
       }),
       on<string>("notice", (m) => { if (here()) toast(m); }),
       on<Settings>("settings", (s) => { setSettings(s); setWeb(s.webSearch); setModelId(s.defaultModel); }),
+      on<RemoteModel[]>("remote", (list) => setRemote(list ?? [])),
       on("projects", () => { api.projects().then((list) => setProjects(list ?? [])).catch(() => {}); refreshHistory(); }),
       on<WindowClosed>("window-closed", (w) => closing.current(w)),
       on<string>("window-said", (text) => said.current(JSON.parse(text))),
@@ -425,17 +429,17 @@ export default function App({ own }: { own?: ChatState }) {
     return () => window.removeEventListener("keydown", key);
   });
 
-  const installed = useMemo(() => models.filter((m) => m.installed), [models]);
-  // The model the message box shows, the chosen one or else the first
-  // installed, and whether it can see pictures: as loaded, or else as its
-  // files say.
-  const shownModel = installed.find((m) => m.model.id === modelId) ?? installed[0];
-  const seesPictures = !shownModel || (engine.modelId === shownModel.model.id && engine.status === "ready" ? engine.vision : shownModel.model.vision);
+  const installed = useMemo(() => picks(models, remote), [models, remote]);
+  // The model the message box shows, the chosen one or else the first there
+  // is, and whether it can see pictures: as loaded, or else as its files say.
+  const shownModel = picked(installed, modelId);
+  const away = shownModel?.away;
+  const seesPictures = !shownModel || (engine.modelId === shownModel.id && engine.status === "ready" ? engine.vision : shownModel.vision);
 
   // While the user types to a coding chat, the engine reads what comes before
   // the message. On a processor that is most of the wait for the first reply.
   const typing = cur.mode.coding && !!cur.draft.trim() && !(cur.chatId && live[cur.chatId]);
-  const readyFor = engine.status === "ready" && engine.modelId === shownModel?.model.id ? engine.modelId : "";
+  const readyFor = engine.status === "ready" && engine.modelId === shownModel?.id ? engine.modelId : "";
   const typedIn = [cur.chatId, cur.mode.permission, ...cur.mode.folders].join(" ");
   useEffect(() => {
     if (!typing || !readyFor || !cur.mode.folders.length) return;
@@ -553,6 +557,11 @@ export default function App({ own }: { own?: ChatState }) {
       mode: s.mode ?? c.mode, sheet: !!s.sheet, skills: [...new Set([...c.skills, ...(s.skills ?? [])])], pending: [...c.pending, ...s.pending], draft: [c.draft, s.draft].filter((t) => t.trim()).join("\n\n"),
     }));
   };
+  /** Settings, at the servers and services AI models can run on. */
+  const openServices = () => {
+    setView("settings");
+    setTimeout(() => document.getElementById("ai-elsewhere")?.scrollIntoView({ block: "start" }), 60);
+  };
   said.current = (message) => {
     const from = (chat: string) => setAsked({ chat, from: `${focus} ${chatId}` });
     if ("run" in message) {
@@ -564,6 +573,7 @@ export default function App({ own }: { own?: ChatState }) {
       showTools();
       work.current?.showPage(message.page);
     } else if ("printed" in message) work.current?.printed(message.printed);
+    else if ("services" in message) openServices();
     else setView("skills" in message ? "skills" : "models");
   };
   leave.current = (back) => {
@@ -765,13 +775,15 @@ export default function App({ own }: { own?: ChatState }) {
       sheet={sheet}
       onSheet={(sheet) => patch(place, { sheet })}
       models={models}
+      remote={remote}
       modelId={modelId}
       seesPictures={seesPictures}
       onModel={chooseModel}
       onManageModels={() => (own ? ownWindow.tellMain({ models: true }) : setView("models"))}
+      onServices={() => (own ? ownWindow.tellMain({ services: true }) : openServices())}
       usage={{
         used: chatId ? usage[chatId]?.used ?? chat?.lastTokens ?? 0 : 0,
-        max: (engine.modelId === modelId && engine.nCtx) || settings.modelOptions?.[modelId]?.context || (chatId && usage[chatId]?.max) || chat?.lastLimit || 0,
+        max: away?.context || (engine.modelId === modelId && engine.nCtx) || settings.modelOptions?.[modelId]?.context || (chatId && usage[chatId]?.max) || chat?.lastLimit || 0,
       }}
       prefill={prefill}
       homeMode={!chat}
@@ -862,10 +874,10 @@ export default function App({ own }: { own?: ChatState }) {
       onStrata={(id) => api.downloadStrata(id).catch((e) => toast(errText(e)))}
       onDefault={chooseModel} />;
   } else if (view === "settings") {
-    main = <SettingsPage settings={settings} version={boot.version} onSave={saveSettings} onError={toast} />;
+    main = <SettingsPage settings={settings} version={boot.version} downloads={downloads} onSave={saveSettings} onError={toast} />;
   } else if (installed.length === 0) {
     main = <Welcome options={recommendation} hardware={boot.hardware} downloads={downloads}
-      models={models} onDownload={download} onCancel={(id) => api.cancelDownload(id)} onSeeAll={() => setView("models")} onAddOwn={addOwnModel} />;
+      models={models} onDownload={download} onCancel={(id) => api.cancelDownload(id)} onSeeAll={() => setView("models")} onAddOwn={addOwnModel} onServices={openServices} />;
   }
   const places: ChatPlace[] = main || own ? [] : Object.entries(convs).map(([item, c]) => ({
     item, chat: c.chatId, title: c.chat?.title || "New chat", body: conversation(item, c),
@@ -897,7 +909,7 @@ export default function App({ own }: { own?: ChatState }) {
       {own ? <main className="main" data-place={FIRST}>{conversation(FIRST, cur)}</main> : <div className={`shell ${collapsed ? "collapsed" : ""}`}>
         <Sidebar
           // Each mode lists only its own chats.
-          view={view} chats={chats.filter((c) => kindOf(c) === kindOf(mode))} agent={mode.agent} goals={goals} activeChatId={chatId} busyChats={busyChats} engine={engine} models={models}
+          view={view} chats={chats.filter((c) => kindOf(c) === kindOf(mode))} agent={mode.agent} goals={goals} activeChatId={chatId} busyChats={busyChats} engine={engine} models={models} away={away}
           onNewChat={() => newChat()} onOpenChat={openChat} onView={setView}
           onNewChatIn={(folderId) => newChat(focus, folderId)}
           newChatIn={view === "chat" && !chatId ? cur.newIn : null}
@@ -932,7 +944,7 @@ export default function App({ own }: { own?: ChatState }) {
         {runWhere.projects.map((p) => <button key={p.id} title={p.path} onClick={() => runIn(p, runWhere.commands, runWhere.chat)}><IFolder size={16} /><span className="grow">{p.name}</span></button>)}
       </Menu>}
       <Toasts items={toasts} onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
-      {loadId && installed.some((m) => m.model.id === loadId) && <LoadOptions
+      {loadId && models.some((m) => m.installed && m.model.id === loadId) && <LoadOptions
         p={{ settings, models, modelId: loadId, onLoad: loadModel, busy: busyChats.size > 0, onError: toast }}
         close={() => setLoadId("")} />}
       {lightbox && <Lightbox src={lightbox.src} messages={lightbox.chat ? [...Object.values(convs).find((c) => c.chat?.id === lightbox.chat)?.chat?.messages ?? [], live[lightbox.chat]] : undefined}

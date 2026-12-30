@@ -43,13 +43,48 @@ type Live struct {
 	// pluginFile the plugin test_plugin loaded in it.
 	reaper     *reaperRun
 	pluginFile string
+	// adb and emulator are the reply's own, on adbPort, once it needed them.
+	adb      *process
+	adbBox   *box
+	adbPort  int
+	emulator *emulator
 
 	// Libraries lets pages load code libraries from libraryHosts. Set it
 	// before the first page is opened.
 	Libraries bool
+	// Android gives commands the Android tools, and the AI an emulator to try
+	// apps in. Set it before the first command runs.
+	Android bool
 	// Commands is where the commands it runs are kept for the user to see.
 	// Set it before the first one runs.
 	Commands *CommandLog
+	// known is the content the AI last saw of each file, as a hash, by project
+	// and path. Another chat, or the user, may change a file meanwhile.
+	known map[string]string
+}
+
+// saw remembers what a file held when the AI read it.
+func (l *Live) saw(project, rel, hash string) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.known == nil {
+		l.known = map[string]string{}
+	}
+	l.known[project+"\x00"+rel] = hash
+}
+
+// outdated says that a file changed since the AI read it in this reply.
+func (l *Live) outdated(project, rel, content string) bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	was, ok := l.known[project+"\x00"+rel]
+	return ok && was != hashOf(content)
 }
 
 func NewLive() *Live { return &Live{copies: map[string]*box{}, apps: map[string]*app{}} }
@@ -73,6 +108,7 @@ func (l *Live) Close() {
 	l.wait()
 	l.mu.Lock()
 	copies, apps, br, rp, d := l.copies, l.apps, l.browser, l.reaper, l.desk
+	closePhone := l.letGoPhone()
 	l.copies, l.apps, l.browser, l.last, l.reaper, l.desk, l.closed = map[string]*box{}, map[string]*app{}, nil, nil, nil, nil, true
 	l.mu.Unlock()
 	if br != nil {
@@ -81,6 +117,7 @@ func (l *Live) Close() {
 	if rp != nil {
 		rp.stop()
 	}
+	closePhone()
 	for _, a := range apps {
 		a.stop()
 	}

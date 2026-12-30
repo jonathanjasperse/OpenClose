@@ -105,6 +105,9 @@ func (a *App) ChangeHistory() []coding.Entry {
 	}
 	for i := range entries {
 		entries[i].Title = titles[entries[i].Chat]
+		if entries[i].Chat == coding.PhoneChat {
+			entries[i].Title = "Changed by you on the phone"
+		}
 	}
 	return entries
 }

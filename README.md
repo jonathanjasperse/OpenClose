@@ -1,6 +1,6 @@
 # OpenClose
 
-**Free, private AI that runs on your own computer.** No account, no subscription, and no data center behind every question you ask.
+**Free, private AI that runs on your own computer.** No account, no subscription, and no data center behind every question you ask. If you want more power, connect a server of your own or an online service.
 
 ![The OpenClose home screen](docs/screenshots/home.png)
 
@@ -11,7 +11,8 @@
 | **[Chat](#chat)** | Questions, files, pictures, spreadsheets and web search |
 | **[Agent mode](#agent-mode)** | Finds files, sends emails and uses your apps |
 | **[Coding mode](#coding-mode)** | Builds, runs and tests projects on your computer |
-| **[Android app](#android-app)** | Your chats, files and screen from anywhere |
+| **[Android app](#android-app)** | Your chats, code, files and screen from anywhere |
+| **[AI models elsewhere](#ai-models-elsewhere)** | Use your own AI server, or Claude, GPT, Gemini and others |
 | **[Settings and data](#settings-and-your-data)** | Memory, model settings, shortcuts and privacy |
 
 ## Install
@@ -62,6 +63,8 @@ If OpenClose knows the model, it can add two helper files. **Let it see pictures
 <summary><b>Faster replies with an NVIDIA RTX or recent AMD Radeon card</b></summary>
 
 On Windows, with 8 GB or more of graphics memory, some models can run with Strata, a second engine that is often faster there. OpenClose downloads it along with those models. If Strata can't start a model, the usual engine, llama.cpp, takes over.
+
+An NVIDIA RTX card with 20 GB or more can also write two replies at once with these models, so a second chat doesn't have to wait.
 
 </details>
 
@@ -244,13 +247,30 @@ It uses a private copy of REAPER, so your own settings and plugins are left alon
 
 </details>
 
+<details>
+<summary><b>Build and test Android apps</b></summary>
+
+The AI can build your Android app and try it on an emulated phone. It opens the app, taps, types, looks at the screen and reads any crash. This works on Windows for now.
+
+| Step | What to do |
+| :---: | --- |
+| **1** | Turn on **Settings → Coding → Android app testing**. |
+| **2** | Press **Install Android tools**, then read and accept Google's license. |
+| **3** | Ask for what you want, such as *"Add a dark mode and try it on the emulator"*. |
+
+The tools are a 1.6 GB download and take about 8 GB on your disk. If you have Android Studio, OpenClose uses its tools and downloads only what is missing.
+
+The phone runs out of sight and starts empty for each reply. Apps on it can use the internet. It needs about 3 GB of free memory while it runs.
+
+</details>
+
 ## Android app
 
 Your phone connects straight to your own computer, encrypted, over [Tailscale](https://tailscale.com). It works on Android 10 and newer.
 
-| Chat | Agent | Drive |
-|:---:|:---:|:---:|
-| ![A chat on the phone](docs/screenshots/phone-chat.png) | ![Agent mode on the phone](docs/screenshots/phone-agent.png) | ![Drive on the phone](docs/screenshots/phone-drive.png) |
+| Chat | Agent | Code editor | Drive |
+|:---:|:---:|:---:|:---:|
+| ![A chat on the phone](docs/screenshots/phone-chat.png) | ![Agent mode on the phone](docs/screenshots/phone-agent.png) | ![The code editor on the phone](docs/screenshots/phone-code.png) | ![Drive on the phone](docs/screenshots/phone-drive.png) |
 
 ### Connect your phone
 
@@ -278,6 +298,24 @@ Keep the computer awake with OpenClose running. To disconnect a phone, choose **
 | **Line up more messages** | Send while a reply is being written, up to 16 for each chat |
 | **Make text or pictures bigger** | Pinch |
 | **Listen to a reply** | Tap the speaker under it, or switch on **Read replies when they finish** behind the gear |
+
+<details>
+<summary><b>Read and change code on the phone</b></summary>
+
+In **Code**, open **Projects** and tap **&lt;/&gt;** beside a project. With a project chosen, the same button is also at the top of the chat.
+
+| To do this | Do that |
+|---|---|
+| **Find a file or a word** | Type it at the top of the file list |
+| **Search in the open file** | Tap the magnifying glass at the bottom |
+| **Type code signs** | Use the row of keys above the keyboard. Swipe it for more |
+| **Keep a change** | Tap **Save** |
+| **Ask about a piece of code** | Select it and tap **Ask the AI** |
+| **Take a change back** | Open **Projects → Change history** and tap **Undo** |
+
+The files stay on your computer. If the AI or someone at the computer changed a file in the meantime, the phone asks which one to keep.
+
+</details>
 
 <details>
 <summary><b>See and control your computer's screen</b></summary>
@@ -317,6 +355,82 @@ Drive is not a backup. Keep a second copy of anything you can't lose.
 
 </details>
 
+## AI models elsewhere
+
+OpenClose runs AI on your computer. If you want a bigger model than it can hold, you can use one that runs somewhere else. This is off until you turn it on.
+
+![A server and an online service in Settings](docs/screenshots/servers.png)
+
+| You can add | Such as | What you need |
+|---|---|---|
+| **An online service** | Claude, GPT, Gemini, DeepSeek, Z.ai, Kimi, Mistral, Grok or OpenRouter | A key from its website |
+| **Your own server** | A DGX Spark, or a computer with several graphics cards | Its address, and the key you gave it |
+| **Another service** | Any that works with OpenAI's chat completions | Its address and a key |
+
+### Add one
+
+| Step | What to do |
+|:---:|---|
+| **1** | Turn on **Settings → AI models elsewhere**. |
+| **2** | Press **Add a server or service** and choose what it is. |
+| **3** | Paste the key and press **Connect**. OpenClose checks it and lists the models. |
+| **4** | Tick the models you want, then choose one in the menu beside the message box. |
+
+A cloud beside a model's name means it runs elsewhere. Your phone can use these models too.
+
+> [!IMPORTANT]
+> A chat with such a model is sent there, with the files the AI reads and what it remembers about you. Online services charge you for what you use, and coding uses a lot, so set a spending limit on their website.
+
+Your projects, commands and undo history stay on your computer, and so does your key. It is kept locked, and neither the AI nor your phone can see it.
+
+### Several chats at once
+
+| Where the model runs | Chats that can answer at once |
+|---|---|
+| **Your computer** | One, or two with Strata on an NVIDIA RTX card with 20 GB or more |
+| **Your own server** | Up to four, or as many as the server allows |
+| **An online service** | Up to four |
+
+More chats wait their turn by themselves. Two chats may even work in one project: neither writes over what the other just changed.
+
+<details>
+<summary><b>Set up your own server</b></summary>
+
+Any computer that runs llama.cpp, vLLM, SGLang, TensorRT-LLM, Ollama or LM Studio will do. You need to be comfortable with a terminal there.
+
+| Step | What to do |
+|:---:|---|
+| **1** | Install [Tailscale](https://tailscale.com) on the server and on your computer, with the same account. It connects them safely from anywhere, and you don't have to open your router. |
+| **2** | Find the server's Tailscale address. It starts with **100.** |
+| **3** | Make up a long key, as you would a password. |
+| **4** | Start the AI program with one of the commands below, with your own address, key and model. |
+| **5** | In OpenClose, choose **Your own server** and enter the address with its port, such as `100.101.102.103:8080`, and the key. |
+
+**llama.cpp** suits a DGX Spark, one card, or several cards of different kinds. It spreads the model over all of them by itself.
+
+```
+llama-server -m model.gguf --host 100.101.102.103 --port 8080 --api-key YOUR-KEY -np 4 -c 524288
+```
+
+Here `-np 4` lets four chats answer at once, and they share the length after `-c`, so each gets 128K. Make it smaller if the memory runs out.
+
+**vLLM** suits several cards of the same kind, such as two or four RTX 3090s, and is faster when many chats run at once.
+
+```
+vllm serve Qwen/Qwen4-35B-A3B-FP8 --host 100.101.102.103 --port 8000 --api-key YOUR-KEY --tensor-parallel-size 4 --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4
+```
+
+Set `--tensor-parallel-size` to the number of cards. The two parsers belong to the model, and its page says which ones it needs. Without them the AI can't use tools, which coding and agent mode need.
+
+| If this happens | Try this |
+|---|---|
+| **OpenClose can't reach the server** | Check that Tailscale is on at both ends and that the port is right |
+| **It says an address needs https** | Use the server's Tailscale address instead of its public one |
+| **Replies are cut short, or old messages are forgotten** | Give each chat more room, with fewer chats or a larger length |
+| **A model can't be used for coding** | Its server doesn't offer tools. Look at the parsers above |
+
+</details>
+
 ## Settings and your data
 
 ### Handy keys
@@ -342,7 +456,7 @@ OpenClose works out the best settings for your computer by itself. To see or cha
 
 ### Where your data is
 
-Everything OpenClose saves is on your computer, in one folder. Settings has a button that opens it.
+Everything OpenClose saves is on your computer, in one folder. Only chats with a model that [runs elsewhere](#ai-models-elsewhere) are also sent there. Settings has a button that opens it.
 
 | System | Folder |
 |---|---|

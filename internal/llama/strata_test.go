@@ -182,7 +182,7 @@ func TestWhichEngine(t *testing.T) {
 	if EngineFor(codingPC, m, Choices{}) != "" || EngineFor(codingPC, m, Choices{Engine: strata.Name}) != strata.Name {
 		t.Error("after it failed twice only the user's own choice brings it back")
 	}
-	if l := Plan(codingPC, m, Choices{Engine: strata.Name}); l.StrataContext != longContext {
+	if l := Plan(codingPC, m, Choices{Engine: strata.Name}); l.StrataContext != longContext || l.StrataChats != 1 {
 		t.Errorf("%+v", l)
 	}
 }

@@ -21,6 +21,7 @@ var errCopy = errors.New("could not copy the project to run it. It needs to be u
 // first time, and after that the same one, brought up to date.
 func (l *Live) copyFor(project, dir string, packages bool) (*box, error) {
 	ended := errors.New("the reply has ended")
+	kit := l.kit()
 	l.mu.Lock()
 	b, closed := l.copies[project], l.closed
 	l.mu.Unlock()
@@ -41,12 +42,17 @@ func (l *Live) copyFor(project, dir string, packages bool) (*box, error) {
 		case b.gate != nil:
 			b.gate.forget() // report only what this run is refused
 		}
-		return b, b.refresh(dir)
+		b.android = kit
+		err := b.refresh(dir)
+		b.pointSDK()
+		return b, err
 	}
 	b, err := newBox(dir, packages)
 	if err != nil {
 		return nil, err
 	}
+	b.android = kit
+	b.pointSDK()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {

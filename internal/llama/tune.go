@@ -67,7 +67,7 @@ func Plan(hw hardware.Info, m catalog.Model, want Choices) Launch {
 	d := Describe(m)
 	l := Launch{ModelID: m.ID, ModelPath: m.LocalPath("model"), Tuning: Tune(hw, d, want), Fixed: want, Engine: EngineFor(hw, m, want)}
 	if l.Engine == strata.Name {
-		l.StrataContext = d.StrataContext(want)
+		l.StrataContext, l.StrataChats = d.StrataContext(want), strata.Chats(hw, m)
 	}
 	if d.Vision > 0 {
 		l.VisionPath = m.LocalPath("vision")

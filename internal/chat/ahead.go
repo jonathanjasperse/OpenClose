@@ -40,10 +40,13 @@ func aheadKey(msgs []llama.Message, tools []llama.Tool) [32]byte {
 
 // ReadAhead has the engine read a coding chat up to the message the user is
 // typing. It does nothing while a reply is being written, when the model isn't
-// loaded, or when the chat has to be condensed first.
+// loaded or runs elsewhere, or when the chat has to be condensed first.
 func (s *Service) ReadAhead(req SendRequest) {
 	if s.LLM == nil || !req.Coding || s.Writing() || !s.LLM.ToolCalls() {
 		return
+	}
+	if req.ModelID == "" {
+		req.ModelID = s.Store.Settings().DefaultModel
 	}
 	if on := s.LLM.Running(); on == "" || req.ModelID != "" && on != req.ModelID {
 		return
@@ -63,17 +66,18 @@ func (s *Service) ReadAhead(req SendRequest) {
 	idx := len(chat.Messages)
 	chat.Messages = append(slices.Clone(chat.Messages), store.Message{ID: store.NewID(), Role: "user"})
 
-	settings, nCtx := s.Store.Settings(), s.LLM.NCtx()
+	ai := s.here(s.LLM.Running())
+	settings, nCtx := s.Store.Settings(), ai.NCtx()
 	skills := s.Store.ActiveSkills(true)
 	if chat.SkillList == "" {
 		chat.SkillList = skillList(skills, nCtx)
 	}
 	live := coding.NewLive()
 	defer live.Close()
-	live.Libraries = !settings.NoWebLibraries
-	session := s.codingSession(&chat, req, settings, len(skills) > 0, nCtx, live)
+	live.Libraries, live.Android = !settings.NoWebLibraries, settings.AndroidTesting
+	session := s.codingSession(ai, &chat, req, settings, len(skills) > 0, nCtx, live)
 	tools := session.Tools()
-	msgs := s.codeMessages(&chat, idx, "Hi", settings, session, "")
+	msgs := s.codeMessages(ai, &chat, idx, "Hi", settings, session, "")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -110,11 +114,11 @@ func (s *Service) ReadAhead(req SendRequest) {
 			}
 		}
 		// A reply that started meanwhile didn't wait for this.
-		if ctx.Err() != nil || s.Writing() || s.codeSize(ctx, msgs, nil, tools) > codeLimit(nCtx) {
+		if ctx.Err() != nil || s.Writing() || s.codeSize(ctx, ai, msgs, nil, tools) > codeLimit(nCtx) {
 			return
 		}
 		s.LookBackSoon() // the user is here, so that can wait
-		res, err := s.LLM.Stream(ctx, llama.Request{Messages: msgs, Tools: tools, SerialTools: true, MaxTokens: 1, Effort: req.Effort}, func(d llama.Delta) {
+		res, err := ai.Stream(ctx, llama.Request{Messages: msgs, Tools: tools, SerialTools: true, MaxTokens: 1, Effort: req.Effort}, func(d llama.Delta) {
 			if d.ToRead > 0 {
 				a.mu.Lock()
 				a.pct = int(d.Progress * 100)
@@ -122,7 +126,7 @@ func (s *Service) ReadAhead(req SendRequest) {
 			}
 		})
 		if err == nil {
-			s.readSpeed(res)
+			ai.readSpeed(res)
 		}
 	}()
 }

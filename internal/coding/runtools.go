@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"image"
 	"strconv"
+	"strings"
 	"time"
 
 	"openclose/internal/store"
@@ -34,6 +35,9 @@ func (s Session) runCommand(ctx context.Context, name, dir, sub string, index in
 	case name == "start_app" && s.Live == nil:
 		return "", nil, errors.New("apps can't be started in this chat")
 	}
+	if err := s.Live.adbNote(command); err != nil {
+		return "", nil, err
+	}
 	where := s.projectName(index)
 	if sub != "." {
 		where += "/" + sub
@@ -53,6 +57,9 @@ func (s Session) runCommand(ctx context.Context, name, dir, sub string, index in
 	}
 	if !s.allowed(ctx, question, detail, nil) {
 		return "", nil, errors.New("declined. Don't run it again unless the user asks")
+	}
+	if s.Live.androidReady() && usesADB.MatchString(command) {
+		_, _ = s.Live.startADB() // without it, the command would start its own
 	}
 	var out string
 	var err error
@@ -97,6 +104,15 @@ func (s Session) sendShot(ctx context.Context, a arguments) (*store.Shot, string
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
+	switch which := strings.ToLower(a.Window); {
+	case strings.Contains(which, "emulator"), which == "phone", which == "android",
+		which == "" && a.URL == "" && !s.Live.hasPage() && s.Live.hasPhone():
+		pic, about, err := s.Live.phoneShot(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+		return s.deliver(pic, about+".")
+	}
 	// A window, when one is asked for, or when there is no page to show.
 	if a.Window != "" || browserPath() == "" || (a.URL == "" && !s.Live.hasPage() && s.Live.anyWindow()) {
 		pic, about, err := s.Live.windowShot(a.Window)

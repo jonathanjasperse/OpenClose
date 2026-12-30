@@ -75,7 +75,7 @@ type windowSet struct {
 }
 
 // windowEvents are the events of the app a chat's own window follows.
-var windowEvents = []string{"engine", "models", "settings", "projects", "phone-change", "notice", "skills", "gmail"}
+var windowEvents = []string{"engine", "models", "settings", "projects", "phone-change", "notice", "skills", "gmail", "remote"}
 
 // emit tells the main window's page something, and the other windows' if it
 // concerns them.

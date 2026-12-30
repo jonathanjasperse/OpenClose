@@ -34,9 +34,11 @@ type Launch struct {
 	DraftPath  string
 	Tuning
 	// Engine is strata.Name, or "" for llama.cpp. StrataContext is the length
-	// of a conversation there; Tuning is what llama.cpp gets if it takes over.
+	// of a conversation there and StrataChats how many replies it writes at the
+	// same time; Tuning is what llama.cpp gets if it takes over.
 	Engine        string
 	StrataContext int
+	StrataChats   int
 	Fixed         Choices // what the user chose, which fallbacks leave alone
 }
 
@@ -66,6 +68,8 @@ type Server struct {
 	nCtx    int
 	vision  bool
 	tools   bool // the model's chat format supports calling tools
+	slots   int  // how many requests the engine answers at the same time
+	writing int  // how many it has
 	logs    *ring
 	good    map[Launch]worked // what a model started with, if not as planned
 	http    *http.Client
@@ -253,7 +257,7 @@ func fallbacks(l Launch) []Launch {
 			return []Launch{l}
 		}
 		other := l
-		other.Engine, other.StrataContext = "", 0
+		other.Engine, other.StrataContext, other.StrataChats = "", 0, 0
 		return append([]Launch{l}, fallbacks(other)...)
 	}
 	out := []Launch{l}
@@ -494,6 +498,7 @@ func (s *Server) readProps(base string) {
 	}
 	defer resp.Body.Close()
 	var p struct {
+		Slots   int `json:"total_slots"`
 		Default struct {
 			NCtx int `json:"n_ctx"`
 		} `json:"default_generation_settings"`
@@ -509,6 +514,7 @@ func (s *Server) readProps(base string) {
 		s.nCtx = p.Default.NCtx
 		s.vision = p.Modalities.Vision
 		s.tools = p.Caps.ToolCalls
+		s.slots = p.Slots
 		s.mu.Unlock()
 	}
 }
@@ -521,6 +527,7 @@ func (s *Server) stopEngine() {
 	s.nCtx = 0
 	s.tools = false
 	s.vision = false
+	s.slots = 0
 	s.mu.Unlock()
 	if cmd == nil {
 		return

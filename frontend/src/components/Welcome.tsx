@@ -111,11 +111,13 @@ export function ModelCard({
 /** First run: no model yet. Shows three choices, lightest to most capable, and
  *  a way to use a model file that is already on the computer. */
 export function Welcome({
-  options, models, hardware, downloads, onDownload, onCancel, onSeeAll, onAddOwn,
+  options, models, hardware, downloads, onDownload, onCancel, onSeeAll, onAddOwn, onServices,
 }: {
   options: ModelInfo[]; models: ModelInfo[]; hardware: Hardware; downloads: Record<string, DownloadProgress>;
   onDownload: (id: string) => void; onCancel: (id: string) => void; onSeeAll: () => void;
   onAddOwn: () => Promise<void>;
+  /** Opens the setting for models that run on a server or at a service. */
+  onServices: () => void;
 }) {
   const [adding, setAdding] = useState(false);
   const smaller = smallerPick(models, options, hardware);
@@ -144,7 +146,7 @@ export function Welcome({
             try { await onAddOwn(); } finally { setAdding(false); }
           }}><IPlus size={16} /> {adding ? "Choosing…" : "Choose a file…"}</button>
         </GlowCard>
-        <div className="welcome-all"><button className="btn ghost" onClick={onSeeAll}>See all models</button></div>
+        <div className="welcome-all"><button className="btn ghost" onClick={onSeeAll}>See all models</button><button className="btn ghost" onClick={onServices}>Use a server or online service instead</button></div>
       </div>
     </div>
   );

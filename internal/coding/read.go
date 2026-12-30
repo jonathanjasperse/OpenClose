@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -122,5 +123,16 @@ func (s Session) readOne(p string, start, end, budget int) (string, error) {
 		return "", missing
 	}
 	defer root.Close()
-	return readRange(root, index, rel, start, end, budget)
+	return s.readKnown(root, index, rel, start, end, budget)
+}
+
+// readKnown is readRange that remembers what the file held, so that the AI
+// doesn't write over what someone else changed in it since.
+func (s Session) readKnown(root *os.Root, index int, rel string, start, end, budget int) (string, error) {
+	hash, ok := current(root, filepath.FromSlash(rel)) // before reading, to err on the safe side
+	out, err := readRange(root, index, rel, start, end, budget)
+	if ok && err == nil {
+		s.Live.saw(s.Folders[index-1], rel, hash)
+	}
+	return out, err
 }

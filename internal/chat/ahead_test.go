@@ -146,7 +146,7 @@ func TestCodingSearchSwitch(t *testing.T) {
 	s := New(store.Open(), llama.NewServer(), search.New())
 	defer s.Search.Close()
 	has := func(chat *store.Chat, off bool) (coding.Session, bool) {
-		session := s.codingSession(chat, SendRequest{Permission: "read"}, store.Settings{NoCodingSearch: off}, false, 32768, nil)
+		session := s.codingSession(s.here(""), chat, SendRequest{Permission: "read"}, store.Settings{NoCodingSearch: off}, false, 32768, nil)
 		for _, tool := range session.Tools() {
 			if tool.Function.Name == "web_search" {
 				return session, true

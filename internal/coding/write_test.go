@@ -150,3 +150,33 @@ func TestEditsForgiveSmallSlips(t *testing.T) {
 		t.Fatal("a comment the file already had was refused")
 	}
 }
+
+// Two chats can work in one project. A file isn't replaced as a whole when
+// someone else changed it since the AI read it.
+func TestWriteFileKeepsWhatOthersChanged(t *testing.T) {
+	s, dir := project(t, map[string]string{"a.txt": "one\ntwo\n"})
+	s.Live = NewLive()
+	callTool(t, s, "read_file", `{"path":"1/a.txt"}`)
+	other := s
+	other.Live, other.Reply = NewLive(), store.NewID()
+	if out := callTool(t, other, "edit_file", `{"path":"1/a.txt","old_text":"two","new_text":"three"}`); !strings.HasPrefix(out, "Saved") {
+		t.Fatal(out)
+	}
+	if out := callTool(t, s, "write_file", `{"path":"1/a.txt","content":"zero\none\ntwo\n"}`); !strings.Contains(out, "changed since you read it") {
+		t.Fatal(out)
+	}
+	// An edit of its own doesn't hide that there is something it hasn't seen.
+	callTool(t, s, "edit_file", `{"path":"1/a.txt","old_text":"one","new_text":"1"}`)
+	if out := callTool(t, s, "write_file", `{"path":"1/a.txt","content":"1\ntwo\n"}`); !strings.Contains(out, "changed since you read it") {
+		t.Fatal(out)
+	}
+	callTool(t, s, "read_files", `{"paths":["1/a.txt"]}`)
+	for _, text := range []string{`0\n1\nthree\n`, `0\n1\n3\n`} {
+		if out := callTool(t, s, "write_file", `{"path":"1/a.txt","content":"`+text+`"}`); !strings.HasPrefix(out, "Saved") {
+			t.Fatal(out)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != "0\n1\n3\n" {
+		t.Fatalf("%q", b)
+	}
+}

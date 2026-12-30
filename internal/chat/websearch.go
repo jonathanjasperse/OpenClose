@@ -47,7 +47,7 @@ var webSearchTool = llama.Tool{Type: "function", Function: llama.ToolFunction{
 // and whether a search actually ran. New results are added to *sources and numbered after the ones already
 // found, so citations stay unique across several searches. roomTokens is how
 // much space is left for results in the model's memory.
-func (s *Service) webSearch(ctx context.Context, query string, sources *[]search.Result, coding, last bool,
+func (s *Service) webSearch(ctx context.Context, ai *brain, query string, sources *[]search.Result, coding, last bool,
 	roomTokens, nCtx int, status func(string)) (string, bool) {
 	if query == "" {
 		return "The search needs a query. Call web_search with a short query.", false
@@ -74,7 +74,7 @@ func (s *Service) webSearch(ctx context.Context, query string, sources *[]search
 	if len(*sources) > 0 {
 		secs = 8 // a follow-up search
 	}
-	perPage := max(500, min(s.readingBudget(nCtx, secs)*35/10/4, 6000))
+	perPage := max(500, min(ai.readingBudget(nCtx, secs)*35/10/4, 6000))
 	perPage = min(perPage, (roomChars-1500)/4)
 	s.Search.Enrich(ctx, res, 4, perPage)
 

@@ -3,10 +3,12 @@ package download
 
 import (
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"os"
@@ -24,6 +26,9 @@ type Item struct {
 	// SHA256 is the checksum of a file that isn't a model. A download with
 	// another one is thrown away.
 	SHA256 string
+	// SHA1 is the same for a file whose publisher gives only that, as Google
+	// does for the Android tools.
+	SHA1 string
 	// Extra is a file the rest is useful without. If it can't be downloaded,
 	// the others still count as done.
 	Extra bool
@@ -209,8 +214,11 @@ func (m *Manager) fetch(ctx context.Context, it Item, progress func(int64)) erro
 		}
 	}
 	check := checkGGUF
-	if it.SHA256 != "" {
-		check = func(path string) error { return checkSum(path, it.SHA256) }
+	switch {
+	case it.SHA256 != "":
+		check = func(path string) error { return checkSum(path, it.SHA256, sha256.New()) }
+	case it.SHA1 != "":
+		check = func(path string) error { return checkSum(path, it.SHA1, sha1.New()) }
 	}
 	if err := check(part); err != nil {
 		os.Remove(part)
@@ -279,13 +287,12 @@ func (m *Manager) fetchOnce(ctx context.Context, it Item, part string, progress 
 	}
 }
 
-func checkSum(path, want string) error {
+func checkSum(path, want string, h hash.Hash) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
 		return err
 	}

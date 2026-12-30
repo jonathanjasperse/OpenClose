@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent, type MouseEvent as ClickEvent, type ReactNode } from "react";
 import { editorApi, errText, on, win } from "../lib/api";
 import { size } from "../lib/format";
-import { languageOfPath } from "../lib/highlight";
+import { languageName, languageOfPath } from "../lib/highlight";
 import { setTheme } from "../lib/theme";
 import { buildTree, filterTree, markMatch, parentsOf, type TreeNode } from "../lib/tree";
 import type { EditorInfo, FileView, SearchHit } from "../lib/types";
@@ -53,19 +53,6 @@ function markText(text: string, query: string) {
   if (last === 0) return text;
   if (last < text.length) out.push(text.slice(last));
   return out;
-}
-
-const languageNames: Record<string, string> = {
-  typescript: "TypeScript", javascript: "JavaScript", css: "CSS", scss: "SCSS", less: "Less", json: "JSON",
-  python: "Python", go: "Go", rust: "Rust", ruby: "Ruby", php: "PHP", lua: "Lua", c: "C", cpp: "C++", csharp: "C#",
-  java: "Java", kotlin: "Kotlin", swift: "Swift", bash: "Shell script", powershell: "PowerShell", sql: "SQL",
-  yaml: "YAML", ini: "Settings", markdown: "Markdown", cmake: "CMake", makefile: "Makefile", diff: "Changes", dockerfile: "Dockerfile",
-};
-
-function languageName(path: string): string {
-  const lang = languageOfPath(path);
-  if (lang === "xml") return /\.html?$/i.test(path) ? "HTML" : /\.vue$/i.test(path) ? "Vue" : "XML";
-  return languageNames[lang] ?? "Plain text";
 }
 
 const ICollapse = ({ size: s = 16 }: { size?: number }) => (

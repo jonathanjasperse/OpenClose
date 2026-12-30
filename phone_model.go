@@ -37,7 +37,7 @@ func installedModel(id string) error {
 
 // phonePickModel makes a model the one in use and loads it.
 func (a *App) phonePickModel(q phoneModelChoice) (any, error) {
-	if err := installedModel(q.ID); err != nil {
+	if err := a.available(q.ID); err != nil {
 		return nil, err
 	}
 	a.SetDefaultModel(q.ID)

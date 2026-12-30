@@ -18,7 +18,7 @@ var createWords = regexp.MustCompile(`(?i)\b(make|create|build|generate|turn|con
 
 // buildSheet turns the sheet block(s) in a reply into a real workbook,
 // checks every formula, and lets the model fix mistakes once.
-func (s *Service) buildSheet(ctx context.Context, chat *store.Chat, reply, userText string, status func(string)) ([]store.File, string) {
+func (s *Service) buildSheet(ctx context.Context, ai *brain, chat *store.Chat, reply, userText string, status func(string)) ([]store.File, string) {
 	blocks := sheets.FindBlocks(reply)
 	if len(blocks) == 0 {
 		// Small models sometimes forget the fence: accept plain tables when
@@ -49,7 +49,7 @@ func (s *Service) buildSheet(ctx context.Context, chat *store.Chat, reply, userT
 	// One automatic repair round for broken formulas.
 	if len(res.Issues) > 0 {
 		status("Double-checking the formulas…")
-		if fixed := s.repairSheet(ctx, res); fixed != nil {
+		if fixed := s.repairSheet(ctx, ai, res); fixed != nil {
 			res.Issues = fixed.Issues
 		}
 	}
@@ -85,7 +85,7 @@ func (s *Service) buildSheet(ctx context.Context, chat *store.Chat, reply, userT
 	return []store.File{f}, note
 }
 
-func (s *Service) repairSheet(ctx context.Context, res *sheets.Result) *sheets.Result {
+func (s *Service) repairSheet(ctx context.Context, ai *brain, res *sheets.Result) *sheets.Result {
 	var b strings.Builder
 	b.WriteString("These formulas in the spreadsheet have problems:\n")
 	for _, is := range res.Issues {
@@ -98,7 +98,7 @@ func (s *Service) repairSheet(ctx context.Context, res *sheets.Result) *sheets.R
 		"If there are several sheets, write ### Sheet \"Name\" before its lines.")
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	out, err := s.LLM.Complete(cctx, llama.Request{MaxTokens: 400, Temperature: 0.2, Messages: []llama.Message{
+	out, err := ai.Complete(cctx, llama.Request{MaxTokens: 400, Temperature: 0.2, Messages: []llama.Message{
 		{Role: "system", Content: "You fix Excel formulas. Use only real Excel functions and cell addresses that exist."},
 		{Role: "user", Content: b.String()},
 	}})

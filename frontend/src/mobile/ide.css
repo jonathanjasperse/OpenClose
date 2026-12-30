@@ -1,0 +1,57 @@
+/* The code editor (Ide.tsx). Its colours for code are the computer's, in code.css. */
+main.editing { max-width:none; }
+.ide { --code-mono:"Roboto Mono","Droid Sans Mono",monospace; --ink:255,255,255; --text-4:#7d7d7d; --accent:var(--text);
+  flex:1; min-height:0; position:relative; display:flex; padding-top:var(--top); text-size-adjust:none; -webkit-text-size-adjust:none; }
+[data-theme="light"] .ide { --ink:0,0,0; --text-4:#8c867d; }
+.ide[hidden] { display:none; }
+.ide-main { flex:1; min-width:0; display:flex; flex-direction:column; }
+.ide-head { display:flex; align-items:center; gap:6px; flex:none; padding:7px 10px; }
+.ide-head button:not(.pill) { min-width:42px; min-height:42px; }
+.ide-head .pill { min-height:38px; }
+.ide-name { flex:1; min-width:0; line-height:1.25; }
+.ide-name :is(b,small) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ide-name b { font-size:15px; }
+.ide-name small { font-size:12px; }
+/* The files lie over the text, and beside it where there is room. */
+.ide-files { position:absolute; inset:var(--top) 0 0; z-index:3; display:flex; flex-direction:column; background:var(--sheet); }
+.ide-files>input { flex:none; width:auto; margin:2px 12px 8px; padding:9px 14px; }
+.ide-files .files { padding:0 8px 16px; }
+.ide-files h3 { margin:14px 8px 4px; font-size:13px; font-weight:600; color:var(--text-3); }
+.ide-files .muted { margin:8px; }
+.ide-project { position:relative; flex:1; min-width:0; margin:0; padding:8px 6px; display:flex; align-items:center; gap:6px; }
+.ide-project b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:17px; }
+.ide-project select { position:absolute; inset:0; margin:0; opacity:0; }
+.ide-row,.ide-hit { width:100%; border-radius:10px; text-align:left; }
+.ide-row { min-height:42px; justify-content:flex-start; gap:9px; padding-right:10px; font-size:15px; }
+.ide-row span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ide-row.on { background:var(--raised); }
+.ide-hit { flex-direction:column; align-items:flex-start; gap:1px; padding:7px 10px; }
+.ide-hit :is(small,code) { max-width:100%; padding:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:none; }
+.ide-tabs { display:flex; flex:none; overflow-x:auto; scrollbar-width:none; border-bottom:1px solid var(--edge-soft); }
+.ide-tabs span { display:flex; flex:none; border-right:1px solid var(--edge-soft); color:var(--text-3); }
+.ide-tabs span.on { background:var(--raised); color:var(--text); }
+.ide-tabs button { min-width:36px; min-height:38px; border-radius:0; font-size:13.5px; }
+.ide-tabs button:first-child { padding-left:12px; gap:6px; }
+.ide-tabs i { margin:0; background:var(--text-2); }
+.ide-note { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; flex:none; padding:10px 12px; background:var(--card); font-size:14px; }
+.ide-note p { flex:1 1 100%; }
+.ide-find { display:flex; align-items:center; flex:none; gap:2px; padding:0 8px 6px; }
+.ide-find input { flex:1; min-width:0; margin:0; padding:8px 12px; }
+.ide-find small { padding:0 6px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.ide-find button { min-width:38px; min-height:38px; }
+.ide-pane { flex:1; min-height:0; display:flex; flex-direction:column; border-top:1px solid var(--edge-soft); }
+.ide-pane .nothing { margin:auto; padding:30px; text-align:center; color:var(--text-3); }
+.ide-picture { flex:1; min-height:0; overflow:auto; display:grid; place-items:center; padding:16px; }
+.ide-foot { display:flex; align-items:center; gap:8px; flex:none; padding:5px 10px 8px; border-top:1px solid var(--edge-soft); }
+.ide-foot small { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ide-foot .pill { min-height:38px; }
+.ide .desk-keys { flex:none; padding:6px 8px; border-top:1px solid var(--edge-soft); }
+.ide .desk-keys button { min-width:40px; }
+/* The phone's own rules for text boxes and for code in replies stay out of it. */
+.ide .code-scroll { font-size:13px; line-height:20px; overscroll-behavior:contain; }
+.ide .code-gutter { min-width:38px; padding:10px 9px 10px 6px; }
+.ide .code-layer pre { display:block; max-height:none; overflow:visible; border:0; border-radius:0; background:none; font:inherit; padding:10px 40px 10px 4px; }
+.ide .code-input { min-height:0; max-height:none; padding:10px 40px 10px 4px; }
+@media(min-width:720px) {
+  .ide-files { position:static; flex:none; width:290px; border-right:1px solid var(--edge-soft); }
+}

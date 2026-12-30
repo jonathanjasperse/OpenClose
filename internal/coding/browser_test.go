@@ -172,7 +172,10 @@ func TestFilesCanBeChosenAndDownloadsSeen(t *testing.T) {
 	expect(`{"element":"Photo","path":"sample.png"}`, "Photo sample.png")
 	expect(`{"element":"Upload a file","path":"1/missing.pdf"}`, "there is no file at 1/missing.pdf")
 	expect(`{"element":"Upload a file","path":"1/.env"}`, "excluded")
+	before := pickerWait
+	pickerWait = time.Second
 	expect(`{"element":"Files","path":"sample.txt"}`, "didn't open a file picker")
+	pickerWait = before
 	if out := callTool(t, s, "type_page", `{"element":"Photo","text":"C:\\photo.png"}`); !strings.Contains(out, "choose_file") {
 		t.Errorf("typing into a file picker:\n%s", out)
 	}

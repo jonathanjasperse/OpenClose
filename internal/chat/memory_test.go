@@ -58,7 +58,7 @@ func TestLookBack(t *testing.T) {
 	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
 	var asked []string
 	s := New(store.Open(), nil, nil)
-	s.review.ask = func(_ context.Context, r llama.Request) (string, error) {
+	s.review.ask = func(_ context.Context, _ string, r llama.Request) (string, error) {
 		asked = append(asked, fmt.Sprint(r.Messages))
 		return "ADD: The user teaches music in Leeds.", nil
 	}

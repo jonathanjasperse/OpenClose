@@ -1,4 +1,6 @@
 import { AgentSection, AppsSection } from "./Agent";
+import { ServicesSection } from "./Services";
+import { AndroidSetting } from "./Android";
 import { DocsSection } from "./Docs";
 import { MemorySection } from "./Memory";
 import { useEffect, useMemo, useState } from "react";
@@ -371,8 +373,8 @@ function StorageSetting({ onError }: { onError: (message: string) => void }) {
 }
 
 export function SettingsPage({
-  settings, version, onSave, onError,
-}: { settings: Settings; version: string; onSave: (s: Settings) => void; onError: (m: string) => void }) {
+  settings, version, downloads, onSave, onError,
+}: { settings: Settings; version: string; downloads: Record<string, DownloadProgress>; onSave: (s: Settings) => void; onError: (m: string) => void }) {
   const [s, setS] = useState(settings);
   const [advanced, setAdvanced] = useState(!!settings.searchUrl);
   useEffect(() => setS(settings), [settings]);
@@ -422,7 +424,7 @@ export function SettingsPage({
               <Toggle on={!s.noWebLibraries} onChange={(v) => save({ noWebLibraries: !v })} label="Let tested pages load code libraries" />
             </div>
             <div className="setting">
-              <div><div className="t">Let commands download packages and tools</div><div className="d">When the AI builds a project, its commands can download what the project needs from official package sites such as npm, PyPI, Go, NuGet, GitHub, GitLab and SourceForge. That includes code libraries and tools like JUCE, CMake, pluginval and installer makers. Those sites see what is downloaded. Nothing else on the internet can be reached.</div></div>
+              <div><div className="t">Let commands download packages and tools</div><div className="d">When the AI builds a project, its commands can download what the project needs from official package sites such as npm, PyPI, Go, NuGet, Maven Central, Google's Android site, Gradle, GitHub, GitLab and SourceForge. That includes code libraries and tools like JUCE, CMake, pluginval and installer makers. Those sites see what is downloaded. Nothing else on the internet can be reached.</div></div>
               <Toggle on={!s.noPackageDownloads} onChange={(v) => save({ noPackageDownloads: !v })} label="Let commands download packages and tools" />
             </div>
             <div className="setting">
@@ -433,6 +435,7 @@ export function SettingsPage({
               <div><div className="t">Audio plugin testing</div><div className="d">For people making audio plugins, the effects and instruments music programs use. The AI can load the plugins it builds in REAPER, out of sight, play test sounds through them, listen to what comes out and try their windows. You need REAPER installed, and its own license terms apply. Works on Windows for now. Leave it off otherwise, so the AI isn't given tools it won't use.</div></div>
               <Toggle on={!!s.pluginTesting} onChange={(v) => save({ pluginTesting: v })} label="Audio plugin testing" />
             </div>
+            <AndroidSetting settings={s} save={save} progress={downloads["android-tools"]} onError={onError} />
             <div className="setting" style={{ display: "block" }}>
               <div className="t">Test environment</div>
               <div className="d" style={{ marginBottom: 10 }}>Optional. The AI runs tests in a temporary copy of the project on this computer. To run them in a trusted Linux image already installed in local Docker instead, enter its name. No images are downloaded.</div>
@@ -443,6 +446,7 @@ export function SettingsPage({
 
         <AgentSection settings={s} save={save} onError={onError} />
         <AppsSection settings={s} save={save} />
+        <ServicesSection settings={s} save={save} onError={onError} />
 
         <div className="section">
           <span className="label">Answers</span>

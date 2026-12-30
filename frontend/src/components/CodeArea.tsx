@@ -19,6 +19,11 @@ export interface CodeHandle {
   selectMatch(): void;
   /** The text selected now, if any. */
   selected(): string;
+  /** What a phone's keyboard has no keys for. */
+  type(text: string): void;
+  indent(back: boolean): void;
+  undo(redo: boolean): void;
+  move(by: number): void;
 }
 
 /** Moves the text to a line found by searching the project, selecting the match. */
@@ -154,6 +159,16 @@ export function CodeArea({
       const lineHeight = parseFloat(style.lineHeight) || 19;
       const pad = parseFloat(style.paddingTop) || 10;
       scroller.scrollTop = Math.max(0, pad + (reveal.line - 1) * lineHeight - scroller.clientHeight / 2 + lineHeight);
+      // Sideways only when the match would be out of sight. Every letter is
+      // as wide as any other, and a tab goes on to the next multiple of 4.
+      const pen = document.createElement("canvas").getContext("2d")!;
+      pen.font = style.font;
+      const wide = pen.measureText("0").width;
+      let column = 0;
+      for (const c of a.value.slice(start, from)) column += c === "\t" ? 4 - column % 4 : 1;
+      const left = parseFloat(style.paddingLeft) + column * wide;
+      const room = scroller.clientWidth - (scroller.querySelector<HTMLElement>(".code-gutter")?.offsetWidth ?? 0);
+      scroller.scrollLeft = left + (to - from + 2) * wide > room ? left - room / 3 : 0;
     }
     shownReveal.current?.();
   }, [visible, reveal]);
@@ -182,6 +197,16 @@ export function CodeArea({
         const a = area.current;
         return a ? a.value.slice(a.selectionStart, a.selectionEnd) : "";
       },
+      type: (text) => { if (area.current) { area.current.focus(); insert(area.current, text); } },
+      indent: (back) => { if (area.current) { area.current.focus(); indent(area.current, back); } },
+      undo: (redo) => { area.current?.focus(); document.execCommand(redo ? "redo" : "undo"); },
+      move: (by) => {
+        const a = area.current;
+        if (!a) return;
+        a.focus();
+        const to = Math.max(0, Math.min(a.value.length, (by < 0 ? a.selectionStart : a.selectionEnd) + by));
+        a.setSelectionRange(to, to);
+      },
     };
   });
 
@@ -193,28 +218,37 @@ export function CodeArea({
     onCursor(countLines(a.value.slice(0, pos)), pos - a.value.lastIndexOf("\n", pos - 1));
   };
 
+  // The line and column on show belong to the file on show.
+  useEffect(() => { if (visible) report(); }, [visible]);
+
+  /** What Tab does, and Shift+Tab with back. */
+  const indent = (a: HTMLTextAreaElement, back: boolean) => {
+    const { selectionStart: s, selectionEnd: end, value: v } = a;
+    const several = v.slice(s, end).includes("\n");
+    if (!back && !several) return insert(a, unit);
+    // Indent or outdent every line the selection touches.
+    const from = v.lastIndexOf("\n", s - 1) + 1;
+    const to = several && v[end - 1] === "\n" ? end - 1 : end;
+    const stop = v.indexOf("\n", to) < 0 ? v.length : v.indexOf("\n", to);
+    const block = v.slice(from, stop);
+    const changed = block.split("\n").map((l) => {
+      if (!back) return l ? unit + l : l;
+      if (l.startsWith("\t")) return l.slice(1);
+      return l.slice(Math.min(/^ */.exec(l)![0].length, unit === "\t" ? 4 : unit.length));
+    }).join("\n");
+    if (changed === block) return;
+    a.setSelectionRange(from, stop);
+    insert(a, changed);
+    if (several) a.setSelectionRange(from, from + changed.length);
+    else a.setSelectionRange(Math.max(from, s - block.length + changed.length), Math.max(from, end - block.length + changed.length));
+  };
+
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const a = e.currentTarget;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Tab") {
       e.preventDefault();
-      const { selectionStart: s, selectionEnd: end, value: v } = a;
-      const several = v.slice(s, end).includes("\n");
-      if (!e.shiftKey && !several) return insert(a, unit);
-      // Indent or outdent every line the selection touches.
-      const from = v.lastIndexOf("\n", s - 1) + 1;
-      const to = several && v[end - 1] === "\n" ? end - 1 : end;
-      const stop = v.indexOf("\n", to) < 0 ? v.length : v.indexOf("\n", to);
-      const block = v.slice(from, stop);
-      const changed = block.split("\n").map((l) => {
-        if (!e.shiftKey) return l ? unit + l : l;
-        if (l.startsWith("\t")) return l.slice(1);
-        return l.slice(Math.min(/^ */.exec(l)![0].length, unit === "\t" ? 4 : unit.length));
-      }).join("\n");
-      if (changed === block) return;
-      a.setSelectionRange(from, stop);
-      insert(a, changed);
-      a.setSelectionRange(from, from + changed.length);
+      indent(a, e.shiftKey);
       return;
     }
     if (e.key === "Enter" && !e.shiftKey) {

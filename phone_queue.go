@@ -5,7 +5,6 @@ import (
 	"strings"
 	"sync"
 
-	"openclose/internal/catalog"
 	"openclose/internal/chat"
 	"openclose/internal/coding"
 	"openclose/internal/store"
@@ -57,9 +56,8 @@ func (a *App) validatePhoneMessage(q chat.SendRequest) error {
 		return errors.New("Choose a thinking level.")
 	}
 	if q.ModelID != "" {
-		m, ok := catalog.Get(q.ModelID)
-		if !ok || !m.Installed() {
-			return errors.New("Choose an installed model.")
+		if err := a.available(q.ModelID); err != nil {
+			return err
 		}
 	}
 	for _, id := range q.AttachmentIDs {

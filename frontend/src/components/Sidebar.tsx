@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { draggable, useFolderUnder } from "../lib/drag";
 import { AgentMark } from "./AgentMark";
-import type { ChatFolder, ChatSummary, EngineState, Goal, ModelInfo } from "../lib/types";
-import { IBeside, IBook, ICheck, IChevron, IChip, IClock, IClose, IEdit, IFolder, ILibrary, IMore, INew, IPeople, IPin, IPlus, ISearch, ISettings, ITrash, IWindow } from "./Icons";
+import { awayNote } from "../lib/pick";
+import type { ChatFolder, ChatSummary, EngineState, Goal, ModelInfo, RemoteModel } from "../lib/types";
+import { IBeside, IBook, ICheck, IChevron, IChip, IClock, IClose, ICloud, IEdit, IFolder, ILibrary, IMore, INew, IPeople, IPin, IPlus, ISearch, ISettings, ITrash, IWindow } from "./Icons";
 import { Confirm, Menu } from "./Popover";
 
 export type View = "chat" | "library" | "models" | "settings" | "scheduled" | "data" | "skills" | "contacts";
 
 export function Sidebar({
-  view, chats, folders, activeChatId, busyChats, engine, models,
+  view, chats, folders, activeChatId, busyChats, engine, models, away,
   onNewChat, onOpenChat, onView, onRename, onPin, onDelete, onSearch, scheduledCount = 0, skillsWaiting = 0,
   onNewFolder, onRenameFolder, onDeleteFolder, onMoveChat, onNewChatIn, newChatIn, onBeside, onOwnWindow, inWindows, agent, goals = {},
 }: {
@@ -42,6 +43,8 @@ export function Sidebar({
   busyChats: Set<string>;
   engine: EngineState;
   models: ModelInfo[];
+  /** The model in use, if it runs elsewhere. */
+  away?: RemoteModel;
   onNewChat: () => void;
   onOpenChat: (id: string) => void;
   onView: (v: View) => void;
@@ -306,7 +309,7 @@ export function Sidebar({
       </div>
 
       <div className="side-bottom">
-        <EngineLine engine={engine} title={titleOf(engine.modelId)} next={titleOf(engine.next)} hasModels={models.some((m) => m.installed)} />
+        <EngineLine engine={engine} title={titleOf(engine.modelId)} next={titleOf(engine.next)} hasModels={models.some((m) => m.installed)} away={away} />
         <button className={`nav-item ${view === "settings" ? "active" : ""}`} onClick={() => onView("settings")}>
           <ISettings /> Settings
         </button>
@@ -368,7 +371,15 @@ export function Sidebar({
   );
 }
 
-function EngineLine({ engine, title, next, hasModels }: { engine: EngineState; title?: string; next?: string; hasModels: boolean }) {
+function EngineLine({ engine, title, next, hasModels, away }: { engine: EngineState; title?: string; next?: string; hasModels: boolean; away?: RemoteModel }) {
+  if (away) {
+    return (
+      <div className="engine-status" title={awayNote(away)}>
+        <ICloud size={14} />
+        <span>{away.name} on {away.where}</span>
+      </div>
+    );
+  }
   let cls = "", text = "", tip = engine.message || "The AI runs on this computer.";
   switch (engine.status) {
     case "ready":

@@ -169,8 +169,23 @@ func snapshotWith(source, dst string, deps func(rel string), copied func(rel str
 	})
 }
 
+// gradleOutput says whether a folder is what Gradle made when it built an
+// Android app. That can be tens of thousands of files, and a build in the copy
+// makes its own.
+func gradleOutput(root *os.Root, rel, name string) bool {
+	switch name {
+	case ".gradle", ".cxx":
+		return true
+	case "build":
+		_, err := root.Stat(filepath.Join(filepath.FromSlash(rel), "intermediates"))
+		return err == nil
+	}
+	return false
+}
+
 // walkProject visits each folder and file that a copy of the project holds:
-// not what the AI may not see, links, special files or files over 8 MB.
+// not what the AI may not see, links, special files, files over 8 MB
+// or what Gradle made.
 // Dependency folders go to deps instead, when given. It stops with an error
 // over 30,000 entries or 512 MB.
 func walkProject(source string, deps func(rel string), visit func(root *os.Root, rel string, info fs.FileInfo) error) error {
@@ -197,7 +212,7 @@ func walkProject(source string, deps func(rel string), visit func(root *os.Root,
 			deps(path)
 			return fs.SkipDir
 		}
-		if excluded(entry.Name()) || link {
+		if excluded(entry.Name()) || link || entry.IsDir() && gradleOutput(root, path, entry.Name()) {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}

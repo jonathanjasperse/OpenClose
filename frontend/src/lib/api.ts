@@ -4,7 +4,7 @@ import * as Ed from "../../wailsjs/go/main/Editor";
 import * as Win from "../../wailsjs/go/main/Window";
 import * as RT from "../../wailsjs/runtime/runtime";
 import type {
-  AICommand, AppDocs, BrowserScreen, Contact, Goal, Mode, ModeName, Project, HistoryEntry, UndoOutcome, Bootstrap, CatalogModel, Chat, ChatFolder, ChatSummary, DataUsage, EngineState, Grid, LibFile, Memories, ModelInfo, ModelOptions, ModelPlan, ScheduledTask, Settings, Skill, SkillText, EditorInfo, FileView, ProjectTree, SaveResult, SearchResults, Site, TerminalOutput, ToMain, ToWindow, WindowInfo, WindowRequest,
+  AICommand, AIConnection, AIServices, AppDocs, BrowserScreen, Contact, Goal, Mode, ModeName, Project, HistoryEntry, UndoOutcome, Bootstrap, CatalogModel, Chat, ChatFolder, ChatSummary, DataUsage, EngineState, Grid, LibFile, Memories, ModelInfo, ModelOptions, ModelPlan, RemoteModel, ScheduledTask, ServiceDraft, Settings, Skill, SkillText, EditorInfo, FileView, ProjectTree, SaveResult, SearchResults, Site, TerminalOutput, ToMain, ToWindow, WindowInfo, WindowRequest,
 } from "./types";
 
 // A separate window has none of the app's own methods (see popout.go). It is
@@ -36,10 +36,23 @@ export const api = {
    *  "vision" for its picture reader, "draft" for its MTP file. */
   downloadHelper: (id: string, role: "vision" | "draft") => Go.DownloadHelper(id, role),
   downloadStrata: (id: string) => Go.DownloadStrata(id),
+  /** The tools for building Android apps and trying them on an emulator. */
+  androidStatus: () => Go.AndroidStatus(),
+  androidLicense: () => Go.AndroidLicense(),
+  /** `license` is the text the user just accepted, or "" if they did before. */
+  installAndroid: (license: string) => Go.InstallAndroid(license),
+  removeAndroid: () => Go.RemoveAndroid(),
   cancelDownload: (id: string) => Go.CancelDownload(id),
   deleteModel: (id: string) => Go.DeleteModel(id),
   /** Opens a file picker; resolves to null if the user cancels. */
   addCustomModel: () => cast<CatalogModel | null>(Go.AddCustomModel()),
+  /** The servers and services AI models can run on, and those the user added. */
+  aiServices: () => cast<AIServices>(Go.AIServices()),
+  remoteModels: () => cast<RemoteModel[]>(Go.RemoteModels()),
+  /** Checks a server or service first, and keeps it only if it answers. */
+  saveAIService: (d: ServiceDraft) => cast<AIConnection>(Go.SaveAIService(d as any)),
+  showAIModels: (id: string, models: string[]) => Go.ShowAIModels(id, models),
+  removeAIService: (id: string) => Go.RemoveAIService(id),
   setDefaultModel: (id: string) => cast<Settings>(Go.SetDefaultModel(id)),
   prepareModel: (id: string) => Go.PrepareModel(id),
   unloadModel: () => Go.UnloadModel(),

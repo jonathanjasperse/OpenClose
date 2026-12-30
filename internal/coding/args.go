@@ -27,6 +27,10 @@ type arguments struct {
 	// parameters to set, and the AI's own Lua code.
 	Plugin, Code     string
 	Sounds, Settings []string
+	// For the emulator tools: which APK, a long press, where to scroll and
+	// words to find in the app's log. At, Text and Keys are used too.
+	App, Scroll, Log string
+	Hold             bool
 	// For use_skill and save_skill.
 	Name, When, Instructions string
 }
@@ -144,6 +148,26 @@ func decodeArgs(tool, raw string) (arguments, error) {
 		a.Sounds = list(pick("sounds", "sound", "signals", "signal", "audio", "input"))
 		a.Settings = list(pick("settings", "parameters", "params", "set"))
 		a.Minutes = number(pick("minutes", "timeout_minutes", "time_limit", "max_minutes"))
+	case "run_in_emulator":
+		a.Command = strings.TrimSpace(text(pick("build", "build_command", "command", "cmd")))
+		a.App = cleanPath(text(pick("apk", "apk_path", "app", "file", "name")))
+		a.Minutes = number(pick("minutes", "timeout_minutes", "time_limit", "max_minutes"))
+	case "look_at_emulator":
+		a.Log = strings.TrimSpace(text(pick("log", "logcat", "filter", "find", "query")))
+		if a.Log == "false" {
+			a.Log = ""
+		}
+	case "use_emulator":
+		a.At = point2(pick("tap", "click", "at", "element", "target", "number", "button", "field", "point"))
+		if a.At == "" {
+			if x, y := pick("x"), pick("y"); x != nil && y != nil {
+				a.At = strings.TrimSpace(text(x)) + "," + strings.TrimSpace(text(y))
+			}
+		}
+		a.Text = text(pick("text", "type", "value", "input"))
+		a.Keys = strings.TrimSpace(text(pick("keys", "key", "press")))
+		a.Scroll = strings.TrimSpace(text(pick("scroll", "swipe", "direction")))
+		a.Hold = truthy(pick("hold", "long_press", "long"))
 	case "reaper_script":
 		a.Code = text(pick("code", "script", "lua", "source"))
 	case "web_search":

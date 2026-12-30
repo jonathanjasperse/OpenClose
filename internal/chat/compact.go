@@ -14,7 +14,7 @@ import (
 // compact condenses the older part of a conversation into a summary when the
 // model's memory is filling up. The most recent exchange stays word-for-word.
 // Returns true if anything was condensed.
-func (s *Service) compact(ctx context.Context, chat *store.Chat, userIdx int) bool {
+func (s *Service) compact(ctx context.Context, ai *brain, chat *store.Chat, userIdx int) bool {
 	// Keep the current message and the exchange before it.
 	keepFrom := userIdx
 	for i := userIdx - 1; i >= 0; i-- {
@@ -42,8 +42,8 @@ func (s *Service) compact(ctx context.Context, chat *store.Chat, userIdx int) bo
 		return false
 	}
 
-	nCtx := s.LLM.NCtx()
-	budget := s.notesBudget(nCtx) * 7 / 2 // characters
+	nCtx := ai.NCtx()
+	budget := ai.notesBudget(nCtx) * 7 / 2 // characters
 	var conv strings.Builder
 	for _, m := range old {
 		c := m.Content + actionNotes(m.Actions, 1200) + undoneNote(m)
@@ -79,7 +79,7 @@ func (s *Service) compact(ctx context.Context, chat *store.Chat, userIdx int) bo
 
 	cctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	out, err := s.LLM.Complete(cctx, llama.Request{MaxTokens: 700, Temperature: 0.3, Messages: []llama.Message{
+	out, err := ai.Complete(cctx, llama.Request{MaxTokens: 700, Temperature: 0.3, Messages: []llama.Message{
 		{Role: "system", Content: "You write faithful, compact notes about conversations."},
 		{Role: "user", Content: prompt},
 	}})

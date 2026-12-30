@@ -291,7 +291,7 @@ export interface TerminalState {
 /** What a separate window tells the main one. */
 export type ToMain =
   | { run: { commands: string[]; project: string; chat: string } }
-  | { watch: string } | { page: string } | { printed: string } | { models: true } | { skills: true };
+  | { watch: string } | { page: string } | { printed: string } | { models: true } | { skills: true } | { services: true };
 /** What the main window tells the browser's and the AI terminal's. */
 export interface ToWindow { chatId?: string | null; working?: boolean; printed?: string[]; page?: string }
 
@@ -319,8 +319,11 @@ export interface Settings {
   noPackageDownloads?: boolean;
   /** The AI may load the audio plugins it builds in REAPER. Off unless turned on. */
   pluginTesting?: boolean;
+  androidTesting?: boolean;
   /** The AI may use the user's own apps, each once they allow it in a chat. */
   appControl?: boolean;
+  /** Chats may use AI models that run elsewhere. Off unless turned on. */
+  remoteModels?: boolean;
   modelOptions?: Record<string, ModelOptions>;
   defaultModel: string;
   webSearch: boolean;
@@ -420,7 +423,35 @@ export interface Bootstrap {
   engine: EngineState;
   searchAvailable: boolean;
   dataDir: string;
+  remote: RemoteModel[] | null;
 }
+
+/** A model that runs elsewhere, as the model menu shows it. */
+export interface RemoteModel {
+  id: string;
+  name: string;
+  /** The server or service. `own` says it is the user's own server. */
+  where: string;
+  own: boolean;
+  context: number;
+  vision: boolean;
+}
+/** A server or online service the user connected. Its key never comes here. */
+export interface AIConnection {
+  id: string;
+  kind: string;
+  name: string;
+  address: string;
+  hasKey: boolean;
+  slots?: number;
+  models: { id: string; name: string; context: number; vision?: boolean; noTools?: boolean; shown: boolean }[];
+}
+export interface AIServices {
+  /** `typed` means the user types its address. */
+  kinds: { kind: string; name: string; keyPage: string; typed: boolean }[];
+  list: AIConnection[];
+}
+export interface ServiceDraft { id: string; kind: string; name: string; address: string; key: string; context: number }
 
 /** A command the AI ran, for the side panel. */
 export interface AICommand {

@@ -25,10 +25,11 @@ func TestPackageSitesAreKnownByName(t *testing.T) {
 		"objects.githubusercontent.com": true, "release-assets.githubusercontent.com": true,
 		"proxy.golang.org": true, "sum.golang.org": true, "files.pythonhosted.org": true, "api.nuget.org": true,
 		"downloads.sourceforge.net": true, "netix.dl.sourceforge.net": true, "files.jrsoftware.org": true,
-		"center2.conan.io": true, "gitlab.com": true,
+		"center2.conan.io": true, "gitlab.com": true, "repo.maven.apache.org": true, "dl.google.com": true,
+		"plugins.gradle.org": true, "services.gradle.org": true,
 
 		"example.com": false, "evilgithub.com": false, "github.com.evil.example": false, "githubusercontent.com.evil.example": false,
-		"notsourceforge.net": false, "localhost": false, "140.82.112.3": false, "[::1]": false, "": false,
+		"google.com": false, "www.google.com": false, "notsourceforge.net": false, "localhost": false, "140.82.112.3": false, "[::1]": false, "": false,
 	} {
 		if got := packageSite(host); got != want {
 			t.Errorf("packageSite(%q) = %v", host, got)

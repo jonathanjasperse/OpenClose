@@ -1,0 +1,74 @@
+/* The code editor, on the computer and on the phone. */
+
+/* The text of a file: a see-through text box over the same text in colour. */
+.code-scroll { flex: 1; min-height: 0; overflow: auto; font-family: var(--code-mono); font-size: 13.5px; line-height: 19px; }
+.code-grid { display: flex; width: max-content; min-width: 100%; min-height: 100%; }
+.code-gutter { position: sticky; left: 0; z-index: 2; flex: none; min-width: 52px; padding: 10px 14px 10px 10px; background: var(--bg); color: var(--text-4); text-align: right; white-space: pre; user-select: none; font-variant-numeric: tabular-nums; }
+.code-layer { position: relative; flex: 1; }
+.code-layer pre, .code-input { margin: 0; padding: 10px 48px 10px 6px; font: inherit; line-height: inherit; letter-spacing: normal; tab-size: 4; white-space: pre; overflow-wrap: normal; word-break: normal; }
+.code-colour { position: relative; min-height: 100%; pointer-events: none; }
+.code-marks { position: absolute; inset: 0; color: transparent; pointer-events: none; }
+.code-marks mark { background: rgba(var(--ink), 0.2); color: transparent; border-radius: 2px; }
+.code-marks mark.cur { background: rgba(var(--ink), 0.42); box-shadow: 0 0 0 1px var(--accent); }
+.code-input {
+  position: absolute; inset: 0; width: 100%; height: 100%; resize: none; overflow: hidden;
+  border: 0; outline: none; background: transparent; color: transparent; -webkit-text-fill-color: transparent;
+  caret-color: var(--text); user-select: text;
+}
+.code-input::selection { background: rgba(var(--ink), 0.18); }
+
+/* The code editor window colours code the way VS Code's dark theme does,
+   so it looks the way people know from there. Code in replies keeps the
+   app's own colours above. */
+.editor-app :is(.code-colour, .md-doc pre) { color: #d4d4d4; }
+.editor-app :is(.code-colour, .md-doc pre) :is(.hljs-keyword, .hljs-literal, .hljs-variable.language_, .hljs-doctag, .hljs-name, .hljs-template-tag) { color: #569cd6; }
+.editor-app :is(.code-colour, .md-doc pre) :is(.hljs-keyword.ctrl, .hljs-meta, .hljs-meta .hljs-keyword) { color: #c586c0; font-style: normal; }
+.editor-app :is(.code-colour, .md-doc pre) :is(.hljs-string, .hljs-meta .hljs-string, .hljs-code, .hljs-link) { color: #ce9178; }
+.editor-app :is(.code-colour, .md-doc pre) :is(.hljs-comment, .hljs-quote) { color: #6a9955; font-style: normal; }
+.editor-app :is(.code-colour, .md-doc pre) :is(.hljs-number, .hljs-symbol) { color: #b5cea8; }
+.editor-app :is(.code-colour, .md-doc pre) :is(.hljs-title, .hljs-title.function_) { color: #dcdcaa; font-weight: normal; }
+.editor-app :is(.code-colour, .md-doc pre) :is(.hljs-title.class_, .hljs-title.class_.inherited__, .hljs-type, .hljs-built_in) { color: #4ec9b0; }
+.editor-app :is(.code-colour, .md-doc pre) :is(.hljs-variable, .hljs-params, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-template-variable, .hljs-tag .hljs-attr) { color: #9cdcfe; }
+.editor-app :is(.code-colour, .md-doc pre) .hljs-variable.constant_ { color: #4fc1ff; }
+.editor-app :is(.code-colour, .md-doc pre) .hljs-regexp { color: #d16969; }
+.editor-app :is(.code-colour, .md-doc pre) .hljs-char.escape_ { color: #d7ba7d; }
+.editor-app :is(.code-colour, .md-doc pre) :is(.hljs-selector-tag, .hljs-selector-class, .hljs-selector-id, .hljs-selector-pseudo, .hljs-selector-attr) { color: #d7ba7d; }
+.editor-app :is(.code-colour, .md-doc pre) .hljs-tag { color: #808080; }
+.editor-app :is(.code-colour, .md-doc pre) .hljs-tag .hljs-string { color: #ce9178; }
+.editor-app :is(.code-colour, .md-doc pre) .hljs-bullet { color: #6796e6; }
+.editor-app :is(.code-colour, .md-doc pre) :is(.hljs-operator, .hljs-punctuation, .hljs-subst) { color: #d4d4d4; }
+.editor-app :is(.code-colour, .md-doc pre) .hljs-section { color: #569cd6; font-weight: 700; }
+/* Batch files: commands like echo and set are keywords there. */
+.editor-app :is(.code-colour, .md-doc pre).lang-dos .hljs-built_in { color: #569cd6; }
+.editor-app :is(.code-colour, .md-doc pre).lang-dos .hljs-title { color: #d4d4d4; }
+/* PowerShell: commands like Get-ChildItem are functions, and -Name style
+   parameters and @( ) take the plain colour. */
+.editor-app :is(.code-colour, .md-doc pre).lang-powershell .hljs-built_in { color: #dcdcaa; }
+.editor-app :is(.code-colour, .md-doc pre).lang-powershell :is(.hljs-literal, .hljs-selector-tag) { color: #d4d4d4; }
+
+/* The code editor: the colours of the light theme in VS Code, and of GitHub. */
+[data-theme="light"] .editor-app :is(.code-colour, .md-doc pre) {
+  color: #1f1f1f;
+  & :is(.hljs-keyword, .hljs-literal, .hljs-variable.language_, .hljs-doctag, .hljs-template-tag) { color: #0000ff; }
+  & :is(.hljs-keyword.ctrl, .hljs-meta, .hljs-meta .hljs-keyword) { color: #af00db; }
+  & :is(.hljs-string, .hljs-meta .hljs-string, .hljs-code, .hljs-link, .hljs-tag .hljs-string) { color: #a31515; }
+  & :is(.hljs-comment, .hljs-quote) { color: #008000; }
+  & :is(.hljs-number, .hljs-symbol) { color: #098658; }
+  & :is(.hljs-title, .hljs-title.function_) { color: #795e26; }
+  & :is(.hljs-title.class_, .hljs-title.class_.inherited__, .hljs-type, .hljs-built_in) { color: #267f99; }
+  & :is(.hljs-variable, .hljs-params, .hljs-property, .hljs-template-variable) { color: #001080; }
+  & .hljs-attr { color: #001080; }
+  & :is(.hljs-attribute, .hljs-tag .hljs-attr) { color: #c50000; }
+  & .hljs-variable.constant_ { color: #0070c1; }
+  & .hljs-regexp { color: #811f3f; }
+  & :is(.hljs-char.escape_, .hljs-name, .hljs-tag, .hljs-section, .hljs-selector-tag, .hljs-selector-class, .hljs-selector-id, .hljs-selector-pseudo, .hljs-selector-attr) { color: #800000; }
+  & .hljs-bullet { color: #0451a5; }
+  & :is(.hljs-operator, .hljs-punctuation, .hljs-subst) { color: #1f1f1f; }
+}
+[data-theme="light"] .editor-app :is(.code-colour, .md-doc pre) {
+  &.lang-json .hljs-attr { color: #0451a5; }
+  &.lang-dos .hljs-built_in { color: #0000ff; }
+  &.lang-powershell .hljs-built_in { color: #795e26; }
+  &.lang-dos .hljs-title { color: #1f1f1f; }
+  &.lang-powershell :is(.hljs-literal, .hljs-selector-tag) { color: #1f1f1f; }
+}

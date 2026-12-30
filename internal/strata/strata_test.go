@@ -105,13 +105,39 @@ func TestItHasAHomeOfItsOwn(t *testing.T) {
 		}
 	}
 	args := strings.Join(Command(Start{ModelID: "m", ModelPath: "model.gguf", Context: 131072, Port: 5, NoDraft: true}).Args, " ")
-	for _, want := range []string{"launch --model-path model.gguf", "--context 131072", "--access local", "--port 5", "--mtp off", "--vision off", "idle-unload=off"} {
+	for _, want := range []string{"launch --model-path model.gguf", "--context 131072", "--parallel 1", "--access local", "--port 5", "--mtp off", "--vision off", "idle-unload=off"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("%q isn't in %s", want, args)
 		}
 	}
-	if s := strings.Join(Command(Start{IdleSecs: 900}).Args, " "); strings.Contains(s, "--mtp") || !strings.Contains(s, "idle-unload=900") {
+	if s := strings.Join(Command(Start{IdleSecs: 900, Chats: 2}).Args, " "); strings.Contains(s, "--mtp") || !strings.Contains(s, "--parallel 2") || !strings.Contains(s, "idle-unload=900") {
 		t.Error("whether to guess words is up to Strata:", s)
+	}
+}
+
+// Two replies are only written side by side where the card has room for both.
+func TestChats(t *testing.T) {
+	setup(t)
+	m, ok := catalog.Get(catalog.CodingPick)
+	if !ok {
+		t.Skip("not offered here")
+	}
+	for _, c := range []struct {
+		name string
+		hw   hardware.Info
+		want int
+	}{
+		{"RTX 3090", pc(64*gb, nvidia("RTX 3090", 24, "591.44")), 2},
+		{"a card of 20 GB that says a little less", pc(64*gb, hardware.GPU{Name: "NVIDIA RTX 4000 Ada", Vendor: "NVIDIA", VRAM: 20 * gb * 98 / 100, Discrete: true, Driver: "591.44"}), 2},
+		{"RTX 4080", pc(64*gb, nvidia("RTX 4080", 16, "591.44")), 1},
+		{"RTX 3060 Ti", pc(64*gb, nvidia("RTX 3060 Ti", 8, "591.44")), 1},
+		{"a Radeon nobody measured", pc(64*gb, radeonCard("RX 7900 XTX", 24)), 1},
+		{"no card for Strata", pc(64*gb, nvidia("GTX 960", 2, "591.44")), 1},
+		{"no card", pc(64 * gb), 1},
+	} {
+		if got := Chats(c.hw, m); got != c.want {
+			t.Errorf("%s: %d", c.name, got)
+		}
 	}
 }
 

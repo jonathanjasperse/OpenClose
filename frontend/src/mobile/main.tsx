@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { IArrowUp, IBrain, IChip, IChevron, IShield, ICheck, IClose, ICode, IDrive, IFolder, IGlobe, IMicrophone, INew, IPaperclip, IMoon, IPeople, ISettings, ISidebar, IStop, ISun, ITarget, ITasks, ITrash } from "../components/Icons";
+import { IArrowUp, IBrain, IChip, IChevron, ICloud, IShield, ICheck, IClose, ICode, IDrive, IFolder, IGlobe, IMicrophone, INew, IPaperclip, IMoon, IPeople, ISettings, ISidebar, IStop, ISun, ITarget, ITasks, ITrash } from "../components/Icons";
 import { AgentEye, AgentMark } from "../components/AgentMark";
 import type { Chat, LibFile, ModeName, Permission } from "../lib/types";
 import { apply, call, subscribe, type Feed, type State, type Update } from "./bridge";
@@ -8,6 +8,7 @@ import { Row, type Picture as Pic } from "./Thread";
 import { ChatPhoto } from "./ChatPhoto";
 import { chatPictures } from "../lib/pictures";
 import { Projects } from "./Projects";
+import { Ide } from "./Ide";
 import { Keyboard, Screen } from "./Screen";
 import { Drive } from "./Drive";
 import { ContextLength } from "./Model";
@@ -25,6 +26,8 @@ import { readsItself } from "./spoken";
 import "./mobile.css";
 import "../styles/diagram-light.css";
 import "../styles/shared.css";
+import "../styles/code.css";
+import "./ide.css";
 
 declare global { interface Window { goBack?:()=>boolean } }
 type Panel = "pair" | "options" | "projects" | "chats" | "queue" | "skills" | "contacts";
@@ -64,6 +67,11 @@ function App() {
   const [drive,setDrive]=useState(false); // in its place too, never both
   const [shared,setShared]=useState(0);   // files from another app, on their way to Drive
   const driveBack=useRef<(()=>boolean)|undefined>(undefined);
+  // The code editor takes the whole screen. The projects opened in it keep
+  // their tabs, and what isn't saved yet, while the chat is in front.
+  const [editors,setEditors]=useState<string[]>([]);
+  const [editor,setEditor]=useState("");
+  const editorBack=useRef<(()=>boolean)|undefined>(undefined);
   const [full,fullScreen]=useState(false);
   const [control,setControl]=useState(false); // of its mouse and keyboard
   const setFull=(on:boolean)=>{fullScreen(on);void call("fullscreen",{on});};
@@ -132,6 +140,15 @@ function App() {
   },[typing,typedIn,selectedModel?.id]);
   const setPermission=(value:Permission)=>setPermissions(prev=>({...prev,[key]:value}));
 
+  function edit(project:string){
+    setPanel(undefined);setKeyboard(false);
+    setEditors(list=>list.includes(project)?list:[...list,project]);
+    setEditor(project);
+  }
+  function askAbout(project:string,text:string){
+    patch({text:[draft.text.trim(),text].filter(Boolean).join("\n\n"),folders:draft.folders.includes(project)?draft.folders:[...draft.folders,project].slice(-8)});
+    setEditor("");setKeyboard(true);
+  }
   function patch(partial:Partial<Draft>){
     setDrafts(d=>({...d,[key]:{...(d[key]??draft),...partial}}));
   }
@@ -243,6 +260,7 @@ function App() {
       else if(panel)setPanel(undefined);
       else if(voice)cancel();
       else if(full)setFull(false);
+      else if(editor){if(!editorBack.current?.())setEditor("");}
       else if(drive){if(!driveBack.current?.())setDrive(false);}
       else if(screen)setScreen(false);
       else if(keyboard)setKeyboard(false);
@@ -283,7 +301,7 @@ function App() {
   async function forget(){
     await call("forget");stateVersion.current++;initial.current=true;
     setAddress("");setOnline(false);setProblem("");setData(undefined);
-    setFeed({});setChats([]);selection.current=["","",""];setDrafts({});setIp("");setCode("");
+    setEditors([]);setEditor("");setFeed({});setChats([]);selection.current=["","",""];setDrafts({});setIp("");setCode("");
     setPermissions({});setEfforts({});setAims({});setPicked("");setWeb(false);
   }
   async function attach(){
@@ -395,14 +413,18 @@ function App() {
   const nameOf=(id?:string)=>data?.models.find(m=>m.id===id)?.name ?? "the model";
   const loading=engine?.next ? nameOf(engine.next)+" loads after this reply" : engine?.status==="loading" ? engine.message || "Loading "+nameOf(engine.modelId)+"…" :
     engine?.status==="error" ? "The model couldn't start. Try another one." : "";
-  const subtitle=online ? loading || (coding ? names || "Select a project" : !data ? "Loading models…" : selectedModel ? "Connected to desktop" : "Choose a model on your PC") : address ? "Reconnecting…" : "Pair your computer";
+  const subtitle=online ? loading || (coding ? names || "Select a project" : !data ? "Loading models…" : selectedModel ? (selectedModel.where ? "Uses "+selectedModel.where : "Connected to desktop") : "Choose a model on your PC") : address ? "Reconnecting…" : "Pair your computer";
   const showSettings=()=>setPanel(online?"options":"pair");
   const switchMode=(next:ModeName)=>{sticky.current=true;setKind(next);setScreen(false);setDrive(false);setFilter("");};
   const openList=()=>{setFilter("");setPanel(online?"chats":"pair");};
   const openProjects=()=>setPanel(online?"projects":"pair");
   const msgs=chat?.messages ?? [];
 
-  const modelOptions=data?.models.map(m=><option key={m.id} value={m.id}>{m.name}</option>);
+  const local=data?.models.filter(m=>!m.where),away=data?.models.filter(m=>m.where);
+  const modelOptions=!away?.length ? local?.map(m=><option key={m.id} value={m.id}>{m.name}</option>) : <>
+    {!!local?.length && <optgroup label="On your computer">{local.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</optgroup>}
+    {[...new Set(away.map(m=>m.where))].map(where=><optgroup key={where} label={"On "+where}>{away.filter(m=>m.where===where).map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</optgroup>)}
+  </>;
   const effortOptions=<>
     <option value="auto">Automatic</option><option value="off">Off</option><option value="low">Low</option>
     <option value="medium">Medium</option><option value="high">High</option>
@@ -417,16 +439,19 @@ function App() {
   </>;
 
   const audio=useMemo(()=>({state:reader,disabled:!!voice}),[reader,voice]);
-  return <Reader.Provider value={audio}><main className={screen?(full?"desktop full":"desktop"):drive?"":"chatting"}>
-    {!full && !drive && <header>
+  return <Reader.Provider value={audio}><main className={editor?"editing":screen?(full?"desktop full":"desktop"):drive?"":"chatting"}>
+    {editors.map(e=>projects.find(p=>p.id===e)).map(p=>p && <Ide key={p.id} project={p} projects={projects} hidden={editor!==p.id} online={online} saves={!!data?.editor}
+      changed={data} back={editorBack} change={edit} leave={()=>setEditor("")} ask={text=>askAbout(p.id,text)} say={report}/>)}
+    {!editor && !full && !drive && <header>
       <button aria-label="Open sidebar" onClick={openList} disabled={locked}><ISidebar size={23}/></button>
       <button className="heading" onClick={showSettings} disabled={locked}>
         <b>{screen?"Computer screen":chat?.title || (coding?"Coding":agent?"Agent":"OpenClose")}</b>
         <small><i className={online?"connected":""}/>{screen && online?(control?"You can click and type":"View only"):subtitle}</small>
       </button>
+      {coding && !screen && online && draft.folders.length>0 && <button aria-label="Open the code editor" disabled={locked} onClick={()=>edit(draft.folders.find(f=>editors.includes(f)) ?? draft.folders[0])}><ICode size={22}/></button>}
       <button className="new-chat" aria-label="New chat" onClick={()=>choose()} disabled={locked}><INew size={22}/></button>
     </header>}
-    {drive ? <Drive online={online} address={address} problem={problem} back={driveBack} connection={()=>setPanel("pair")} say={report} shared={shared} tookShared={()=>setShared(0)}/>
+    {editor ? null : drive ? <Drive online={online} address={address} problem={problem} back={driveBack} connection={()=>setPanel("pair")} say={report} shared={shared} tookShared={()=>setShared(0)}/>
       : screen ? <Screen online={online} full={full} setFull={setFull} control={control} setControl={setControl} say={report}/> : <div className="thread" ref={scroll} onScroll={e=>{
       const s=e.currentTarget;sticky.current=s.scrollHeight-s.clientHeight-s.scrollTop<65;setBelow(!sticky.current);
     }} onClickCapture={e=>{
@@ -450,8 +475,8 @@ function App() {
         {live && !msgs.some(m=>m.id===live.id) && <Row key={live.id} m={live} chat={id} live kind={kind} thinking={showThinking} zoom={zoom}/>}
       </div>
     </div>}
-    {below && !screen && !drive && <button className="down" aria-label="Latest message" onClick={()=>{sticky.current=true;scroll.current?.scrollTo(0,scroll.current.scrollHeight);}}>↓</button>}
-    {!full && <footer>
+    {below && !editor && !screen && !drive && <button className="down" aria-label="Latest message" onClick={()=>{sticky.current=true;scroll.current?.scrollTo(0,scroll.current.scrollHeight);}}>↓</button>}
+    {!full && !editor && <footer>
       <Player/>
       {address && !online && !drive && <button className="lost" onClick={()=>setPanel("pair")}>Disconnected · Check Tailscale</button>}
       {!screen && !drive && <>{online && goal && <div className="waiting goal">
@@ -468,8 +493,8 @@ function App() {
         {live && <button className="stop" disabled={locked} onClick={()=>call("stop",{id})}><IStop size={16}/>Stop reply</button>}
       </div>}
       {online && <div className="quick">
-        <label><IChip size={15}/><span>{selectedModel?.name || (data?"No models":"Loading…")}</span><IChevron size={12}/>
-          <select aria-label="Desktop model" disabled={locked || !selectedModel} value={selectedModel?.id || ""} onChange={e=>setModel(e.target.value)}>{modelOptions}</select>
+        <label>{selectedModel?.where?<ICloud size={16}/>:<IChip size={15}/>}<span>{selectedModel?.name || (data?"No models":"Loading…")}</span><IChevron size={12}/>
+          <select aria-label="Model" disabled={locked || !selectedModel} value={selectedModel?.id || ""} onChange={e=>setModel(e.target.value)}>{modelOptions}</select>
         </label>
         <label className={effort && effort!=="off"?"thinking-on":""}><IBrain size={16}/>
           <span>{kind==="chat"?"Thinking · ":""}{effort ? effort[0].toUpperCase()+effort.slice(1) : "Auto"}</span><IChevron size={12}/>
@@ -511,7 +536,7 @@ function App() {
         </div>
         {screen || drive ? <span className="gap"/> : coding ? <button aria-label="Projects" disabled={locked} onClick={openProjects}><IFolder size={23}/></button> :
           agent ? <button aria-label="Contacts" disabled={locked} onClick={()=>setPanel(online?"contacts":"pair")}><IPeople size={23}/></button> :
-          <button aria-label="Web search" disabled={locked} aria-pressed={web} onClick={()=>{setWeb(!web);report(web?"Web search off":"Web search and pictures on");}}><IGlobe size={22}/></button>}
+          <button aria-label="Web search" disabled={locked} aria-pressed={web} onClick={()=>{setWeb(!web);report(web?"Web search off":"Web search on");}}><IGlobe size={22}/></button>}
       </nav>
     </footer>}
 
@@ -539,7 +564,7 @@ function App() {
           <button aria-pressed={panel==="chats"} onClick={()=>setPanel("chats")}>Chats</button>
           <button aria-pressed={panel==="projects"} onClick={()=>setPanel("projects")}>Projects</button>
         </div>}
-        {panel==="projects" && <Projects items={projects} selected={draft.folders} change={folders=>patch({folders})} refresh={refresh} report={report}/>}
+        {panel==="projects" && <Projects items={projects} selected={draft.folders} change={folders=>patch({folders})} open={edit} refresh={refresh} report={report}/>}
         {panel==="chats" && <div className="list">
           {!ticked && <button className="row" onClick={()=>choose()}><INew/>New {coding?"coding ":agent?"agent ":""}chat</button>}
           <input type="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Find a chat"/>
@@ -585,14 +610,15 @@ function App() {
           <p>Whisper runs in English on this phone. Hold for up to two minutes and release to send the transcript and any attached files. Slide up to cancel. Audio stays on your phone.</p>
         </div>}
         {panel==="options" && <div className="list">
-          <label>Desktop model<select value={selectedModel?.id||""} onChange={e=>setModel(e.target.value)}>
+          <label>Model<select value={selectedModel?.id||""} onChange={e=>setModel(e.target.value)}>
             {modelOptions}
           </select></label>
           <label>Thinking<select value={effort} onChange={e=>setEffort(e.target.value)}>
             {effortOptions}
           </select></label>
-          <p>The model is the one in use on your computer, and choosing another loads it there. If a reply is being written, that finishes first. Some models have a fixed thinking level.</p>
-          {selectedModel?.context!==undefined && <ContextLength key={selectedModel.id} id={selectedModel.id} saved={selectedModel.context}
+          <p>{selectedModel?.where ? "This model runs on "+selectedModel.where+", not on your computer. What is in the chat is sent there, with the files the AI reads. Servers and services are set in Settings on your computer." :
+            "The model is the one in use on your computer, and choosing another loads it there. If a reply is being written, that finishes first."} Some models have a fixed thinking level.</p>
+          {selectedModel?.context!==undefined && !selectedModel.where && <ContextLength key={selectedModel.id} id={selectedModel.id} saved={selectedModel.context}
             disabled={locked || !online || !!picked} writing={Object.keys(feed).length>0} done={refresh} say={report}/>}
           <button className="row" aria-pressed={showThinking} onClick={()=>setShowThinking(!showThinking)}>
             <IBrain/>Show thinking in replies {showThinking && <ICheck/>}

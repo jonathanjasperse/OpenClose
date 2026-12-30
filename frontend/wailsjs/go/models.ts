@@ -735,6 +735,64 @@ export namespace llama {
 
 export namespace main {
 	
+	export class AIServices {
+	    kinds: remote.Service[];
+	    list: remote.Connection[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AIServices(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kinds = this.convertValues(source["kinds"], remote.Service);
+	        this.list = this.convertValues(source["list"], remote.Connection);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AndroidStatus {
+	    supported: boolean;
+	    ready: boolean;
+	    download: number;
+	    disk: number;
+	    own: number;
+	    studio: boolean;
+	    accepted: boolean;
+	    installing: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AndroidStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.supported = source["supported"];
+	        this.ready = source["ready"];
+	        this.download = source["download"];
+	        this.disk = source["disk"];
+	        this.own = source["own"];
+	        this.studio = source["studio"];
+	        this.accepted = source["accepted"];
+	        this.installing = source["installing"];
+	    }
+	}
 	export class AppDocs {
 	    chatTools: coding.ToolDoc[];
 	    agentTools: coding.ToolDoc[];
@@ -848,6 +906,7 @@ export namespace main {
 	    engine: llama.State;
 	    searchAvailable: boolean;
 	    dataDir: string;
+	    remote: remote.Choice[];
 	
 	    static createFrom(source: any = {}) {
 	        return new Bootstrap(source);
@@ -865,6 +924,7 @@ export namespace main {
 	        this.engine = this.convertValues(source["engine"], llama.State);
 	        this.searchAvailable = source["searchAvailable"];
 	        this.dataDir = source["dataDir"];
+	        this.remote = this.convertValues(source["remote"], remote.Choice);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1045,6 +1105,146 @@ export namespace phone {
 	        this.code = source["code"];
 	        this.online = source["online"];
 	        this.problem = source["problem"];
+	    }
+	}
+
+}
+
+export namespace remote {
+	
+	export class Choice {
+	    id: string;
+	    name: string;
+	    where: string;
+	    own: boolean;
+	    context: number;
+	    vision: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Choice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.where = source["where"];
+	        this.own = source["own"];
+	        this.context = source["context"];
+	        this.vision = source["vision"];
+	    }
+	}
+	export class Model {
+	    id: string;
+	    name: string;
+	    context: number;
+	    output?: number;
+	    vision?: boolean;
+	    noTools?: boolean;
+	    shown: boolean;
+	    efforts?: string[];
+	    thinking?: string[];
+	    engine?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Model(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.context = source["context"];
+	        this.output = source["output"];
+	        this.vision = source["vision"];
+	        this.noTools = source["noTools"];
+	        this.shown = source["shown"];
+	        this.efforts = source["efforts"];
+	        this.thinking = source["thinking"];
+	        this.engine = source["engine"];
+	    }
+	}
+	export class Connection {
+	    id: string;
+	    kind: string;
+	    name: string;
+	    address: string;
+	    hasKey: boolean;
+	    slots?: number;
+	    models: Model[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Connection(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	        this.address = source["address"];
+	        this.hasKey = source["hasKey"];
+	        this.slots = source["slots"];
+	        this.models = this.convertValues(source["models"], Model);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Draft {
+	    id: string;
+	    kind: string;
+	    name: string;
+	    address: string;
+	    key: string;
+	    context: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Draft(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	        this.address = source["address"];
+	        this.key = source["key"];
+	        this.context = source["context"];
+	    }
+	}
+	
+	export class Service {
+	    kind: string;
+	    name: string;
+	    keyPage: string;
+	    typed: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Service(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	        this.keyPage = source["keyPage"];
+	        this.typed = source["typed"];
 	    }
 	}
 
@@ -1726,7 +1926,9 @@ export namespace store {
 	    onboardingDone: boolean;
 	    noPackageDownloads?: boolean;
 	    pluginTesting?: boolean;
+	    androidTesting?: boolean;
 	    appControl?: boolean;
+	    remoteModels?: boolean;
 	    noAutoMemory?: boolean;
 	    noAutoSkills?: boolean;
 	    noCodingSearch?: boolean;
@@ -1756,7 +1958,9 @@ export namespace store {
 	        this.onboardingDone = source["onboardingDone"];
 	        this.noPackageDownloads = source["noPackageDownloads"];
 	        this.pluginTesting = source["pluginTesting"];
+	        this.androidTesting = source["androidTesting"];
 	        this.appControl = source["appControl"];
+	        this.remoteModels = source["remoteModels"];
 	        this.noAutoMemory = source["noAutoMemory"];
 	        this.noAutoSkills = source["noAutoSkills"];
 	        this.noCodingSearch = source["noCodingSearch"];

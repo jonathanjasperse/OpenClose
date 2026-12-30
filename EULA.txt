@@ -16,24 +16,25 @@ installed program and how you use it.
 
 2. Internet use
 
-OpenClose runs AI models on your computer. It uses the internet to download AI
-models, to search the web when you turn web search on, and in coding mode for
-three things you can turn off in Settings. The AI can search the web while it
-works on your project. It writes the search terms itself, so they can contain
-words from your project, such as an error message or the name of a library.
-Pages the AI tries in its browser can load code libraries from
-cdnjs.cloudflare.com, cdn.jsdelivr.net and unpkg.com. Commands the AI runs can
-download packages and tools from package sites: npm, PyPI, Go's module proxy,
-NuGet, Conan Center, GitHub, GitLab, SourceForge, cmake.org and
-jrsoftware.org. Web search sends your search terms to public search engines
-and fetches the web pages it reads. When the AI shows you pictures, it also
-searches for them and downloads them from the sites that host them, which can
-see the download. When a paired phone shows a reply that names its sources,
-OpenClose downloads each website's icon from that website, once for each chat.
-The library and package sites see what is downloaded. Your
-chats, files and settings, and the packages commands download, are stored in
-OpenClose's folders on your computer, and you can erase them at any time with
-"Delete my data".
+OpenClose runs AI models on your computer, unless you choose one that runs
+elsewhere, as described below. It uses the internet to download AI models, to
+search the web when you turn web search on, and in coding mode for three
+things you can turn off in Settings. The AI can search the web while it works
+on your project. It writes the search terms itself, so they can contain words
+from your project, such as an error message or the name of a library. Pages
+the AI tries in its browser can load code libraries from cdnjs.cloudflare.com,
+cdn.jsdelivr.net and unpkg.com. Commands the AI runs can download packages and
+tools from package sites: npm, PyPI, Go's module proxy, NuGet, Conan Center,
+Maven Central, Google's Maven and Android sites, Gradle's sites, GitHub,
+GitLab, SourceForge, cmake.org and jrsoftware.org. Web search sends your
+search terms to public search engines and fetches the web pages it reads. When
+the AI shows you pictures, it also searches for them and downloads them from
+the sites that host them, which can see the download. When a paired phone
+shows a reply that names its sources, OpenClose downloads each website's icon
+from that website, once for each chat. The library and package sites see what
+is downloaded. Your chats, files and settings, and the packages commands
+download, are stored in OpenClose's folders on your computer, and you can
+erase them at any time with "Delete my data".
 
 On a Windows computer with a graphics card it suits, OpenClose can also
 download Strata, a second program for running AI models, made by other people.
@@ -44,6 +45,40 @@ card, and its own files for that model, from GitHub and Hugging Face, and
 where needed from NVIDIA or AMD. Those sites see the download. Strata runs on
 this computer and your chats are not sent anywhere. OpenClose keeps it in its
 own folder and removes it with the last model it helps with.
+
+If you turn on "Use AI models that run elsewhere", which is off by default,
+you can add a server of your own or an online service such as Claude, OpenAI,
+Google Gemini, DeepSeek, Z.ai, Kimi, Mistral, xAI, OpenRouter or another one
+you choose. A chat you hold with such a model is sent there: your messages,
+the files and pictures in the chat, the web pages, project files and results
+of tools the AI reads, your instructions and what the AI remembers about you.
+If memory or skills are on, what you wrote is sent there once more when the
+chat goes quiet, to find what is worth keeping. OpenClose shows where a model
+runs beside its name. Tools and commands still run on this computer.
+
+An online service is a separate company with its own terms, privacy rules and
+prices. It may keep what it is sent, it may be in another country, and it
+charges you, not OpenClose, for what you use. Coding and agent mode send a lot
+of text, so watch your spending there. OpenClose gets nothing from these
+services and is not responsible for them. Make sure you are allowed to send
+what is in the chat.
+
+The key you enter is kept locked on this computer and is sent only to the
+server or service you entered it for. A server without encryption is accepted
+only on this computer, in your home network or over Tailscale. In a home
+network without encryption, others in it could read along. "Remove" and
+"Delete my data" erase the key here, and to end it everywhere you delete it at
+the service.
+
+If you make Android apps and press "Install Android tools" in Settings,
+OpenClose downloads Java from Adoptium, Gradle from gradle.org and the Android
+tools from Google, after showing you the size and Google's license. The AI can
+then try the apps it builds on an emulated phone on this computer. Unlike the
+other programs the AI starts, that phone and the apps on it can use the
+internet freely, and can reach servers running on this computer. The phone
+starts empty and closes when the reply ends, and it doesn't use a real phone
+connected to this computer. All of this is off unless you turn on "Android app
+testing", and "Remove" in Settings deletes the tools.
 
 If you turn on "Let the AI use your apps", the AI can open apps on this
 computer, read what they show, click and type in them, and close them. It asks
@@ -81,9 +116,10 @@ in any browser. Commands you type into the terminal there, or start with the
 Run button on a command the AI wrote, are yours: they run with your own
 access, and can use the internet and change files.
 
-Chat memory is made on this computer. When it is on, the AI looks back over
-what you wrote in a chat and saves short notes for later chats. You can read,
-change and forget them in Settings, and turn this off there.
+Chat memory is made and kept on this computer, except that a chat with a model
+that runs elsewhere is looked over by that model. When it is on, the AI looks
+back over what you wrote in a chat and saves short notes for later chats. You
+can read, change and forget them in Settings, and turn this off there.
 
 Skills are instructions for tasks you repeat, and are kept on this computer.
 You can write them yourself. The AI can also write and update them from what
@@ -95,14 +131,16 @@ speech into editable text on this computer and does not save the recording.
 Dictated text follows the same rules as text you type.
 
 Android phone access is optional and off by default. If you pair a phone,
-OpenClose listens on this computer's Tailscale address. The paired phone
-can read conversations and files, browse local folder names, select project
-folders, send prompts, approve or undo changes, approve emails the agent
-wants to send, change your contacts and delete chats. Requests and replies
-travel over an encrypted connection through your Tailscale network. Tailscale
-is a separate service with its own account, network connections and terms.
-OpenClose does not publish a public web address. To stop access, choose
-Turn off and forget in Settings on this computer.
+OpenClose listens on this computer's Tailscale address. The paired phone can
+read conversations and files, browse local folder names, select project
+folders, read, change and add files in your projects with its code editor,
+choose among the AI models you set up, send prompts, approve or undo changes,
+approve emails the agent wants to send, change your contacts and delete chats.
+Requests and replies travel over an encrypted connection through your
+Tailscale network. Tailscale is a separate service with its own account,
+network connections and terms. OpenClose does not publish a public web
+address. To stop access, choose Turn off and forget in Settings on this
+computer.
 
 If you also turn on "Show this screen on your phone", which is off by
 default, the paired phone can see everything on this computer's displays,
@@ -172,6 +210,13 @@ copy out of sight, with its update check turned off, so your own REAPER, its
 settings and your plugins are left as they are. Your use of REAPER is covered
 by REAPER's own license, including its evaluation terms, and you are
 responsible for following it.
+
+Android app testing, which is off unless you turn it on in Settings, uses
+Java, Gradle and Google's Android tools, or the ones Android Studio put on
+this computer. They are not part of OpenClose, and their makers are not
+connected with us. Google's Android tools are covered by the Android Software
+Development Kit License Agreement, which you read and accept with Google
+before they are downloaded, and you are responsible for following it.
 
 7. No warranty
 

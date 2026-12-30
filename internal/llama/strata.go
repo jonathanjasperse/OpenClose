@@ -27,7 +27,7 @@ const strataSilence = 10 * time.Minute
 func (s *Server) startStrata(ctx context.Context, l Launch) error {
 	port := freePort()
 	cmd := strata.Command(strata.Start{
-		ModelID: l.ModelID, ModelPath: l.ModelPath, Context: l.StrataContext, Port: port,
+		ModelID: l.ModelID, ModelPath: l.ModelPath, Context: l.StrataContext, Chats: l.StrataChats, Port: port,
 		Vision: l.VisionPath != "", NoDraft: l.Fixed.MTP == "off", IdleSecs: max(l.IdleMinutes, 0) * 60,
 	})
 	procutil.Prepare(cmd)

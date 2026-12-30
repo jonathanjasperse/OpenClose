@@ -6,8 +6,9 @@ export interface State {
   groups: ChatFolder[] | null;
   projects: Project[] | null;
   /** context is the length the user fixed, 0 for Auto, and missing when the
-   *  computer runs a version that can't change it from here. */
-  models: {id:string; name:string; context?:number}[];
+   *  computer runs a version that can't change it from here. where is the
+   *  server or service a model runs on, if that isn't the computer. */
+  models: {id:string; name:string; context?:number; where?:string; own?:boolean}[];
   model: string;
   web: boolean;
   /** Whether the AI may search the web while it codes. Missing when the
@@ -19,6 +20,8 @@ export interface State {
   goals?: Record<string,Goal>;
   gmail?: boolean; // connected on the computer
   engine: EngineState;
+  /** Files can be searched and saved from here. Missing in older versions. */
+  editor?: boolean;
 }
 export interface Live extends Message {
   status?: string;

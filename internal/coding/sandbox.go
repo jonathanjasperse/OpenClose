@@ -47,7 +47,9 @@ type box struct {
 	links []string // links to the project's dependency folders
 	name  string   // the project's, as the user knows it
 	log   *CommandLog
-	gate  *gate    // where its downloads go, when it may download packages
+	gate  *gate // where its downloads go, when it may download packages
+	// android is what builds need for Android, when the user turned that on.
+	android *androidKit
 	// have is the project's files as the copy has them, by slash path, and
 	// synced when they were last brought up to date.
 	have   map[string]fileStamp
@@ -540,6 +542,11 @@ func commandEnv(b *box, once bool, port int) []string {
 		}
 	}
 	settings["HTTP_PROXY"], settings["HTTPS_PROXY"], settings["ALL_PROXY"] = proxy, proxy, proxy
+	// Java reads none of those. Gradle keeps what it downloads in the cache and
+	// stops when the command does, since nothing outlives a command here.
+	maps.Copy(settings, map[string]string{"JAVA_TOOL_OPTIONS": javaOptions(b, proxy),
+		"GRADLE_USER_HOME": filepath.Join(cache, "gradle"), "ANDROID_USER_HOME": filepath.Join(home, ".android"),
+		"GRADLE_OPTS": strings.TrimSpace(os.Getenv("GRADLE_OPTS") + " -Dorg.gradle.daemon=false -Dorg.gradle.console=plain -Dorg.gradle.welcome=never")})
 	for k, v := range settings {
 		env.set(k, v)
 		if strings.HasSuffix(k, "_PROXY") && runtime.GOOS != "windows" {
@@ -555,6 +562,9 @@ func commandEnv(b *box, once bool, port int) []string {
 	}
 	if port > 0 {
 		env.set("PORT", strconv.Itoa(port))
+	}
+	if b.android != nil {
+		b.android.apply(env, b)
 	}
 	return env.list()
 }
@@ -738,6 +748,8 @@ var (
 	ansi    = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-Z\\-_]`)
 	blanks  = regexp.MustCompile(`\n{4,}`)
 	padding = regexp.MustCompile(`[ \t]+\n`)
+	// javaNote is what Java prints each time it starts with our settings.
+	javaNote = regexp.MustCompile(`(?m)^Picked up JAVA_TOOL_OPTIONS:.*\n?`)
 )
 
 // cleanOutput makes printed text plain: no colour codes, and for lines a
@@ -745,6 +757,7 @@ var (
 func cleanOutput(s string) string {
 	s = ansi.ReplaceAllString(strings.ToValidUTF8(s, "?"), "")
 	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = javaNote.ReplaceAllString(s, "")
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
 		if j := strings.LastIndex(strings.TrimRight(l, "\r"), "\r"); j >= 0 {

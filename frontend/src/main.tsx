@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
 import "./styles/app.css";
+import "./styles/code.css";
 import "./styles/diagram-light.css";
 import "./styles/shared.css";
 import App from "./App";

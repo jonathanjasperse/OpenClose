@@ -52,6 +52,10 @@ func RunsDir() string {
 	return Sub("runs")
 }
 
+// AndroidDir holds the Android tools coding mode uses, beside RunsDir because
+// programs in its sandbox have to read them.
+func AndroidDir() string { return filepath.Join(filepath.Dir(RunsDir()), "android") }
+
 func ModelsDir() string { return Sub("models") }
 func ChatsDir() string  { return Sub("chats") }
 func FilesDir() string  { return Sub("files") }

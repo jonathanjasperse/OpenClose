@@ -21,8 +21,8 @@
 
 @supports (animation-timeline: scroll()) {
   .chat-list, .chat-scroll, .scroll, .task-list, .menu-scroll, .menu > .menu-list, .thought.open .thought-body, .composer textarea,
-  .history-list, .diff-body, .pane-start, .ai-term, .panel-tablist, .ed-tabs, .ed-tree, .md-scroll, .md-doc table, .md table, pre > code,
-  .thread, .projects, .list, .files, .chips, .crumbs, .desk-keys, .thought, .reading, .compose textarea {
+  .history-list, .diff-body, .pane-start, .ai-term, .panel-tablist, .license-text, .service-models, .ed-tabs, .ed-tree, .md-scroll, .md-doc table, .md table, pre > code,
+  .thread, .projects, .list, .files, .chips, .crumbs, .desk-keys, .ide-tabs, .thought, .reading, .compose textarea {
     mask:
       linear-gradient(#000 0 0) 100% 0 / var(--bar-beside) 100% no-repeat,
       linear-gradient(#000 0 0) 0 100% / 100% var(--bar-below) no-repeat,

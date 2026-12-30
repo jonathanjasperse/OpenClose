@@ -37,6 +37,7 @@ func (l *Live) Rest() bool {
 	l.closed, l.shot = true, ""
 	br, rp := l.browser, l.reaper
 	l.browser, l.reaper = nil, nil
+	closePhone := l.letGoPhone()
 	var ended []*app
 	for project, a := range l.apps {
 		if a.url == "" || a.exited() {
@@ -75,6 +76,7 @@ func (l *Live) Rest() bool {
 	if rp != nil {
 		rp.stop()
 	}
+	closePhone()
 	for _, a := range ended {
 		a.stop()
 	}

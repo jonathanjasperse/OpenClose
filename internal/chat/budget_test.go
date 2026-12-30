@@ -18,7 +18,7 @@ func TestReadingFollowsTheComputersSpeed(t *testing.T) {
 		{300, 131072, 54000, 45000},
 		{4500, 131072, 58982, 72089}, // a graphics card
 	} {
-		s := &Service{promptTPS: c.tps}
+		s := &brain{speeds: &speeds{of: map[string]float64{"": c.tps}}}
 		if f, n := s.fileBudget(c.nCtx), s.notesBudget(c.nCtx); f != c.file || n != c.notes {
 			t.Errorf("%v tokens a second, %d: files %d, want %d; notes %d, want %d", c.tps, c.nCtx, f, c.file, n, c.notes)
 		}

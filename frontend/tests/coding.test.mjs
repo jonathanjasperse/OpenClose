@@ -15,7 +15,7 @@ test("title bar owns coding mode and composer owns effort and usage", async () =
     assert.match(title, /title-tools.*Show or hide the sidebar.*aria-label="Coding".*aria-pressed="true".*Example/);
     // One sliding square under the chosen side, rather than per-button highlights.
     assert.match(title, /class="seg modes" data-on="coding" role="group"[^>]*><span class="modes-thumb" aria-hidden="true"><\/span>/);
-    const props = { mode, projects: [{ id: "test", name: "Sample" }], models: [{ installed: true, model: { id: "model" } }], modelId: "model",
+    const props = { mode, projects: [{ id: "test", name: "Sample" }], models: [{ installed: true, model: { id: "model" } }], remote: [], modelId: "model",
       draft: "", queue: [], pending: [], skills: [{ id: "s", name: "Weekly report" }], chosen: ["s"], usage: { used: 2048, max: 8192 }, progress: 40 };
     const { defaultMode } = await server.ssrLoadModule("/src/lib/mode.ts");
     for (const coding of [false, true]) {

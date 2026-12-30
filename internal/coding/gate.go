@@ -44,12 +44,16 @@ var packageHosts = []string{
 	"center2.conan.io", "center.conan.io", "cmake.org",
 	// .NET packages, including the WiX installer tools, and NuGet itself
 	"api.nuget.org", "www.nuget.org", "globalcdn.nuget.org", "dist.nuget.org",
+	// Java, Kotlin and Android: Maven Central, Google's Maven site and Android
+	// tools, and Gradle with its plugins
+	"repo.maven.apache.org", "repo1.maven.org", "maven.google.com", "dl.google.com",
+	"services.gradle.org", "downloads.gradle.org", "plugins.gradle.org", "plugins-artifacts.gradle.org",
 	// Installer tools: NSIS from SourceForge, and Inno Setup
 	"sourceforge.net", ".sourceforge.net", "jrsoftware.org", ".jrsoftware.org",
 }
 
 // packageSiteNames names packageHosts for the AI.
-const packageSiteNames = "npm, PyPI, Go's module proxy, GitHub, GitLab, Conan Center, NuGet, cmake.org, SourceForge and jrsoftware.org"
+const packageSiteNames = "npm, PyPI, Go's module proxy, GitHub, GitLab, Conan Center, NuGet, Maven Central, Google's Maven site, Gradle, cmake.org, SourceForge and jrsoftware.org"
 
 // packageSite says whether host is one of packageHosts. Addresses are never
 // package sites: only names can be checked.

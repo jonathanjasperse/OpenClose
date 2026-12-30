@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // A picture sent without words has an empty text part, which the engine only
@@ -133,5 +135,46 @@ func TestStreamToolCalls(t *testing.T) {
 	}
 	if tools, _ := got["tools"].([]any); len(tools) != 1 || got["tool_choice"] != "none" || got["prompt_hints"] != false {
 		t.Fatalf("want the tools sent with tool_choice none and no hints, got tools %v, tool_choice %v, prompt_hints %v", got["tools"], got["tool_choice"], got["prompt_hints"])
+	}
+}
+
+// Only a request that has to wait in the engine says so.
+func TestStreamSaysWhenItWaits(t *testing.T) {
+	var got sync.WaitGroup
+	got.Add(2)
+	end := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Done()
+		<-end
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer ts.Close()
+	_, port, _ := net.SplitHostPort(ts.Listener.Addr().String())
+	s := &Server{http: ts.Client(), slots: 2}
+	fmt.Sscan(port, &s.port)
+	var all sync.WaitGroup
+	ask := func(waiting func()) {
+		defer all.Done()
+		if _, err := s.Stream(context.Background(), Request{Waiting: waiting}, nil); err != nil {
+			t.Error(err)
+		}
+	}
+	all.Add(3)
+	for range 2 {
+		go ask(func() { t.Error("there was room for it") })
+	}
+	got.Wait()
+	got.Add(1)
+	waits := make(chan bool, 1)
+	go ask(func() { waits <- true })
+	select {
+	case <-waits:
+	case <-time.After(5 * time.Second):
+		t.Error("the third didn't say that it waits")
+	}
+	close(end)
+	all.Wait()
+	if s.writing != 0 {
+		t.Errorf("%d are still counted", s.writing)
 	}
 }

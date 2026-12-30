@@ -15,6 +15,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"openclose/internal/android"
 	"openclose/internal/llama"
 	"openclose/internal/store"
 )
@@ -251,7 +252,11 @@ func (s Session) Tools() []llama.Tool {
 					if browserPath() == "" {
 						what = "a window of an app you started"
 					}
-					args = append(args, may("window", "string", "A window to show instead of a page: its number or title from look_at_window."))
+					which := "A window to show instead of a page: its number or title from look_at_window."
+					if s.androidTools() {
+						which = "A window to show instead of a page: its number or title from look_at_window, or emulator for the Android emulator's screen."
+					}
+					args = append(args, may("window", "string", which))
 				}
 				if browserPath() != "" {
 					args = append(args, may("whole_page", "boolean", "true to show the whole length of the page, not just what fits on the screen."))
@@ -261,6 +266,26 @@ func (s Session) Tools() []llama.Tool {
 					looked = " You get the same picture back, to check what it shows."
 				}
 				tools = append(tools, tool("send_screenshot", "Send the user a screenshot of "+what+". It appears in your reply for them to see."+looked, args...))
+			}
+			if s.androidTools() {
+				see := "what is on its screen, numbered for use_emulator"
+				if s.Vision {
+					see = "a picture of its screen and what is on it, numbered for use_emulator"
+				}
+				tools = append(tools,
+					tool("run_in_emulator", "Run an Android app on an emulated phone, out of the user's sight: build it first if you give the build command, then install it, open it and see "+see+", and any crash. It takes the newest APK. The phone starts empty and stays until your reply ends, and has internet.",
+						path("The project number, e.g. 1, or the folder to build in, e.g. 1/android."),
+						may("build", "string", "The build command, e.g. gradle assembleDebug, or gradlew assembleDebug when the project has its own. Leave it out to run what is built already."),
+						may("apk", "string", "Which APK when there are several, e.g. app-debug.apk. Leave it out for the newest."),
+						may("minutes", "integer", "How long the build may take, up to 30. Leave it out for 10.")),
+					tool("look_at_emulator", "See the emulator's screen again, or read the app's log.",
+						may("log", "string", "Words to find in the app's log, e.g. a tag or Exception, or all for its newest lines. Leave it out to see the screen.")),
+					tool("use_emulator", "Tap, type, press keys or scroll on the emulator, then see its screen. In one call it taps first, then types, then presses the keys, then scrolls.",
+						may("tap", "string", "What to tap, or the field to type in: its number or text from the screen, e.g. 3 or Save, or a point in the picture, e.g. 120,80."),
+						may("text", "string", "Text to type. In a tapped field it takes the place of what is there."),
+						may("keys", "string", "Keys to press: back, home, enter, tab, delete, recents, or landscape or portrait to turn the phone."),
+						may("scroll", "string", "down to see what is further down, or up, left or right."),
+						may("hold", "boolean", "true for a long press instead of a tap.")))
 			}
 			if s.pluginTools() {
 				tools = append(tools,
@@ -291,9 +316,9 @@ func (s Session) testing() string {
 		if s.Live.Libraries {
 			web = "Pages can load code libraries from " + strings.Join(libraryHosts, ", ") + ", but nothing else from the internet."
 		}
-		return "- Test what you change. Run the tests or a build with run_command. For a web page or app, start it with start_app, look at it with open_page and try it with click_page, type_page and choose_file. Check the page shows no errors. " + s.windowsNote() + s.installing() + " " + web + s.showNote() + "\n" + s.pluginNote()
+		return "- Test what you change. Run the tests or a build with run_command. For a web page or app, start it with start_app, look at it with open_page and try it with click_page, type_page and choose_file. Check the page shows no errors. " + s.windowsNote() + s.installing() + " " + web + s.showNote() + "\n" + s.androidNote() + s.pluginNote()
 	case s.Permission != "read" && (s.docker() || sandboxReady()):
-		return "- Test what you change: run the tests or a build with run_command. " + s.windowsNote() + s.installing() + s.showNote() + "\n" + s.pluginNote()
+		return "- Test what you change: run the tests or a build with run_command. " + s.windowsNote() + s.installing() + s.showNote() + "\n" + s.androidNote() + s.pluginNote()
 	}
 	return ""
 }
@@ -343,6 +368,24 @@ func (s Session) pluginNote() string {
 		return "- The user has turned on audio plugin testing, but it works only on Windows for now.\n"
 	}
 	return ""
+}
+
+// androidNote is the instruction about Android apps, when the user has turned
+// on Android app testing. Models remember versions that no longer go together,
+// so it gives a set that does.
+func (s Session) androidNote() string {
+	switch {
+	case s.Live == nil || !s.Live.Android || s.Permission == "read":
+		return ""
+	case s.androidTools():
+		return fmt.Sprintf("- For an Android app, run it with run_in_emulator after each change, giving the build command, and try it with use_emulator. Java, Gradle and the Android tools are ready in every command. "+
+			"A new project takes these versions, which go together: Gradle %s (run gradle wrapper once for the user), plugin com.android.application %s, compileSdk and targetSdk %d, minSdk 26. "+
+			"That plugin has Kotlin built in, so don't add org.jetbrains.kotlin.android or kotlinOptions. Put google() and mavenCentral() in settings.gradle under pluginManagement and dependencyResolutionManagement, and org.gradle.jvmargs=-Xmx2g and android.useAndroidX=true in gradle.properties. "+
+			"Don't write local.properties.\n", android.GradleVersion, android.PluginVersion, android.SDKVersion)
+	case android.Supported():
+		return "- The user has turned on Android app testing, but the Android tools aren't installed yet, so Android apps can't be built or run here. If they want that, tell them to press Install Android tools in Settings, under Coding.\n"
+	}
+	return "- The user has turned on Android app testing, but it works only on Windows for now.\n"
 }
 
 // installing is the instruction about what commands can download.
@@ -541,6 +584,34 @@ func label(name string, a arguments) string {
 			l += " · " + a.Plugin
 		}
 		return l
+	case "run_in_emulator":
+		l := name + " " + a.Path
+		if a.Command != "" {
+			l += " · " + a.Command
+		}
+		if a.App != "" {
+			l += " · " + a.App
+		}
+		return l
+	case "look_at_emulator":
+		if a.Log != "" {
+			return name + " · log: " + a.Log
+		}
+		return name
+	case "use_emulator":
+		l := name
+		for _, part := range []string{a.At, Clip(a.Text, 60), a.Keys} {
+			if part != "" {
+				l += " · " + part
+			}
+		}
+		if a.Hold {
+			l += " · held"
+		}
+		if a.Scroll != "" {
+			l += " · scroll " + a.Scroll
+		}
+		return l
 	case "reaper_script":
 		first, _, _ := strings.Cut(strings.TrimSpace(a.Code), "\n")
 		return name + " · " + Clip(first, 80)
@@ -574,7 +645,7 @@ func label(name string, a arguments) string {
 // CommandIn is the command a tool call runs, for the user to see, or "".
 func CommandIn(c llama.ToolCall) string {
 	switch c.Function.Name {
-	case "run_command", "start_app", "test_plugin":
+	case "run_command", "start_app", "test_plugin", "run_in_emulator":
 		if a, err := decodeArgs(c.Function.Name, c.Function.Arguments); err == nil {
 			return Clip(a.Command, 300)
 		}
@@ -673,6 +744,12 @@ func (s Session) execute(ctx context.Context, name string, a arguments, label st
 	case "reaper_script":
 		out, err := s.reaperScript(ctx, a)
 		return out, nil, err
+	case "look_at_emulator":
+		out, err := s.lookAtEmulator(ctx, a)
+		return out, nil, err
+	case "use_emulator":
+		out, err := s.useEmulator(ctx, a)
+		return out, nil, err
 	}
 	if a.Path == "" {
 		return "", nil, errors.New("give a path, e.g. 1/src/main.go")
@@ -691,7 +768,7 @@ func (s Session) execute(ctx context.Context, name string, a arguments, label st
 		out, err := listFolder(root, index, path, s.budget())
 		return out, nil, err
 	case "read_file":
-		out, err := readRange(root, index, path, a.Start, a.End, s.budget())
+		out, err := s.readKnown(root, index, path, a.Start, a.End, s.budget())
 		return out, nil, err
 	case "outline_file":
 		out, err := outlineFile(root, index, path, s.budget())
@@ -701,7 +778,7 @@ func (s Session) execute(ctx context.Context, name string, a arguments, label st
 		return out, nil, err
 	}
 	switch name {
-	case "write_file", "create_file", "edit_file", "delete_file", "move_file", "run_command", "start_app", "test_plugin":
+	case "write_file", "create_file", "edit_file", "delete_file", "move_file", "run_command", "start_app", "test_plugin", "run_in_emulator":
 	default:
 		return "", nil, fmt.Errorf("there is no tool called %q. Use one of the listed tools", name)
 	}
@@ -710,6 +787,10 @@ func (s Session) execute(ctx context.Context, name string, a arguments, label st
 	}
 	if name == "run_command" || name == "start_app" {
 		return s.runCommand(ctx, name, dir, path, index, a)
+	}
+	if name == "run_in_emulator" {
+		out, err := s.runInEmulator(ctx, dir, path, index, a)
+		return out, nil, err
 	}
 	if name == "test_plugin" {
 		out, err := s.testPlugin(ctx, dir, path, index, a)
@@ -871,6 +952,9 @@ func (s Session) change(ctx context.Context, root *os.Root, project, rel, shown,
 			if before, mode, err = read(root, path); err != nil {
 				return "", nil, errors.New("this file isn't text, so it can't be replaced")
 			}
+			if s.Live.outdated(project, rel, before) {
+				return "", nil, errors.New("this file changed since you read it: the user or another chat edited it. Read it again, then make your change with theirs kept")
+			}
 			if strings.Contains(before, "\r\n") {
 				after = windows(after) // keep the file's line endings
 			}
@@ -972,6 +1056,9 @@ func (s Session) change(ctx context.Context, root *os.Root, project, rel, shown,
 		}
 	}
 	s.Live.mirror(project, rel, &after)
+	if kind == "create" || !s.Live.outdated(project, rel, before) {
+		s.Live.saw(project, rel, hashOf(after))
+	}
 	return saved(kind, before, after), change, nil
 }
 

@@ -150,7 +150,7 @@ func TestPastStepsAreRealCalls(t *testing.T) {
 		{ID: "a1", Role: "assistant", Content: "Fixed it.", Actions: acts},
 		{ID: "u2", Role: "user", Content: "Now give it more room"},
 	}}
-	msgs, _ := svc.buildMessages(chat, 2, "Now give it more room", store.Settings{})
+	msgs, _ := svc.buildMessages(svc.here(""), chat, 2, "Now give it more room", store.Settings{})
 	var roles []string
 	for _, m := range msgs {
 		roles = append(roles, m.Role)

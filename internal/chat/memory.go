@@ -32,13 +32,22 @@ type review struct {
 	cancel context.CancelFunc
 	busy   sync.Mutex // held while looking back
 
-	// ask puts a question to the loaded model. Tests answer it themselves.
-	ask func(context.Context, llama.Request) (string, error)
+	// ask puts a question to the loaded model, or to the one elsewhere that
+	// wrote the chat. Tests answer it themselves.
+	ask func(ctx context.Context, modelID string, r llama.Request) (string, error)
 }
 
 var errNoModel = errors.New("no model is loaded")
 
-func (s *Service) askModel(ctx context.Context, r llama.Request) (string, error) {
+func (s *Service) askModel(ctx context.Context, modelID string, r llama.Request) (string, error) {
+	if modelID != "" && s.Remote != nil && s.Remote.Has(modelID) {
+		ai, done, err := s.think(ctx, modelID, nil)
+		if err != nil {
+			return "", err
+		}
+		defer done()
+		return ai.Complete(ctx, r)
+	}
 	if s.LLM == nil || s.LLM.Running() == "" {
 		return "", errNoModel
 	}
@@ -109,7 +118,7 @@ func (s *Service) lookBack(ctx context.Context) {
 		var learned store.Learned
 		if said != "" {
 			known := s.Store.Memories().Chat
-			out, err := s.review.ask(ctx, lookBackRequest(known, said))
+			out, err := s.review.ask(ctx, writtenBy(chat), lookBackRequest(known, said))
 			if err != nil || ctx.Err() != nil {
 				return
 			}

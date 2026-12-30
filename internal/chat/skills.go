@@ -426,7 +426,7 @@ func (s *Service) learnSkill(ctx context.Context, chat store.Chat) bool {
 	}
 	all := s.Store.ActiveSkills(false)
 	used := skillsUsedSince(chat, after, all)
-	out, err := s.review.ask(ctx, learnSkillRequest(all, used, said))
+	out, err := s.review.ask(ctx, writtenBy(chat), learnSkillRequest(all, used, said))
 	if err != nil || ctx.Err() != nil {
 		return false
 	}
@@ -465,13 +465,17 @@ func (s *Service) learnSkill(ctx context.Context, chat store.Chat) bool {
 // ---- Writing one on request, for the Skills page.
 
 // DraftSkill has the model write a skill, or change one, from a wish in the
-// user's words. Nothing is saved: the user reads it first. The caller has
-// loaded a model.
+// user's words. Nothing is saved: the user reads it first.
 func (s *Service) DraftSkill(ctx context.Context, now store.SkillText, wish string) (store.SkillText, error) {
 	wish = strings.TrimSpace(wish)
 	if wish == "" {
 		return now, errors.New("Say what the skill should do.")
 	}
+	ai, done, err := s.think(ctx, "", nil)
+	if err != nil {
+		return now, err
+	}
+	defer done()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	var b strings.Builder
@@ -481,7 +485,7 @@ func (s *Service) DraftSkill(ctx context.Context, now store.SkillText, wish stri
 	}
 	b.WriteString("\nWhat the user asks for:\n" + wish + "\n\nWrite clear, direct instructions, one per line, that say how to do the task and what the result should look like. Keep to what the user asks for. " +
 		"WHEN is one sentence about the requests it is for. Write in the user's language, but keep the words SKILL, WHEN and HOW. Answer only in this form, like this example:\n" + skillForm)
-	out, err := s.LLM.Complete(ctx, llama.Request{MaxTokens: 1200, Temperature: 0.4, Messages: []llama.Message{
+	out, err := ai.Complete(ctx, llama.Request{MaxTokens: 1200, Temperature: 0.4, Messages: []llama.Message{
 		{Role: "system", Content: skillWriter}, {Role: "user", Content: b.String()}}})
 	if err != nil {
 		return now, err

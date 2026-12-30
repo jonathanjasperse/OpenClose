@@ -17,8 +17,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"openclose/internal/store"
 )
 
 const (
@@ -337,11 +341,24 @@ func FileVersion(id, rel string) string {
 // is true, so no one's work is lost by accident. Lines end the way the file
 // on disk ends them, and a byte order mark is kept.
 func SaveFile(id, rel, text, version string, force bool) (Saved, error) {
+	return saveByHand(id, rel, text, version, force, false)
+}
+
+// SaveFromPhone is SaveFile for the phone's editor. A slip is easy on a small
+// screen, so what it replaces goes into the undo history first, and nothing
+// is saved when that fails.
+func SaveFromPhone(id, rel, text, version string, force bool) (Saved, error) {
+	return saveByHand(id, rel, text, version, force, true)
+}
+
+func saveByHand(id, rel, text, version string, force, keep bool) (Saved, error) {
 	root, p, err := openProject(id, rel)
 	if err != nil {
 		return Saved{}, err
 	}
 	defer root.Close()
+	changeMu.Lock() // so that no change of the AI's gets in between
+	defer changeMu.Unlock()
 	mode := fs.FileMode(0o644)
 	info, err := root.Lstat(p)
 	switch {
@@ -361,8 +378,14 @@ func SaveFile(id, rel, text, version string, force bool) (Saved, error) {
 	if now != version && !force {
 		return Saved{Changed: true}, nil
 	}
+	if keep && (len(text) > maxText || info != nil && info.Size() > maxText) {
+		return Saved{}, errors.New("This file is too big to change from the phone. Open it on the computer.")
+	}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
+	var before *string
 	if old, err := root.ReadFile(p); err == nil {
+		whole := string(old)
+		before = &whole
 		if bytes.Contains(old, []byte("\r\n")) {
 			text = strings.ReplaceAll(text, "\n", "\r\n")
 		}
@@ -373,11 +396,44 @@ func SaveFile(id, rel, text, version string, force bool) (Saved, error) {
 	if len(text) > 4*maxEditable {
 		return Saved{}, errors.New("This file is too big to save from here.")
 	}
+	drop := func() {}
+	if keep && (before == nil || *before != text) {
+		step := Step{Project: id, Path: rel, Shown: filepath.Base(root.Name()) + "/" + rel, Kind: "edit", Mode: uint32(mode.Perm())}
+		if before == nil {
+			step.Kind, step.Dirs = "create", missingDirs(root, rel)
+		}
+		if drop, err = record(phoneEdits(id), PhoneChat, step, before, &text); err != nil {
+			return Saved{}, errors.New("OpenClose couldn't keep a copy for undo, so nothing was saved. Your computer may be out of space.")
+		}
+	}
 	if err := save(root, p, text, mode); err != nil {
+		drop()
 		return Saved{}, errors.New("The file couldn't be saved. Check that it isn't open in another program and that there is free space, then try again.")
 	}
 	sum := sha256.Sum256([]byte(text))
 	return Saved{Version: hex.EncodeToString(sum[:])}, nil
+}
+
+// PhoneChat stands for the chat in the undo history of what the user changed
+// by hand on the phone.
+const PhoneChat = "phone"
+
+// byPhone is the entry in the undo history that saves from the phone go into:
+// one for a while of working on a project, not one for each save.
+var byPhone struct {
+	project, id string
+	last        time.Time
+}
+
+// phoneEdits gives that entry's ID. Call with changeMu held.
+func phoneEdits(project string) string {
+	b, err := loadBatch(byPhone.id)
+	undone := err == nil && slices.ContainsFunc(b.Steps, func(st Step) bool { return st.Undone })
+	if err != nil || undone || byPhone.project != project || time.Since(byPhone.last) > 20*time.Minute {
+		byPhone.project, byPhone.id = project, store.NewID()
+	}
+	byPhone.last = time.Now()
+	return byPhone.id
 }
 
 // Locate gives where a file or folder in a project is on disk, so it can be

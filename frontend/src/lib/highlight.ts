@@ -81,6 +81,20 @@ export function languageOfPath(path: string): string {
   return dot > 0 ? byExt[name.slice(dot + 1)] ?? "" : "";
 }
 
+const languageNames: Record<string, string> = {
+  typescript: "TypeScript", javascript: "JavaScript", css: "CSS", scss: "SCSS", less: "Less", json: "JSON",
+  python: "Python", go: "Go", rust: "Rust", ruby: "Ruby", php: "PHP", lua: "Lua", c: "C", cpp: "C++", csharp: "C#",
+  java: "Java", kotlin: "Kotlin", swift: "Swift", bash: "Shell script", powershell: "PowerShell", sql: "SQL",
+  yaml: "YAML", ini: "Settings", markdown: "Markdown", cmake: "CMake", makefile: "Makefile", diff: "Changes", dockerfile: "Dockerfile",
+};
+
+/** What people call the language of a file. */
+export function languageName(path: string): string {
+  const lang = languageOfPath(path);
+  if (lang === "xml") return /\.html?$/i.test(path) ? "HTML" : /\.vue$/i.test(path) ? "Vue" : "XML";
+  return languageNames[lang] ?? "Plain text";
+}
+
 /** The language a reply's ``` fence names, or "" when it is not one we colour. */
 export function languageOfFence(name: string): string {
   const n = name.trim().toLowerCase();

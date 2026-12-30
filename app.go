@@ -29,6 +29,7 @@ import (
 	"openclose/internal/paths"
 	"openclose/internal/phone"
 	"openclose/internal/procutil"
+	"openclose/internal/remote"
 	"openclose/internal/schedule"
 	"openclose/internal/screen"
 	"openclose/internal/search"
@@ -39,7 +40,7 @@ import (
 )
 
 // Version is stamped at build time from wails.json (see scripts/build-windows.ps1).
-var Version = "1.1.0"
+var Version = "1.3.0"
 
 // App is the bridge between the interface and the Go services. Every
 // exported method can be called from the TypeScript frontend.
@@ -60,16 +61,20 @@ type App struct {
 	terminals terminal.Set // the user's own, in the side panel (panel.go)
 	drive     *drive.Drive // the user's files for the phone (phone_drive.go)
 	windows   windowSet    // chats, terminals and the browser in windows of their own (popout.go)
+	remote    *remote.Set  // AI models that run elsewhere (services.go)
 }
 
 func NewApp() *App {
 	st := store.Open()
 	llm := llama.NewServer()
 	se := search.New()
-	a := &App{store: st, llm: llm, search: se, downloads: download.NewManager(), drive: drive.Open()}
+	a := &App{store: st, llm: llm, search: se, downloads: download.NewManager(), drive: drive.Open(), remote: remote.Open()}
 	se.CustomURL = func() string { return st.Settings().SearchURL }
 	a.chats = chat.New(st, llm, se)
 	a.chats.EnsureModel = a.useModel
+	a.chats.Remote = a.remote
+	a.remote.On = func() bool { return st.Settings().RemoteModels }
+	a.remote.OnChange = a.servicesChanged
 	a.chats.Shell = userShell()
 	a.sched = schedule.New(a.runScheduled)
 	a.agentReady()
@@ -137,6 +142,7 @@ type Bootstrap struct {
 	Engine          llama.State         `json:"engine"`
 	SearchAvailable bool                `json:"searchAvailable"`
 	DataDir         string              `json:"dataDir"`
+	Remote          []remote.Choice     `json:"remote"`
 }
 
 type ModelInfo struct {
@@ -161,6 +167,7 @@ func (a *App) Bootstrap() Bootstrap {
 		Engine:          a.llm.State(),
 		SearchAvailable: a.search.Sidecar.Available(),
 		DataDir:         paths.DataDir(),
+		Remote:          a.remote.Choices(),
 	}
 }
 
@@ -380,8 +387,15 @@ func (a *App) SetDefaultModel(id string) store.Settings {
 }
 
 // PrepareModel loads the model the user chose in the background, so the next
-// reply is quick. Replies being written with another model finish first.
+// reply is quick. Replies being written with another model finish first. One
+// that runs elsewhere needs nothing here.
 func (a *App) PrepareModel(id string) {
+	if id == "" {
+		id = a.store.Settings().DefaultModel
+	}
+	if remote.Is(id) {
+		return
+	}
 	if _, launch, err := a.launchFor(id); err == nil {
 		go func() { _ = a.llm.Prepare(context.Background(), launch) }()
 	}
@@ -888,6 +902,9 @@ func (a *App) SaveSettings(s store.Settings) (store.Settings, error) {
 	// Control goes with the picture, so showing the screen again later never
 	// brings it back unasked.
 	s.PhoneControl = s.PhoneControl && s.PhoneScreen
+	if !s.RemoteModels && remote.Is(s.DefaultModel) {
+		s.DefaultModel = bestHere()
+	}
 	if err := a.store.SaveSettings(s); err != nil {
 		return s, err
 	}
@@ -895,6 +912,9 @@ func (a *App) SaveSettings(s store.Settings) (store.Settings, error) {
 		a.hands.LetGo()
 	}
 	a.emit("settings", s)
+	if s.RemoteModels != cur.RemoteModels {
+		a.servicesChanged()
+	}
 	return s, nil
 }
 
@@ -943,8 +963,9 @@ func (a *App) DeleteAllData() error {
 	a.chats.StopAll()
 	a.chats.ForgetCommands("")
 	a.sched.Clear()
-	// The app password may be in the Mac's Keychain rather than in a file.
-	if err := mail.Disconnect(); err != nil {
+	// The app password and the keys of AI services may be in the Mac's Keychain
+	// rather than in a file.
+	if err := errors.Join(mail.Disconnect(), a.remote.Clear()); err != nil {
 		return err
 	}
 	// Stop the engine and search service so their log files can be deleted.

@@ -133,6 +133,22 @@ func Fit(hw hardware.Info, m catalog.Model) (size int64, ok bool) {
 	return program.Size + engine + f.draft, true
 }
 
+// Chats is how many replies Strata writes at the same time on this computer.
+// Each more takes about 1.5 GB of the card for a conversation of 128K, which the
+// experts then can't have. So there are two only on a card with room to spare,
+// which for these files Strata itself puts at 20 GB, and only on NVIDIA's: it
+// measured none of the others. Its own numbers for two replies side by side with
+// Qwen 4 35B A3B on an RTX 4090, in tokens a second for each: 117 with all of its
+// 24 GB, 95 held to 16 GB and 71 held to 12 GB. One reply after the other is what
+// a smaller card, and a computer without one, does best.
+func Chats(hw hardware.Info, m catalog.Model) int {
+	card := hw.BestGPU()
+	if _, ok := Fit(hw, m); ok && card.Vendor == "NVIDIA" && int64(card.VRAM) >= 39*gib/2 {
+		return 2
+	}
+	return 1
+}
+
 // firstShard is the size of the file a model starts with.
 func firstShard(m catalog.Model) int64 {
 	if f := m.File("model"); f != nil && f.Size > 0 && !m.Custom {
@@ -191,6 +207,7 @@ type Start struct {
 	ModelID   string
 	ModelPath string
 	Context   int
+	Chats     int // at the same time; each has the whole Context
 	Port      int
 	Vision    bool
 	NoDraft   bool // write one word at a time
@@ -214,6 +231,7 @@ func Command(s Start) *exec.Cmd {
 		"--model-path", s.ModelPath,
 		"--data-dir", modelDir(s.ModelID),
 		"--context", strconv.Itoa(s.Context),
+		"--parallel", strconv.Itoa(max(s.Chats, 1)),
 		"--vision", onOff[s.Vision],
 		"--set", "idle-unload=" + idle,
 		"--access", "local", "--port", strconv.Itoa(s.Port),

@@ -105,11 +105,32 @@ type selection struct {
 	Allow bool   `json:"allow"`
 	Redo  bool   `json:"redo"`
 	All   bool   `json:"all"`
+	Text  string `json:"text"`
+	Dir   bool   `json:"dir"`
+}
+
+// phoneSaveFile saves a project file the user changed in the phone's editor.
+func (a *App) phoneSaveFile(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		ID, Path, Text, Version string
+		Force                   bool
+	}
+	if readJSON(w, r, 8<<20, &q) != nil {
+		http.Error(w, "This file is too big to change from the phone. Open it on the computer.", 400)
+		return
+	}
+	saved, err := coding.SaveFromPhone(q.ID, q.Path, q.Text, q.Version, q.Force)
+	if err == nil && !saved.Changed {
+		a.phoneChanged("") // the computer lists the change for undo
+	}
+	phoneJSON(w, saved, err)
 }
 
 func (a *App) phoneAPI() http.Handler {
 	// A narrow list, independent of Wails bindings. Never expose local path
-	// imports, command execution, arbitrary settings, or the editor's writes.
+	// imports, command execution or arbitrary settings. The phone's editor
+	// saves through coding.SaveFromPhone, which never writes over a file that
+	// changed meanwhile unasked and lets every save be undone.
 	mux := http.NewServeMux()
 	a.driveRoutes(mux)
 	mux.Handle("GET /events", &a.events)
@@ -120,14 +141,8 @@ func (a *App) phoneAPI() http.Handler {
 	mux.HandleFunc("POST /control", endpoint(a.phoneControl))
 	mux.HandleFunc("POST /state", func(w http.ResponseWriter, r *http.Request) {
 		s := a.store.Settings()
-		models := []map[string]any{}
-		for _, m := range a.ListModels() {
-			if m.Installed {
-				models = append(models, map[string]any{"id": m.Model.ID, "name": m.Model.Title, "context": s.Models[m.Model.ID].Context})
-			}
-		}
-		phoneJSON(w, map[string]any{"chats": a.ListChats(""), "groups": a.ChatFolders(), "projects": a.Projects(), "models": models, "model": s.DefaultModel,
-			"queues": a.waiting.snapshot(), "web": s.WebSearch, "codingWeb": !s.NoCodingSearch, "goals": a.Goals(), "gmail": a.Gmail() != "", "thinking": s.ShowThinking, "engine": a.EngineState()}, nil)
+		phoneJSON(w, map[string]any{"chats": a.ListChats(""), "groups": a.ChatFolders(), "projects": a.Projects(), "models": a.phoneModels(s), "model": s.DefaultModel,
+			"queues": a.waiting.snapshot(), "web": s.WebSearch, "codingWeb": !s.NoCodingSearch, "goals": a.Goals(), "gmail": a.Gmail() != "", "thinking": s.ShowThinking, "engine": a.EngineState(), "editor": true}, nil)
 	})
 	mux.HandleFunc("POST /chat", endpoint(func(q selection) (any, error) {
 		if !phoneID.MatchString(q.ID) {
@@ -191,6 +206,10 @@ func (a *App) phoneAPI() http.Handler {
 	}))
 	mux.HandleFunc("POST /tree", endpoint(func(q selection) (any, error) { return coding.ListTree(q.ID) }))
 	mux.HandleFunc("POST /read", endpoint(func(q selection) (any, error) { return coding.ReadFile(q.ID, q.Path) }))
+	mux.HandleFunc("POST /findin", endpoint(func(q selection) (any, error) { return coding.SearchProject(q.ID, q.Text) }))
+	mux.HandleFunc("POST /version", endpoint(func(q selection) (any, error) { return coding.FileVersion(q.ID, q.Path), nil }))
+	mux.HandleFunc("POST /create", endpoint(func(q selection) (any, error) { return coding.Create(q.ID, q.Path, q.Dir) }))
+	mux.HandleFunc("POST /savefile", a.phoneSaveFile)
 	mux.HandleFunc("POST /history", endpoint(func(q selection) (any, error) { return a.ChangeHistory(), nil }))
 	mux.HandleFunc("POST /undo", endpoint(func(q selection) (any, error) {
 		if a.chats.Writing() {

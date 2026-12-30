@@ -236,10 +236,17 @@ type Settings struct {
 	// It is off until the user turns it on, so other chats aren't given tools
 	// they won't use.
 	PluginTesting bool `json:"pluginTesting,omitempty"`
+	// AndroidTesting lets the AI build Android apps and try them on an
+	// emulator. It is off until the user turns it on, for the same reason.
+	AndroidTesting bool `json:"androidTesting,omitempty"`
 	// AppControl lets the AI use the apps on this computer, each once the user
 	// has allowed it in that chat. It is off until the user turns it on here:
 	// neither the AI nor the phone can.
 	AppControl bool `json:"appControl,omitempty"`
+	// RemoteModels lets chats use AI models that run on a server of the user's
+	// own or at an online service, which then get what is in the chat. It is
+	// off until the user turns it on here: neither the AI nor the phone can.
+	RemoteModels bool `json:"remoteModels,omitempty"`
 	// NoAutoMemory stops the AI saving things to the chat memory by itself.
 	NoAutoMemory bool `json:"noAutoMemory,omitempty"`
 	// NoAutoSkills stops the AI writing and changing skills by itself.

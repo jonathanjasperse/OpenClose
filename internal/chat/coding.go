@@ -195,7 +195,7 @@ func onlyTasks(calls []llama.ToolCall) bool {
 
 // Measure source and tool schemas with the loaded tokenizer. JSON is a
 // conservative proxy for the template. Never tokenize base64 images as text.
-func (s *Service) codeSize(ctx context.Context, msgs, log []llama.Message, tools []llama.Tool) int {
+func (s *Service) codeSize(ctx context.Context, ai *brain, msgs, log []llama.Message, tools []llama.Tool) int {
 	var data strings.Builder
 	overhead := 96
 	for _, group := range [][]llama.Message{msgs, log} {
@@ -222,7 +222,7 @@ func (s *Service) codeSize(ctx context.Context, msgs, log []llama.Message, tools
 	data.Write(b)
 	t, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	n, err := s.LLM.CountTokens(t, data.String())
+	n, err := ai.CountTokens(t, data.String())
 	if err != nil || n == 0 {
 		n = data.Len()/2 + 1
 	}
@@ -245,8 +245,8 @@ func latestRound(log []llama.Message) []llama.Message {
 func codeLimit(nCtx int) int { return nCtx * 75 / 100 }
 
 // codeMessages is the conversation as a coding model gets it.
-func (s *Service) codeMessages(chat *store.Chat, idx int, sent string, settings store.Settings, session coding.Session, notes string) []llama.Message {
-	msgs, _ := s.buildMessages(*chat, idx, sent, settings)
+func (s *Service) codeMessages(ai *brain, chat *store.Chat, idx int, sent string, settings store.Settings, session coding.Session, notes string) []llama.Message {
+	msgs, _ := s.buildMessages(ai, *chat, idx, sent, settings)
 	msgs[0].Content = fmt.Sprint(msgs[0].Content) + session.Instructions() + notes
 	return msgs
 }
@@ -254,11 +254,11 @@ func (s *Service) codeMessages(chat *store.Chat, idx int, sent string, settings 
 // codingSession is what a coding reply is given to work with. The start of the
 // prompt follows from it, so that reading ahead reads the same one. What needs
 // the reply itself is filled in by run.
-func (s *Service) codingSession(chat *store.Chat, req SendRequest, settings store.Settings, skills bool, nCtx int, live *coding.Live) coding.Session {
+func (s *Service) codingSession(ai *brain, chat *store.Chat, req SendRequest, settings store.Settings, skills bool, nCtx int, live *coding.Live) coding.Session {
 	none := func(string) string { return "" }
 	// One tool result may fill about an eighth of what the model can hold.
 	session := coding.Session{Folders: req.Folders, Permission: req.Permission, Image: settings.SandboxImage, Chat: chat.ID,
-		Budget: max(6000, min(24000, nCtx*42/100)), Live: live, Vision: s.LLM.Vision(), Packages: !settings.NoPackageDownloads,
+		Budget: max(6000, min(24000, nCtx*42/100)), Live: live, Vision: ai.Vision(), Packages: !settings.NoPackageDownloads,
 		Plugins: settings.PluginTesting, SendShot: s.shotSaver(chat.ID), Shell: s.Shell}
 	if skills {
 		session.UseSkill, session.Skills = none, chat.SkillList
@@ -281,9 +281,9 @@ func (s *Service) codingSession(chat *store.Chat, req SendRequest, settings stor
 
 const searchOff = "The user has switched web search off, so nothing was looked up. Go on without it, and don't try again. If your answer depends on it, tell the user that web search is off and what you couldn't check."
 
-func (s *Service) fitCode(ctx context.Context, chat *store.Chat, idx int, sent string, settings store.Settings, session coding.Session, tools []llama.Tool, log []llama.Message, actions []store.Action, nCtx int, emit func(Event)) ([]llama.Message, []llama.Message, int, error) {
+func (s *Service) fitCode(ctx context.Context, ai *brain, chat *store.Chat, idx int, sent string, settings store.Settings, session coding.Session, tools []llama.Tool, log []llama.Message, actions []store.Action, nCtx int, emit func(Event)) ([]llama.Message, []llama.Message, int, error) {
 	limit := codeLimit(nCtx)
-	build := func(notes string) []llama.Message { return s.codeMessages(chat, idx, sent, settings, session, notes) }
+	build := func(notes string) []llama.Message { return s.codeMessages(ai, chat, idx, sent, settings, session, notes) }
 	// Retain a short ledger when earlier rounds have already been dropped.
 	ledger := func() string {
 		kept := 0
@@ -305,7 +305,7 @@ func (s *Service) fitCode(ctx context.Context, chat *store.Chat, idx int, sent s
 		return notes
 	}
 	msgs := build(ledger())
-	used := s.codeSize(ctx, msgs, log, tools)
+	used := s.codeSize(ctx, ai, msgs, log, tools)
 	emit(Event{Type: "usage", Used: used, Max: nCtx})
 	if used > limit {
 		emit(Event{Type: "progress", Used: 15, Text: "Reviewing project history…"})
@@ -313,15 +313,15 @@ func (s *Service) fitCode(ctx context.Context, chat *store.Chat, idx int, sent s
 		if len(log) > 0 {
 			log = latestRound(log)
 			msgs = build(ledger())
-			used = s.codeSize(ctx, msgs, log, tools)
+			used = s.codeSize(ctx, ai, msgs, log, tools)
 		}
 		emit(Event{Type: "progress", Used: 40, Text: "Condensing earlier decisions and changes…"})
 		for i := 0; i < 2 && used > limit && ctx.Err() == nil; i++ {
-			if !s.compact(ctx, chat, idx) {
+			if !s.compact(ctx, ai, chat, idx) {
 				break
 			}
 			msgs = build(ledger())
-			used = s.codeSize(ctx, msgs, log, tools)
+			used = s.codeSize(ctx, ai, msgs, log, tools)
 		}
 		emit(Event{Type: "progress", Used: 85, Text: "Checking remaining space…"})
 		if used > limit && len(log) > 0 {
@@ -329,7 +329,7 @@ func (s *Service) fitCode(ctx context.Context, chat *store.Chat, idx int, sent s
 			// manufacture an invalid partial JSON tool call.
 			log = nil
 			msgs = build(ledger())
-			used = s.codeSize(ctx, msgs, nil, tools)
+			used = s.codeSize(ctx, ai, msgs, nil, tools)
 		}
 		if ctx.Err() != nil {
 			return nil, nil, 0, ctx.Err()

@@ -24,7 +24,8 @@ func TestEveryToolIsExplained(t *testing.T) {
 	// may not have, so none is missed on a machine that lacks them.
 	s := everything()
 	names := []string{"run_command", "start_app", "look_at_window", "click_window", "type_window", "open_page", "click_page",
-		"type_page", "choose_file", "send_screenshot", "test_plugin", "reaper_script"}
+		"type_page", "choose_file", "send_screenshot", "test_plugin", "reaper_script",
+		"run_in_emulator", "look_at_emulator", "use_emulator"}
 	for _, tool := range s.Tools() {
 		names = append(names, tool.Function.Name)
 	}

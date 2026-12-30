@@ -43,3 +43,26 @@ test("only a finished reply is read out by itself", async () => {
     await server.close();
   }
 });
+
+test("the code editor never loses what was typed when the file changes on the computer", async () => {
+  const server = await createServer({configFile:false, server:{middlewareMode:true, hmr:false}, optimizeDeps:{noDiscovery:true}});
+  try {
+    const { opened, unsaved, conflict, reference } = await server.ssrLoadModule("/src/mobile/tabs.ts");
+    const tab = opened("src/a.ts", {kind:"text", text:"one", version:"1"});
+    assert.equal(unsaved(tab), false);
+    assert.equal(conflict(tab, "1"), tab);
+    assert.equal(conflict(tab, "2").outside, undefined); // it is loaded again instead
+    assert.equal(conflict(tab, "").outside, "gone");
+    const typed = {...tab, text:"two"};
+    assert.equal(unsaved(typed), true);
+    const both = conflict(typed, "2");
+    assert.equal(both.outside, "changed");
+    assert.equal(both.text, "two");
+    assert.equal(conflict(both, "1").outside, undefined); // put back on the computer
+    assert.equal(unsaved(opened("a.png", {kind:"picture", version:"1"})), false);
+    assert.equal(reference("src/a.ts", 3, ""), "In `src/a.ts`, line 3:\n");
+    assert.match(reference("src/a.ts", 3, "let a;\n"), /line 3:\n```\nlet a;\n```\n$/);
+  } finally {
+    await server.close();
+  }
+});

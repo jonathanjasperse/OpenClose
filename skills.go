@@ -53,11 +53,6 @@ func (a *App) DraftSkill(name, when, text, wish string) (store.SkillText, error)
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	_, done, err := a.useModel(ctx, "", nil)
-	if err != nil {
-		return now, err
-	}
-	defer done()
 	return a.chats.DraftSkill(ctx, now, wish)
 }
 

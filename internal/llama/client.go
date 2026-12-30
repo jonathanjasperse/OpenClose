@@ -45,6 +45,7 @@ type Message struct {
 	Content    any        `json:"content"`
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
+	Thought    *Thought   `json:"-"` // only for a model that runs somewhere else
 }
 
 // Tool is a function the model may choose to call (OpenAI format).
@@ -85,6 +86,9 @@ type Request struct {
 	// conversation again.
 	NoTools bool
 	Stop    []string
+	// Waiting is called when the engine is busy with as many other requests as
+	// it takes at once, so that this one is answered later.
+	Waiting func()
 }
 
 type Delta struct {
@@ -103,8 +107,10 @@ type Result struct {
 	CompletionTokens int
 	TokensPerSec     float64
 	PromptPerSec     float64 // how fast the engine reads (tokens/s)
-	FinishReason     string
+	FinishReason     string     // "refused" when an online service declined to go on
 	ToolCalls        []ToolCall // tools the model asked to run, in order
+	Thought          *Thought   // to send back with what the tools answer
+	Note             string     // something the user should know about this reply
 }
 
 type chunk struct {
@@ -145,6 +151,22 @@ type chunk struct {
 
 // Stream sends a chat request and calls onDelta for every new piece of text.
 func (s *Server) Stream(ctx context.Context, r Request, onDelta func(Delta)) (Result, error) {
+	s.mu.Lock()
+	busy := s.slots > 0 && s.writing >= s.slots
+	s.writing++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.writing--
+		s.mu.Unlock()
+	}()
+	if busy && r.Waiting != nil {
+		r.Waiting()
+	}
+	return s.stream(ctx, r, onDelta)
+}
+
+func (s *Server) stream(ctx context.Context, r Request, onDelta func(Delta)) (Result, error) {
 	body := map[string]any{
 		"messages":        r.Messages,
 		"stream":          true,
@@ -206,7 +228,7 @@ func (s *Server) Stream(ctx context.Context, r Request, onDelta func(Delta)) (Re
 		// failure with the model's default, before any tools have been run.
 		if resp.StatusCode == 400 && body["reasoning_effort"] != nil && strings.Contains(strings.ToLower(string(b)), "reasoning_effort") {
 			r.Effort = "auto"
-			return s.Stream(ctx, r, onDelta)
+			return s.stream(ctx, r, onDelta)
 		}
 		var e chunk
 		if json.Unmarshal(b, &e) == nil && e.Error != nil {

@@ -4,13 +4,14 @@ import { Effort, Projects } from "./Coding";
 import { kindOf } from "../lib/mode";
 import { LoadOptions } from "./LoadOptions";
 import { useDictation } from "./Dictation";
-import type { Goal, Mode, Project, Settings, LibFile, ModelInfo, QueuedMessage, Skill } from "../lib/types";
+import { awayNote, picked, picks } from "../lib/pick";
+import type { Goal, Mode, Project, Settings, LibFile, ModelInfo, QueuedMessage, RemoteModel, Skill } from "../lib/types";
 import { api, errText } from "../lib/api";
 import { size } from "../lib/format";
 import { Tip } from "./Glow";
 import { Menu } from "./Popover";
 import {
-  IArrowUp, IBook, ICheck, IChevron, IChip, IClock, IClose, IGlobe, IPaperclip, IPlus, IQueue, ISheet, IStop, fileClass, fileIcon,
+  IArrowUp, IBook, ICheck, IChevron, IChip, IClock, IClose, ICloud, IGlobe, IPaperclip, IPlus, IQueue, ISheet, IStop, fileClass, fileIcon,
 } from "./Icons";
 
 export interface ComposerProps {
@@ -46,11 +47,15 @@ export interface ComposerProps {
   sheet: boolean;
   onSheet: (v: boolean) => void;
   models: ModelInfo[];
+  /** Models that run elsewhere, on a server or at a service. */
+  remote: RemoteModel[];
   modelId: string;
   /** Whether the chosen model can see pictures: as loaded, or as its files allow. */
   seesPictures: boolean;
   onModel: (id: string) => void;
   onManageModels: () => void;
+  /** Opens Settings, where servers and services are. */
+  onServices: () => void;
   usage?: { used: number; max: number };
   prefill?: { text: string; n: number };
   homeMode?: boolean;
@@ -99,8 +104,8 @@ export function Composer(p: ComposerProps) {
   }, [p.draft]);
 
   const chosen = p.skills.filter((k) => p.chosen.includes(k.id));
-  const installed = p.models.filter((m) => m.installed);
-  const current = installed.find((m) => m.model.id === p.modelId) ?? installed[0];
+  const installed = picks(p.models, p.remote);
+  const current = picked(installed, p.modelId);
   // While the AI is answering, sending adds the message to the queue instead.
   const hasProject = p.mode.folders.length > 0 && p.mode.folders.every((id) => p.projects.some((f) => f.id === id));
   const canSend = !dictation.busy && (p.draft.trim().length > 0 || p.pending.length > 0)
@@ -212,8 +217,8 @@ export function Composer(p: ComposerProps) {
         )}
         {!p.seesPictures && p.pending.some((f) => f.kind === "image") && (
           <div className="composer-note">
-            {current?.model.title ?? "This model"} can't see pictures, so it will only know one was added.{" "}
-            {current?.model.pictureReader
+            {current?.name ?? "This model"} can't see pictures, so it will only know one was added.{" "}
+            {p.models.find((m) => m.model.id === current?.id)?.model.pictureReader
               ? <>To let it see them, download its picture reader under <button onClick={p.onManageModels}>AI models</button>.</>
               : <>To ask about a picture, choose a model marked with an eye under <button onClick={p.onManageModels}>AI models</button>.</>}
           </div>
@@ -272,8 +277,8 @@ export function Composer(p: ComposerProps) {
           <div className="model-controls">
             <Effort mode={p.mode} change={p.onMode} />
             {installed.length > 0 && (
-              <button className="model-btn" onClick={(e) => setModelMenu(modelMenu ? null : e.currentTarget)}>
-                <span>{current?.model.title ?? "Choose model"}</span> <IChevron size={15} />
+              <button className="model-btn" title={awayNote(current?.away)} onClick={(e) => setModelMenu(modelMenu ? null : e.currentTarget)}>
+                {current?.away && <ICloud size={15} />}<span>{current?.name ?? "Choose model"}</span> <IChevron size={15} />
               </button>
             )}
           </div>
@@ -331,17 +336,18 @@ export function Composer(p: ComposerProps) {
         <Menu anchor={modelMenu} onClose={() => setModelMenu(null)} align="right" above width={300}>
           <div className="menu-title label">AI model</div>
           <div className="menu-list" ref={showChosen}>{installed.map((m) => (
-            <button key={m.model.id} aria-current={m.model.id === current?.model.id} onClick={() => { p.onModel(m.model.id); setModelMenu(null); }}>
-              <span style={{ flex: 1 }}>
-                <div>{m.model.title}</div>
-                <div className="muted" style={{ fontSize: 12 }}>{m.model.custom ? "Your file" : m.model.maker} · {m.speedLabel}</div>
+            <button key={m.id} title={awayNote(m.away)} aria-current={m.id === current?.id} onClick={() => { p.onModel(m.id); setModelMenu(null); }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <div>{m.name}</div>
+                <div className="muted model-note">{m.away && <ICloud size={13} />}{m.note}</div>
               </span>
-              {m.model.id === current?.model.id && <ICheck size={16} />}
+              {m.id === current?.id && <ICheck size={16} />}
             </button>
           ))}</div>
           <div className="sep" />
-          <button onClick={() => { setAdvanced(true); setModelMenu(null); }}><IChip size={16} /> Advanced model settings…</button>
+          {!current?.away && <button onClick={() => { setAdvanced(true); setModelMenu(null); }}><IChip size={16} /> Advanced model settings…</button>}
           <button onClick={() => { p.onManageModels(); setModelMenu(null); }}><IChip size={16} /> Get more models…</button>
+          {p.settings.remoteModels && <button onClick={() => { p.onServices(); setModelMenu(null); }}><ICloud size={16} /> Servers and services…</button>}
         </Menu>
       )}
     </div>

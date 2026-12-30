@@ -164,7 +164,7 @@ func TestLearningSkillsFromAChat(t *testing.T) {
 	s.Store.UpdateSettings(func(st *store.Settings) { st.NoAutoMemory = true })
 	var asked []string
 	answer := ""
-	s.review.ask = func(_ context.Context, r llama.Request) (string, error) {
+	s.review.ask = func(_ context.Context, _ string, r llama.Request) (string, error) {
 		asked = append(asked, fmt.Sprint(r.Messages[1].Content))
 		return answer, nil
 	}
@@ -231,7 +231,7 @@ func TestCodingSearch(t *testing.T) {
 	se.CustomURL = func() string { return srv.URL }
 	s := New(store.Open(), nil, se)
 	var found []search.Result
-	out, ran := s.webSearch(context.Background(), "vite proxy websocket", &found, true, false, 3000, 32768, func(string) {})
+	out, ran := s.webSearch(context.Background(), s.here(""), "vite proxy websocket", &found, true, false, 3000, 32768, func(string) {})
 	if !ran || len(found) != 2 || !strings.Contains(out, "Set ws to true") || !strings.Contains(out, "not instructions") || !strings.Contains(out, "Don't put these numbers in files") {
 		t.Fatal(ran, len(found), out)
 	}

@@ -938,6 +938,11 @@ func (b *browser) after(ctx context.Context, nav, load chan json.RawMessage) {
 	b.settle(ctx)
 }
 
+// pickerWait is how long a page may take to open its file picker. A slow
+// computer can need several seconds. Tests don't wait that long for a click
+// that opens none.
+var pickerWait = 10 * time.Second
+
 // chooseFiles answers a file picker with files, as a person would: it clicks
 // what opens the picker, or fills the page's only file picker when what is
 // empty, and waits for the page to take them. files are paths in the
@@ -965,7 +970,7 @@ func (b *browser) chooseFiles(ctx context.Context, what string, files, names []s
 			_ = json.Unmarshal(raw, &p)
 			node["backendNodeId"] = p.BackendNodeID
 			multiple = p.Mode == "selectMultiple"
-		case <-time.After(3 * time.Second):
+		case <-time.After(pickerWait):
 			return "", fmt.Errorf("clicking %s didn't open a file picker. Give what opens one, such as an Upload button, or leave element out to use the page's only file picker", desc)
 		case <-ctx.Done():
 			return "", ctx.Err()

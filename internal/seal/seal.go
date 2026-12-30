@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	Gmail = "OpenClose Gmail"
-	Phone = "OpenClose phone"
+	Gmail  = "OpenClose Gmail"
+	Phone  = "OpenClose phone"
+	Remote = "OpenClose AI service" // the key of an online service or the user's own server
 )
 
 func Seal(kind, name, secret string) ([]byte, error) {

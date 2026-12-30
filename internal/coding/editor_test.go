@@ -58,6 +58,56 @@ func TestEditorListsWhatTheAISees(t *testing.T) {
 }
 
 // Only paths inside the project open, and never one the list leaves out.
+// What is changed on the phone can be undone, and a save never lands on top
+// of what someone else wrote meanwhile.
+func TestSavesFromThePhone(t *testing.T) {
+	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.txt")
+	write(t, file, "one\r\ntwo\r\n")
+	write(t, filepath.Join(dir, ".env"), "KEY=1\n")
+	f := link(t, dir)
+	v, err := ReadFile(f.ID, "a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := SaveFromPhone(f.ID, "a.txt", "one\n2\n", v.Version, false)
+	if err != nil || first.Changed {
+		t.Fatal(first, err)
+	}
+	second, err := SaveFromPhone(f.ID, "a.txt", "1\n2\n", first.Version, false)
+	if err != nil || second.Changed {
+		t.Fatal(second, err)
+	}
+	if b, _ := os.ReadFile(file); string(b) != "1\r\n2\r\n" {
+		t.Fatalf("saved %q", b)
+	}
+	// With the version from before, nothing is written.
+	if s, err := SaveFromPhone(f.ID, "a.txt", "lost", v.Version, false); err != nil || !s.Changed {
+		t.Fatal(s, err)
+	}
+	if _, err := SaveFromPhone(f.ID, ".env", "x", "", true); err == nil {
+		t.Error("a hidden file was saved")
+	}
+	h := History()
+	if len(h) != 1 || h[0].Chat != PhoneChat || len(h[0].Files) != 1 || h[0].Files[0].Path != filepath.Base(dir)+"/a.txt" {
+		t.Fatalf("the history holds %+v", h)
+	}
+	if o, err := Undo(h[0].ID, false, false); err != nil || !o.Done || len(o.Kept) != 0 {
+		t.Fatal(o, err)
+	}
+	if b, _ := os.ReadFile(file); string(b) != "one\r\ntwo\r\n" {
+		t.Fatalf("undone to %q", b)
+	}
+	// After an undo, a new save is an entry of its own.
+	if _, err := SaveFromPhone(f.ID, "a.txt", "new\n", v.Version, false); err != nil {
+		t.Fatal(err)
+	}
+	if h := History(); len(h) != 2 {
+		t.Errorf("%d entries", len(h))
+	}
+}
+
 func TestEditorRefusesPathsOutsideTheList(t *testing.T) {
 	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
 	dir := t.TempDir()
