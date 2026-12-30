@@ -132,7 +132,8 @@ final class Remote {
     }
 
     String request(String route, String json) throws IOException {
-        if (!route.matches("state|screens|control|chat|effort|search|ahead|model|plan|context|skills|skill|contacts|contact|goal|delete|send|queue|stop|resolve|browse|link|tree|read|history|undo|drive/[a-z]{3,9}")) throw new IOException();
+        if (!route.matches("state|screens|control|chat|effort|search|ahead|model|plan|context|skills|skill|contacts|contact|goal|delete|send|queue|stop|resolve|browse|link|tree|read|findin|version|create|savefile|history|undo|drive/[a-z]{3,9}"))
+            throw new Problem("This version of the phone app can't do that. Update OpenClose on this phone.");
         HttpsURLConnection c = connect("/" + route);
         byte[] data = json.getBytes(UTF_8);
         c.setDoOutput(true);

@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -82,5 +83,44 @@ func TestPhoneEditor(t *testing.T) {
 	history := a.ChangeHistory()
 	if len(history) != 1 || history[0].Title != "Changed by you on the phone" {
 		t.Errorf("the history holds %+v", history)
+	}
+}
+
+// The Android app passes on only the requests it lists in Remote.java. One
+// missing there fails on the phone alone, looking like a lost connection.
+func TestPhoneAppPassesOn(t *testing.T) {
+	java, err := os.ReadFile(filepath.Join("android", "app", "src", "main", "java", "io", "openclose", "remote", "Remote.java"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := regexp.MustCompile(`route\.matches\("([^"]+)"\)`).FindSubmatch(java)
+	if list == nil {
+		t.Fatal("the list of requests in Remote.java wasn't found")
+	}
+	passes := regexp.MustCompile("^(?:" + string(list[1]) + ")$")
+	files, _ := filepath.Glob("phone*.go")
+	route := regexp.MustCompile(`"POST /([a-z]+(?:/[a-z]+)?)"`)
+	seen := 0
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		code, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range route.FindAllSubmatch(code, -1) {
+			name := string(m[1])
+			if name == "upload" || name == "drive/upload" {
+				continue // sent as files, not through request
+			}
+			seen++
+			if !passes.MatchString(name) {
+				t.Errorf("the Android app refuses %q: add it to the list in Remote.java", name)
+			}
+		}
+	}
+	if seen < 25 {
+		t.Fatalf("only %d routes found in %v", seen, files)
 	}
 }

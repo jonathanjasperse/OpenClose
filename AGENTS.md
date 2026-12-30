@@ -96,7 +96,7 @@ Ask the maintainer, and wait for the answer, when a change would do one of these
 **Let the phone ask for something**
 
 1. Add a route to `phoneAPI` in phone.go. Don't pass on an App method that can do more than the phone may.
-2. Call it with `call("route", {...})` in frontend/src/mobile. The Android app passes on every name it doesn't know, so Java needs no change.
+2. Call it with `call("route", {...})` in frontend/src/mobile. Add the name to the list in `request` in Remote.java too, or the Android app refuses it. TestPhoneAppPassesOn in phone_editor_test.go checks that.
 3. Add a test beside phone_test.go. An older computer doesn't have your route, so let the phone say so in plain words.
 
 **Add a model:** add an entry to `All` in internal/catalog/catalog.go with its files, size in bytes, tier, ActiveFrac, real name and a plain description. Check that recommend_test.go still passes.

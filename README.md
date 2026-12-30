@@ -1,6 +1,6 @@
 # OpenClose
 
-**Free, private AI that runs on your own computer.** No account, no subscription, and no data center behind every question you ask. If you want more power, connect a server of your own or an online service.
+Free, private local AI. Chat, web, coding, remote desktop, drive, and an Agent. No account or subscription. External inference servers and polular vendor APIs supported.
 
 ![The OpenClose home screen](docs/screenshots/home.png)
 
