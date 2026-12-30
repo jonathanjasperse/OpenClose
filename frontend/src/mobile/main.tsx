@@ -20,7 +20,8 @@ import { goalLine, goalOn } from "../lib/goal";
 import { useChatZoom } from "../lib/zoom";
 import { closeEnlarged } from "../lib/enlarge";
 import { isLight, setTheme } from "../lib/theme";
-import { Reader, ReaderSettings, Player, defaults } from "./Reader";
+import { Reader, ReaderSettings, Player, defaults, read } from "./Reader";
+import { readsItself } from "./spoken";
 import "./mobile.css";
 import "../styles/diagram-light.css";
 import "../styles/shared.css";
@@ -84,6 +85,8 @@ function App() {
   const revisions=useRef([0,0,0]);
   const coding=kind==="coding",agent=kind==="agent";
   const mode=kinds.indexOf(kind);
+  const reading=useRef({auto:false,mode:0});
+  reading.current={auto:reader.auto && !voice,mode};
   const chat=chats[mode];
   const id=chat?.id || "";
   const modeKey="new-"+kind;
@@ -160,6 +163,7 @@ function App() {
     const serial=++revisions.current[index];
     const c=await call<Chat>("chat",{id:chatID});
     if (serial===revisions.current[index] && selection.current[index]===chatID) put(index,c);
+    return c;
   }
   function choose(chatID=""){
     if(locked)return;
@@ -212,7 +216,16 @@ function App() {
       }
       if(started || e.type==="done" || e.type==="title" || e.type==="sync"){
         void refresh();
-        selection.current.forEach((k,i)=>{if(k && (e.type==="sync" || e.chatId===k)) void reload(i,k);});
+        selection.current.forEach((k,i)=>{
+          if(!k || (e.type!=="sync" && e.chatId!==k))return;
+          const saved=reload(i,k);
+          if(e.type==="done")void saved.then(c=>{
+            const m=c?.messages.find(m=>m.id===e.messageId);
+            const {auto,mode}=reading.current;
+            // The app may be off the screen by now, which is no reason to complain.
+            if(auto && mode===i && selection.current[i]===k && m && readsItself(m))read(m).catch(()=>{});
+          });
+        });
       }
     });
     return ()=>{off();window.removeEventListener("unhandledrejection",fail);};

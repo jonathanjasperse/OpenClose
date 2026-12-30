@@ -39,7 +39,7 @@ public final class ReaderService extends Service {
         JSONObject json=new JSONObject();
         try {
             json.put("voice",p.getInt("voice",0)).put("speed",p.getFloat("speed",1f))
-                .put("robot",p.getBoolean("robot",true))
+                .put("robot",p.getBoolean("robot",true)).put("auto",p.getBoolean("auto",false))
                 .put("id",!pendingId.isEmpty() ? pendingId : a!=null ? a.id : "")
                 .put("paused",a!=null && a.paused).put("ready",a!=null && a.ready);
         } catch (org.json.JSONException ignored) {}
@@ -49,7 +49,8 @@ public final class ReaderService extends Service {
     static void configure(Context c, JSONObject data) {
         prefs(c).edit().putInt("voice",Math.max(0,Math.min(3,data.optInt("voice",0))))
             .putFloat("speed",Math.max(.8f,Math.min(1.5f,(float)data.optDouble("speed",1))))
-            .putBoolean("robot",data.optBoolean("robot",true)).apply();
+            .putBoolean("robot",data.optBoolean("robot",true))
+            .putBoolean("auto",data.optBoolean("auto",false)).apply();
     }
 
     static void speak(Context c, String key, String text) {

@@ -183,24 +183,4 @@ final class Kokoro implements AutoCloseable {
     }
 
     static int rate(boolean robot) { return robot ? 21382 : RATE; } // two semitones down
-
-    // Keep the dry speech dominant for consonants. Ring modulation and a
-    // short metallic reflection add the robot texture. No per-sample trig.
-    static void filter(float[] samples, boolean robot) {
-        if (!robot) return;
-        float[] delay = new float[127];
-        double phase = 0, step = 2*Math.PI*43/rate(true);
-        double sin = Math.sin(step), cos = Math.cos(step), carrier = 1;
-        float low = 0;
-        for (int i=0;i<samples.length;i++) {
-            float x = samples[i];
-            low += 0.21f*(x-low);
-            float wet = (float)((x*.74f+low*.26f)*(.88+.30*carrier)) + .17f*delay[i%delay.length];
-            delay[i%delay.length]=x;
-            samples[i] = wet * 1.12f / (1 + .32f*Math.abs(wet));
-            double next = carrier*cos-phase*sin;
-            phase = phase*cos+carrier*sin;
-            carrier = next;
-        }
-    }
 }

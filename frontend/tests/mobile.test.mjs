@@ -29,3 +29,17 @@ test("phone restores approvals, streams words and ignores a late finish from an 
     await server.close();
   }
 });
+
+test("only a finished reply is read out by itself", async () => {
+  const server = await createServer({configFile:false, server:{middlewareMode:true, hmr:false}, optimizeDeps:{noDiscovery:true}});
+  try {
+    const { readsItself } = await server.ssrLoadModule("/src/mobile/spoken.ts");
+    const reply = {role:"assistant", content:"All done."};
+    assert.equal(readsItself(reply), true);
+    assert.equal(readsItself({...reply, notice:"The reply was cut short because it got very long."}), true);
+    for (const m of [undefined, {...reply, role:"user"}, {...reply, content:" "}, {...reply, error:"It failed."}, {...reply, notice:"Stopped."}])
+      assert.equal(readsItself(m), false);
+  } finally {
+    await server.close();
+  }
+});

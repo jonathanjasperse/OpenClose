@@ -52,6 +52,7 @@ final class SpeechPlayer {
     private final Listener listener;
     private final AudioTrack track;
     private final Thread output;
+    private final int room; // samples the track holds
     private volatile boolean cancelled, paused;
     private OrtSession.RunOptions run;
     private volatile String error = "";
@@ -63,7 +64,9 @@ final class SpeechPlayer {
         track = new AudioTrack.Builder().setAudioAttributes(ATTRIBUTES)
             .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setSampleRate(rate).build())
-            .setBufferSizeInBytes(Math.max(min*2, 8192)).setTransferMode(AudioTrack.MODE_STREAM).build();
+            // Half a second, so that making the next sentence can't starve it.
+            .setBufferSizeInBytes(Math.max(min*2, rate/2*4)).setTransferMode(AudioTrack.MODE_STREAM).build();
+        room = track.getBufferSizeInFrames();
         output = new Thread(this::play, "OpenClose speech");
         output.start();
         worker.execute(() -> {
@@ -73,12 +76,17 @@ final class SpeechPlayer {
                 try (OrtSession.RunOptions options = new OrtSession.RunOptions()) {
                     synchronized (this) { run=options; }
                     try {
+                        RobotVoice effect = robot ? new RobotVoice() : null;
+                        boolean spoke = false;
                         for (long[] ids : engine.chunks(text)) {
                             if (cancelled) return;
                             float[] samples = engine.render(ids, voice, speed*Kokoro.RATE/rate, options);
-                            Kokoro.filter(samples,robot);
-                            if (samples.length>0) offer(samples);
+                            if (samples.length==0) continue;
+                            if (effect!=null) effect.apply(samples);
+                            offer(samples);
+                            spoke = true;
                         }
+                        if (effect!=null && spoke) offer(effect.tail());
                     } finally { synchronized (this) { run=null; } }
                 }
             } catch (Exception | LinkageError ex) {
@@ -95,6 +103,7 @@ final class SpeechPlayer {
     }
 
     private void play() {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
         long written=0;
         try {
             while (!cancelled) {
@@ -116,6 +125,14 @@ final class SpeechPlayer {
                 }
             }
             if (written==0 && error.isEmpty()) error="There isn't any English text to read here.";
+            // Playback only begins once the buffer is full, so a very short
+            // reply is followed by silence.
+            for (long filled=written; written>0 && filled<room && !cancelled;) {
+                if (paused) { Thread.sleep(30); continue; }
+                int n=track.write(new float[2048],0,(int)Math.min(2048,room-filled),AudioTrack.WRITE_BLOCKING);
+                if (n<0) throw new IllegalStateException();
+                filled+=n;
+            }
             while (!cancelled && Integer.toUnsignedLong(track.getPlaybackHeadPosition())<written) Thread.sleep(25);
         } catch (InterruptedException ignored) {
         } catch (RuntimeException ex) {

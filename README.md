@@ -277,6 +277,7 @@ Keep the computer awake with OpenClose running. To disconnect a phone, choose **
 | **Delete chats** | Hold one in the sidebar, tick any others and press **Delete** |
 | **Line up more messages** | Send while a reply is being written, up to 16 for each chat |
 | **Make text or pictures bigger** | Pinch |
+| **Listen to a reply** | Tap the speaker under it, or switch on **Read replies when they finish** behind the gear |
 
 <details>
 <summary><b>See and control your computer's screen</b></summary>

@@ -146,6 +146,8 @@ details { color:var(--text-2); font-size:14px; border-bottom:1px solid var(--edg
 .reader-settings select { width:68%; margin:4px 0; }
 .reader-settings h3 { margin-bottom:0; }
 .reader-settings p { margin-top:5px; }
+.reader-auto { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:12px; }
+.reader-auto .pill[aria-checked=false] { color:var(--text-3); }
 .preview-controls { margin:12px 0; }
 .preview-controls .pill { padding:6px 12px; }
 .working { padding:10px 0; }

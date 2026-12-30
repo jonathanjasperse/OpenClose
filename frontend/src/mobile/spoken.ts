@@ -36,6 +36,12 @@ function read(tokens:Token[]=[]):string {
   }).join("");
 }
 
+/** Whether a reply that just ended is one to read out by itself: not one that
+ *  was stopped or failed. */
+export function readsItself(m?:Pick<Message,"role"|"content"|"error"|"notice">):boolean {
+  return m?.role==="assistant" && !m.error && !m.notice?.startsWith("Stopped.") && !!m.content.trim();
+}
+
 export function spokenReply(m:Pick<Message,"content"|"actions"|"files"|"sources">):string {
   const intro=read(Lexer.lex(m.content || "",{gfm:true}))
     .replace(/\[\d{1,3}\]/g,"").replace(/&amp;/g," and ").replace(/&(?:lt|gt|quot|nbsp);/g," ")
