@@ -11,8 +11,8 @@ android {
         // Android 10 is the first with TLS 1.3, which the computer insists on.
         minSdk = 29
         targetSdk = 37
-        versionCode = 16
-        versionName = "1.3.0"
+        versionCode = 17
+        versionName = "1.3.1"
         testInstrumentationRunner = "io.openclose.remote.ReaderCheck"
         ndk { abiFilters (*(project.findProperty("phoneAbi") ?: "arm64-v8a,armeabi-v7a,x86_64").split(",")) }
         externalNativeBuild {

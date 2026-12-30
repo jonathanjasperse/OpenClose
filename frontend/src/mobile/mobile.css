@@ -93,7 +93,10 @@ code { border-radius:6px; padding:2px 4px; background:var(--raised); }
 pre { background:var(--panel); border:1px solid var(--edge-soft); border-radius:12px; max-height:60vh; overflow:hidden; display:flex; flex-direction:column; }
 pre code { padding:10px 12px; display:block; background:none; overflow:auto; min-height:0; border-radius:0; }
 pre code .plus,pre code .minus { display:inline-block; }
-pre .copy-code { font:12px Roboto,sans-serif; width:auto; height:auto; min-height:30px; padding:2px 12px; border-radius:20px; color:var(--text); background:var(--pressed); align-self:flex-start; flex:none; margin:10px 12px 0; }
+pre .copy-code { font:13px Roboto,sans-serif; display:flex; align-items:center; gap:6px; width:auto; height:auto; min-height:36px; padding:0 12px; border:0; border-radius:0; color:var(--text-2); background:none; align-self:flex-start; flex:none; }
+pre .copy-code:active { color:var(--text); }
+pre .copy-code svg { width:15px; height:15px; }
+pre .copy-code + code { padding-top:2px; }
 .hljs-keyword,.hljs-type,.hljs-selector-tag,.hljs-tag { color:var(--code-1); }
 .hljs-number,.hljs-literal,.hljs-attr,.hljs-title { color:var(--code-2); }
 .hljs-string,.hljs-built_in,.hljs-variable { color:var(--code-3); }

@@ -105,7 +105,7 @@ test("the buttons a block of code gets", async () => {
   assert.equal(codeBlock("npm start\nnpm test", "bash", "run", false).match(/data-run/g).length, 2);
   // A chat has no terminal, and the phone keeps the button it had.
   assert.doesNotMatch(codeBlock(code, "bash", "icons", false), /data-run|commands/);
-  assert.match(codeBlock(code, "bash", "word", false), /^<pre><button class="btn small ghost copy-code" data-copy="1">Copy<\/button><code/);
+  assert.match(codeBlock(code, "bash", "word", false), /^<pre><button class="copy-code" data-copy="1">Copy<svg.*<\/svg><\/button><code/);
   // Nothing half written can be run, but it has its shape already.
   const half = codeBlock("rm -rf ./buil", "bash", "run", true);
   assert.match(half, /^<div class="commands"><pre>/);

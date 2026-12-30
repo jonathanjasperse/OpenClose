@@ -3,6 +3,7 @@ import { ICheck, ICopy, IDownload, IRedo } from "../components/Icons";
 import type { Action, Change, LibFile, ModeName, Source } from "../lib/types";
 import { when } from "../lib/format";
 import { agentAnswers, asksForApp } from "../lib/goal";
+import { COPIED_WORD, COPY_WORD } from "../lib/codeblock";
 import { renderMarkdown } from "../lib/markdown";
 import { replyParts } from "../lib/reply";
 import { streamHtml } from "../lib/reveal";
@@ -37,8 +38,8 @@ function Markdown({text, sources, chat, live}: {text:string; sources?: Source[];
       e.preventDefault();
       if (target.hasAttribute("data-copy")) {
         navigator.clipboard.writeText(target.parentElement?.querySelector("code")?.textContent ?? "");
-        target.textContent="Copied";
-        setTimeout(()=>target.textContent="Copy",1400);
+        target.innerHTML=COPIED_WORD;
+        setTimeout(()=>target.innerHTML=COPY_WORD,1400);
       } else if (target.classList.contains("short")) {
         named.current.add(target.getAttribute("data-cite")!);
         target.classList.remove("short");

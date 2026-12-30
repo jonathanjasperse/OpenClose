@@ -2,7 +2,7 @@
 import { commandsIn } from "./commands";
 import { escapeHTML, highlight, highlightGuess, languageOfFence } from "./highlight";
 
-/** What those are: the word Copy, as on the phone; icons, as in the app; or
+/** What those are: the word Copy with its icon, as on the phone; icons, as in the app; or
  *  icons with one that runs a command, as in coding mode. */
 export type CodeButtons = "word" | "icons" | "run";
 
@@ -11,6 +11,10 @@ const PLAY = icon('<path d="M7 5v14l11-7Z"/>');
 const COPY = icon('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>');
 /** Shown in place of the copy icon for a moment once the code is copied. */
 export const COPIED = icon('<path d="M20 6 9 17l-5-5"/>');
+
+/** The phone's button, and what it says for a moment once the code is copied. */
+export const COPY_WORD = `Copy${COPY}`;
+export const COPIED_WORD = `Copied${COPIED}`;
 
 const copyButton = `<button class="code-btn" data-copy="1" title="Copy" aria-label="Copy">${COPY}</button>`;
 const runButton = (run: string[]) => `<button class="code-btn" data-run="${escapeHTML(JSON.stringify(run))}"`
@@ -31,6 +35,6 @@ export function codeBlock(text: string, lang: string, buttons: CodeButtons, unfi
   // Coloured by the language the fence names, or by a confident guess.
   const body = known ? highlight(text, known) : text.length <= 4000 ? highlightGuess(text) : "";
   const code = `<code class="hljs">${body || escapeHTML(text)}</code>`;
-  if (buttons === "word") return `<pre><button class="btn small ghost copy-code" data-copy="1">Copy</button>${code}</pre>`;
+  if (buttons === "word") return `<pre><button class="copy-code" data-copy="1">${COPY_WORD}</button>${code}</pre>`;
   return `<pre>${code}${tools(copyButton)}</pre>`;
 }
