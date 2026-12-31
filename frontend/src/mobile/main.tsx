@@ -81,6 +81,7 @@ function App() {
   const [drafts,setDrafts]=useState<Record<string,Draft>>({});
   const [keyboard,setKeyboard]=useState(false);
   const [photo,zoom]=useState<Pic>();
+  const [leaving,setLeaving]=useState(false); // asks before the pairing is forgotten
   const [rewrite,setRewrite]=useState<Queued>(); // a queued message being changed
   const [busy,setBusy]=useState("");
   const [voice,setVoice]=useState<""|"record"|"decode">("");
@@ -259,6 +260,7 @@ function App() {
     window.goBack=()=>{
       if(closeEnlarged())return true;
       if(update.asking)update.setAsking(false);
+      else if(leaving)setLeaving(false);
       else if(rewrite)leaveQueued();
       else if(photo)zoom(undefined);
       else if(sure)setSure(false);
@@ -305,6 +307,7 @@ function App() {
     } finally {setBusy("");}
   }
   async function forget(){
+    setLeaving(false);
     await call("forget");stateVersion.current++;initial.current=true;
     setAddress("");setOnline(false);setProblem("");setData(undefined);
     setEditors([]);setEditor("");setFeed({});setChats([]);selection.current=["","",""];setDrafts({});setIp("");setCode("");
@@ -623,7 +626,7 @@ function App() {
             <p className="line"><i className={online?"connected":""}/>{online?"Connected":"Offline"} · {address}</p>
             {problem && <p>{problem}</p>}
             <button className="row" onClick={()=>call("retry")}>Reconnect</button>
-            <button className="row danger" onClick={forget}>Forget this computer</button>
+            <button className="row danger" onClick={()=>setLeaving(true)}>Forget this computer</button>
             <p>To revoke access, use Turn off and forget in desktop Settings.</p>
             {online && <button className="row" onClick={()=>setPanel("options")}>Model and conversation settings ›</button>}
             {online && <button className="row" onClick={()=>setPanel("skills")}>Skills ›</button>}
@@ -687,6 +690,11 @@ function App() {
       <p>{ticked.size===1?"It is":"They are"} deleted from your computer too, and can’t be brought back.{coding?" The project’s files stay as they are.":""}</p>
       <div className="answers"><button className="pill" onClick={()=>setSure(false)}>Cancel</button>
         <button className="pill bright" onClick={()=>void deleteTicked()}>Delete</button></div>
+    </Box>}
+    {leaving && <Box title="Forget this computer?" close={()=>setLeaving(false)}>
+      <p>To connect again, you need a new pairing code from your computer’s screen. If it is only offline, choose Reconnect instead.</p>
+      <div className="answers"><button className="pill" onClick={()=>setLeaving(false)}>Cancel</button>
+        <button className="pill bright" onClick={forget}>Forget</button></div>
     </Box>}
     <UpdateBox update={update}/>
     {rewrite && <EditQueued key={rewrite.id} message={rewrite} busy={locked} cancel={leaveQueued} save={saveQueued}/>}

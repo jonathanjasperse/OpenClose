@@ -44,7 +44,13 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         voice = new Voice(getAssets());
         ReaderService.notifyUI=readerUpdates;
-        try { remote = Remote.restore(this); } catch (Exception ignored) { /* Pair again. */ }
+        for (int tries = 0; tries < 4; ++tries) {
+            try { remote = Remote.restore(this); break; }
+            catch (Exception e) { // the key store may be busy, just after an update for one
+                android.util.Log.w("OpenClose","The pairing couldn't be read: " + e.getClass().getSimpleName());
+                android.os.SystemClock.sleep(150);
+            }
+        }
         Drive.remote = remote;
         Drive.notifyUI = readerUpdates;
         io.execute(() -> Drive.tidy(getApplicationContext()));

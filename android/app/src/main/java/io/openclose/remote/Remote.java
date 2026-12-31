@@ -8,6 +8,7 @@ import org.json.JSONObject;
 import java.io.*;
 import java.net.*;
 import java.security.KeyStore;
+import java.security.KeyStoreException;
 import java.security.MessageDigest;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
@@ -56,10 +57,15 @@ final class Remote {
 
     String address() { return host; }
 
-    private static SecretKey key() throws Exception {
+    /** The key the pairing is locked with. Android says there is none when its
+     *  key store fails to answer, too, and a new one would replace it and make
+     *  the pairing unreadable for good. So only pairing may make one. */
+    private static SecretKey key(boolean pairing) throws Exception {
         KeyStore keys = KeyStore.getInstance("AndroidKeyStore");
         keys.load(null);
-        if (keys.containsAlias(ALIAS)) return (SecretKey) keys.getKey(ALIAS, null);
+        SecretKey kept = (SecretKey) keys.getKey(ALIAS, null);
+        if (kept != null) return kept;
+        if (!pairing) throw new KeyStoreException();
         KeyGenerator g = KeyGenerator.getInstance("AES", "AndroidKeyStore");
         g.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
@@ -71,7 +77,7 @@ final class Remote {
         if (value == null) return null;
         byte[] blob = Base64.decode(value, Base64.NO_WRAP);
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, blob, 0, 12));
+        c.init(Cipher.DECRYPT_MODE, key(false), new GCMParameterSpec(128, blob, 0, 12));
         JSONObject info = new JSONObject(new String(c.doFinal(blob, 12, blob.length-12), UTF_8));
         return new Remote(info.getString("host"), info.getString("pin"), info.getString("token"));
     }
@@ -86,7 +92,7 @@ final class Remote {
         r.token = new JSONObject(response(conn)).getString("token");
         JSONObject info = new JSONObject().put("host", r.host).put("pin", r.pin).put("token", r.token);
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.ENCRYPT_MODE, key());
+        c.init(Cipher.ENCRYPT_MODE, key(true));
         ByteArrayOutputStream blob = new ByteArrayOutputStream();
         blob.write(c.getIV());
         blob.write(c.doFinal(info.toString().getBytes(UTF_8)));

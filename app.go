@@ -40,7 +40,7 @@ import (
 )
 
 // Version is stamped at build time from wails.json (see scripts/build-windows.ps1).
-var Version = "1.4.0"
+var Version = "1.4.1"
 
 // App is the bridge between the interface and the Go services. Every
 // exported method can be called from the TypeScript frontend.
