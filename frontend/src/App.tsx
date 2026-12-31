@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   Bootstrap, Chat, ChatEvent, ChatFolder, ChatState, ChatSummary, DownloadProgress, EngineState, Goal, HistoryEntry, LibFile, Live, Message, ModelInfo,
-  Mode, ModeName, Project, QueuedMessage, RemoteModel, ScheduledTask, Settings, Skill, ToMain, WindowClosed,
+  Mode, ModeName, Project, QueuedMessage, RemoteModel, ScheduledTask, Settings, Skill, ToMain, WindowClosed, UpdateInfo,
 } from "./lib/types";
 import { api, errText, offFileDrop, on, onFileDrop, ownWindow, separate } from "./lib/api";
 import { add, isChat, itemsOf, remove, type Item, type Side } from "./lib/layout";
@@ -20,6 +20,8 @@ import { ChatView } from "./components/ChatView";
 import { ArtTitle, Home, type Suggestion } from "./components/Home";
 import { UndoProvider } from "./components/History";
 import { Welcome } from "./components/Welcome";
+import { UpdateNotice } from "./components/Update";
+import { putOff, showNotice } from "./lib/update";
 import { DataPage, LibraryPage, ModelsPage, SettingsPage } from "./components/Pages";
 import { SkillsPage } from "./components/Skills";
 import { ContactsPage } from "./components/Contacts";
@@ -129,6 +131,7 @@ export default function App({ own }: { own?: ChatState }) {
   const loadsNext = useRef<string>(undefined); // the model that waits for a reply to end
   const [downloads, setDownloads] = useState<Record<string, DownloadProgress>>({});
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [update, setUpdate] = useState<UpdateInfo>({ version: "", size: 0, page: "", state: "" }); // a newer OpenClose
   const [collapsed, setCollapsed] = useState(false);
   // The browser and terminals in coding mode. `asked` is the chat in another
   // window that they were opened for, which they show until another chat here
@@ -234,6 +237,7 @@ export default function App({ own }: { own?: ChatState }) {
       // The main window has loaded the model already.
       if (own) { reload(own.chatId).then(() => ownWindow.ready()).catch((e) => toast(errText(e))); return; }
       api.listSchedules().then((l) => setSchedules(l ?? [])).catch(() => {});
+      api.update().then(setUpdate).catch(() => {});
       // Warm up the default model so the first answer comes quickly.
       if ((b.models ?? []).some((m) => m.installed)) api.prepareModel(b.settings.defaultModel);
     }).catch((e) => toast(errText(e)));
@@ -380,6 +384,7 @@ export default function App({ own }: { own?: ChatState }) {
         setDownloads((d) => ({ ...d, [p.id]: p }));
         if (p.state === "error") toast(p.error || "The download stopped.");
       }),
+      on<UpdateInfo>("update", setUpdate),
       on<ModelInfo[]>("models", () => { refreshModels(); api.getSettings().then((s) => { setSettings(s); setModelId(s.defaultModel); }); }),
     ];
     return () => offs.forEach((off) => off());
@@ -874,7 +879,7 @@ export default function App({ own }: { own?: ChatState }) {
       onStrata={(id) => api.downloadStrata(id).catch((e) => toast(errText(e)))}
       onDefault={chooseModel} />;
   } else if (view === "settings") {
-    main = <SettingsPage settings={settings} version={boot.version} downloads={downloads} onSave={saveSettings} onError={toast} />;
+    main = <SettingsPage settings={settings} version={boot.version} platform={boot.platform} update={update} downloads={downloads} onSave={saveSettings} onError={toast} />;
   } else if (installed.length === 0) {
     main = <Welcome options={recommendation} hardware={boot.hardware} downloads={downloads}
       models={models} onDownload={download} onCancel={(id) => api.cancelDownload(id)} onSeeAll={() => setView("models")} onAddOwn={addOwnModel} onServices={openServices} />;
@@ -883,6 +888,7 @@ export default function App({ own }: { own?: ChatState }) {
     item, chat: c.chatId, title: c.chat?.title || "New chat", body: conversation(item, c),
   }));
   const several = Object.keys(convs).length > 1;
+  const notify = (!settings.noUpdateCheck || update.state === "downloading") && showNotice(update, localStorage, Date.now());
 
   return (
     <UndoProvider entries={history} refresh={refreshHistory} toast={toast}>
@@ -905,11 +911,14 @@ export default function App({ own }: { own?: ChatState }) {
         idePicker={view === "chat" && mode.coding && !projects.some((p) => mode.folders.includes(p.id))}
         onError={toast}
         onProjectAdded={(f) => setProjects((ps) => (ps.some((x) => x.id === f.id) ? ps : [...ps, f]))}
+        update={collapsed && notify ? update.version : undefined}
         watched={watched} controlled={!!settings.phoneControl} panel={panel} onPanel={view === "chat" && anyCoding ? () => setPanel((p) => !p) : undefined} />
       {own ? <main className="main" data-place={FIRST}>{conversation(FIRST, cur)}</main> : <div className={`shell ${collapsed ? "collapsed" : ""}`}>
         <Sidebar
           // Each mode lists only its own chats.
           view={view} chats={chats.filter((c) => kindOf(c) === kindOf(mode))} agent={mode.agent} goals={goals} activeChatId={chatId} busyChats={busyChats} engine={engine} models={models} away={away}
+          notice={notify && <UpdateNotice update={update} progress={downloads["update"]} platform={boot.platform} onError={toast}
+            onLater={() => { putOff(update, localStorage, Date.now()); setUpdate({ ...update }); }} />}
           onNewChat={() => newChat()} onOpenChat={openChat} onView={setView}
           onNewChatIn={(folderId) => newChat(focus, folderId)}
           newChatIn={view === "chat" && !chatId ? cur.newIn : null}

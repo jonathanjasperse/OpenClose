@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 
 	"openclose/internal/chat"
 	"openclose/internal/coding"
@@ -20,6 +21,7 @@ type phoneQueue struct {
 type waitingChat struct {
 	Items  []waitingMessage `json:"items"`
 	Paused string           `json:"paused,omitempty"`
+	due    bool             // its turn came while the first message was being changed
 }
 
 type waitingMessage struct {
@@ -27,6 +29,21 @@ type waitingMessage struct {
 	Preview string `json:"preview"`
 	Files   int    `json:"files"`
 	request chat.SendRequest
+	held    time.Time // until then the user is changing it on the phone
+}
+
+// queueHold is how long a message waits for the user who is changing it. The
+// phone asks again while the text is open. If it is locked or loses the
+// connection, the message goes out as it was, so the queue never gets stuck.
+const queueHold = time.Minute
+
+func (m *waitingMessage) setText(text string) {
+	m.request.Text = text
+	preview := []rune(strings.TrimSpace(text))
+	if len(preview) > 300 {
+		preview = append(preview[:300], '…')
+	}
+	m.Preview = string(preview)
 }
 
 func (p *phoneQueue) snapshot() map[string]waitingChat {
@@ -107,11 +124,8 @@ func (a *App) phoneSend(q chat.SendRequest) (any, error) {
 		if len(w.Items) >= 16 {
 			return nil, errors.New("This chat has 16 messages waiting. Remove one or wait for the next reply.")
 		}
-		preview := []rune(strings.TrimSpace(q.Text))
-		if len(preview) > 300 {
-			preview = append(preview[:300], '…')
-		}
-		item := waitingMessage{ID: store.NewID(), Preview: string(preview), Files: len(q.AttachmentIDs), request: q}
+		item := waitingMessage{ID: store.NewID(), Files: len(q.AttachmentIDs), request: q}
+		item.setText(q.Text)
 		w.Items = append(w.Items, item)
 		return map[string]string{"id": q.ChatID, "queued": item.ID}, nil
 	}
@@ -145,6 +159,15 @@ func (a *App) sendNextLocked(id string, w *waitingChat) {
 	if a.chats.Busy(id) {
 		return
 	}
+	if left := time.Until(w.Items[0].held); left > 0 {
+		w.due = true
+		time.AfterFunc(left, func() {
+			a.waiting.mu.Lock()
+			defer a.waiting.mu.Unlock()
+			a.sendDueLocked(id)
+		})
+		return
+	}
 	q := w.Items[0].request
 	err := a.validatePhoneMessage(q)
 	if err == nil {
@@ -162,10 +185,24 @@ func (a *App) sendNextLocked(id string, w *waitingChat) {
 	a.phoneChanged(id)
 }
 
+// sendDueLocked goes on with a queue that waited for a message to be changed.
+func (a *App) sendDueLocked(id string) {
+	w := a.waiting.chats[id]
+	if w == nil || !w.due || w.Paused != "" {
+		return
+	}
+	w.due = false
+	a.sendNextLocked(id, w)
+	a.events.Publish(chat.Event{Type: "refresh", ChatID: id})
+}
+
 type queueChange struct {
 	ID     string `json:"id"`
 	Remove string `json:"remove"`
 	Resume bool   `json:"resume"`
+	Edit   string `json:"edit"` // hold this message and answer with its text
+	Save   string `json:"save"` // give this message Text and let go of it
+	Text   string `json:"text"`
 }
 
 func (a *App) changeQueue(change queueChange) (any, error) {
@@ -179,17 +216,34 @@ func (a *App) changeQueue(change queueChange) (any, error) {
 			a.sendNextLocked(change.ID, w)
 			return true, nil
 		}
-		for i, m := range w.Items {
-			if m.ID == change.Remove {
+		for i := range w.Items {
+			m := &w.Items[i]
+			switch m.ID {
+			case change.Edit:
+				m.held = time.Now().Add(queueHold)
+				return map[string]string{"text": m.request.Text}, nil
+			case change.Save:
+				if strings.TrimSpace(change.Text) == "" && m.Files == 0 {
+					return nil, errors.New("Type a message, or remove it from the queue.")
+				}
+				m.setText(change.Text)
+				m.held = time.Time{}
+				a.sendDueLocked(change.ID)
+				return true, nil
+			case change.Remove:
 				copy(w.Items[i:], w.Items[i+1:])
 				w.Items[len(w.Items)-1] = waitingMessage{}
 				w.Items = w.Items[:len(w.Items)-1]
 				if len(w.Items) == 0 {
 					delete(p.chats, change.ID)
 				}
+				a.sendDueLocked(change.ID)
 				return true, nil
 			}
 		}
+	}
+	if change.Save != "" {
+		return false, nil // sent already, so the phone keeps the new text
 	}
 	return nil, errors.New("This message is no longer waiting. Check the chat.")
 }

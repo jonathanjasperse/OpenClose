@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { DownloadProgress, Hardware, ModelInfo } from "../lib/types";
-import { eta, gb, memGB, speed } from "../lib/format";
+import { eta, gb, memGB, speed, size } from "../lib/format";
 import { GlowCard } from "./Glow";
 import { IBrain, IDownload, IEye, IPlus, IWarn } from "./Icons";
 
@@ -15,11 +15,12 @@ export function Power({ tier }: { tier: number }) {
 
 export function DownloadBar({ p }: { p?: DownloadProgress }) {
   const pct = p && p.total > 0 ? (p.done / p.total) * 100 : 0;
+  const amount = p && p.total < 1e9 ? size : gb;
   return (
     <div>
       <div className={`progress ${pct === 0 ? "indeterminate" : ""}`}><div style={{ width: pct ? `${pct}%` : undefined }} /></div>
       <div className="dl-meta">
-        <span>{pct ? `${gb(p!.done)} of ${gb(p!.total)}` : "Starting download…"}</span>
+        <span>{pct ? `${amount(p!.done)} of ${amount(p!.total)}` : "Starting download…"}</span>
         <span>{p ? [speed(p.bytesPerSec), eta(p.eta)].filter(Boolean).join(" · ") : ""}</span>
       </div>
     </div>

@@ -2,9 +2,10 @@ import { AgentSection, AppsSection } from "./Agent";
 import { ServicesSection } from "./Services";
 import { AndroidSetting } from "./Android";
 import { DocsSection } from "./Docs";
+import { UpdateSetting } from "./Update";
 import { MemorySection } from "./Memory";
 import { useEffect, useMemo, useState } from "react";
-import type { DataUsage, DownloadProgress, Hardware, LibFile, ModelInfo, Settings } from "../lib/types";
+import type { DataUsage, DownloadProgress, Hardware, LibFile, ModelInfo, Settings, UpdateInfo } from "../lib/types";
 import { api, errText } from "../lib/api";
 import { gb, memGB, size, when } from "../lib/format";
 import { GlowCard, Tip, Toggle } from "./Glow";
@@ -373,8 +374,8 @@ function StorageSetting({ onError }: { onError: (message: string) => void }) {
 }
 
 export function SettingsPage({
-  settings, version, downloads, onSave, onError,
-}: { settings: Settings; version: string; downloads: Record<string, DownloadProgress>; onSave: (s: Settings) => void; onError: (m: string) => void }) {
+  settings, version, platform, update, downloads, onSave, onError,
+}: { settings: Settings; version: string; platform: string; update: UpdateInfo; downloads: Record<string, DownloadProgress>; onSave: (s: Settings) => void; onError: (m: string) => void }) {
   const [s, setS] = useState(settings);
   const [advanced, setAdvanced] = useState(!!settings.searchUrl);
   useEffect(() => setS(settings), [settings]);
@@ -509,6 +510,7 @@ export function SettingsPage({
               <div><div className="t">OpenClose {version}</div><div className="d">Made by Jonathan Jasperse. Powered by llama.cpp and SearXNG.</div></div>
               <button className="btn small" onClick={() => api.openURL("https://github.com/jonathanjasperse/OpenClose")}><IExternal size={14} /> OpenClose on GitHub</button>
             </div>
+            <UpdateSetting settings={s} save={save} update={update} progress={downloads["update"]} platform={platform} onError={onError} />
           </div>
         </div>
       </div>

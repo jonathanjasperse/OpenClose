@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Android 17 and newer ask before an app may reach the computer. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- To update itself. Android asks the user each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application android:label="OpenClose" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false" android:usesCleartextTraffic="false" android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
@@ -15,6 +17,7 @@
             android:foregroundServiceType="mediaPlayback" android:stopWithTask="true" />
         <service android:name=".TransferService" android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <receiver android:name=".Update$Answer" android:exported="false" />
         <provider android:name=".SharedFiles" android:authorities="io.openclose.remote.files"
             android:exported="false" android:grantUriPermissions="true" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"

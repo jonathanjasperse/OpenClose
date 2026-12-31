@@ -167,6 +167,8 @@ OpenClose works without the internet unless one of these needs it.
 | The Android tools, from Adoptium, Gradle and Google | The user asks for them | Yes, and they start off |
 | Apps on the emulated phone, which use the internet freely | The AI tries an app | Yes, with Android app testing |
 | Email through the user's own Gmail | The user connected it | Yes |
+| A look at GitHub for a newer version of OpenClose, about once a day on the computer and on the phone | The app is open | Yes, on each of them |
+| The newer version itself, from GitHub | The user presses Update | It only happens when asked |
 | A website's icon, from the website itself and never from an icon service | A paired phone shows the sources of a reply | No |
 | The paired phone, over Tailscale | The user paired one | Yes |
 
@@ -332,7 +334,7 @@ internal/chat/agent.go is agent mode: its short prompt, its tools and the emails
 
 ### The phone
 
-internal/seal locks small secrets with Windows' data protection or the macOS Keychain: the Gmail app password, the keys of servers and services, and the private key of the phone connection. internal/phone is the private connection to the Android app, phone.go lists what the phone may ask for, phone_model.go lets it choose the model and the context length, and internal/screen pictures the displays and, in its control files, clicks and types for phone_screen.go. The phone turns touches into those in frontend/src/mobile/control.ts and Screen.tsx. Picture.tsx shows a picture whole, with a zoom that stays when the fingers lift. lib/pictures.ts lists the pictures of a chat, so that buttons, the arrow keys and a swipe go from one to the next on the computer and on the phone. sources.ts shows the websites a reply names by their icons, in the text and under it. On the phone the page starts at the very top of the screen, so that chats run up behind the clock: MainActivity.java gives the page the height of the status bar as --top, and whatever must stay clear of it adds that.
+internal/seal locks small secrets with Windows' data protection or the macOS Keychain: the Gmail app password, the keys of servers and services, and the private key of the phone connection. internal/phone is the private connection to the Android app, phone.go lists what the phone may ask for, phone_model.go lets it choose the model and the context length, phone_queue.go keeps the messages sent while a reply is being written, and holds one for a minute at a time while the user edits it, so it isn't sent under their fingers, and internal/screen pictures the displays and, in its control files, clicks and types for phone_screen.go. The phone turns touches into those in frontend/src/mobile/control.ts and Screen.tsx. Picture.tsx shows a picture whole, with a zoom that stays when the fingers lift. lib/pictures.ts lists the pictures of a chat, so that buttons, the arrow keys and a swipe go from one to the next on the computer and on the phone. sources.ts shows the websites a reply names by their icons, in the text and under it. On the phone the page starts at the very top of the screen, so that chats run up behind the clock: MainActivity.java gives the page the height of the status bar as --top, and whatever must stay clear of it adds that.
 
 The code editor on the phone is Ide.tsx, with ide.css, and tabs.ts for what it knows of each open file. It uses the computer's text area (components/CodeArea.tsx), file tree (lib/tree.ts), file icons and colours (styles/code.css), so a change to one of those changes both. Every project opened in it stays in the page while the chat is in front, so nothing typed is lost.
 
@@ -343,6 +345,10 @@ In the Android app, Drive.java moves files, keeps copies for use without a conne
 ### Everything else
 
 internal/sheets turns Excel files into a grid a small model can read and back again. internal/docs extracts text from PDFs, Word and PowerPoint files. internal/search runs the bundled SearXNG, and icon.go there finds the icon of a website, which phone.go keeps with the chat. internal/store saves chats, the library and settings as JSON. internal/schedule runs scheduled messages. internal/download fetches models with resume. internal/paths decides where data and bundled engines live on each operating system. internal/procutil starts helper processes quietly and makes sure they die with the app.
+
+### Updates
+
+internal/update asks GitHub for the newest release and checks a download, update.go in the root is its bridge, and components/Update.tsx shows it in the sidebar and in Settings. On the phone, Update.java does the same work and mobile/Update.tsx shows it, without the computer. lib/update.ts decides on both when the notice shows. A version is offered only once its file for this device is on GitHub with a checksum, so the names of the files in a release must stay as they are: OpenClose-Setup-1.3.1.exe, OpenClose-1.3.1-macOS-arm64.dmg, OpenClose-1.3.1-macOS-x64.dmg and OpenClose-Android-1.3.1.apk. The address of a download is put together in the code, never taken from GitHub's answer, and a file whose checksum is wrong is deleted. Nothing is downloaded or installed until the user presses the button for it. Never make it install by itself, and never let the AI or the phone update the computer.
 
 ### Windows of their own
 

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { IArrowUp, IBrain, IChip, IChevron, ICloud, IShield, ICheck, IClose, ICode, IDrive, IFolder, IGlobe, IMicrophone, INew, IPaperclip, IMoon, IPeople, ISettings, ISidebar, IStop, ISun, ITarget, ITasks, ITrash } from "../components/Icons";
+import { IArrowUp, IBrain, IChip, IChevron, ICloud, IShield, ICheck, IClose, ICode, IDrive, IEdit, IFolder, IGlobe, IMicrophone, INew, IPaperclip, IMoon, IPeople, ISettings, ISidebar, IStop, ISun, ITarget, ITasks, ITrash } from "../components/Icons";
 import { AgentEye, AgentMark } from "../components/AgentMark";
 import type { Chat, LibFile, ModeName, Permission } from "../lib/types";
 import { apply, call, subscribe, type Feed, type State, type Update } from "./bridge";
@@ -15,6 +15,7 @@ import { ContextLength } from "./Model";
 import { Skills } from "./Skills";
 import { Contacts } from "./Contacts";
 import { Box } from "./parts";
+import { EditQueued, type Queued } from "./Queued";
 import { driveNotice } from "./files";
 import { codingDefaults, defaultMode, kindOf } from "../lib/mode";
 import { goalLine, goalOn } from "../lib/goal";
@@ -23,6 +24,7 @@ import { closeEnlarged } from "../lib/enlarge";
 import { isLight, setTheme } from "../lib/theme";
 import { Reader, ReaderSettings, Player, defaults, read } from "./Reader";
 import { readsItself } from "./spoken";
+import { UpdateBox, UpdateNotice, UpdateSettings, useUpdate } from "./Update";
 import "./mobile.css";
 import "../styles/diagram-light.css";
 import "../styles/shared.css";
@@ -79,9 +81,11 @@ function App() {
   const [drafts,setDrafts]=useState<Record<string,Draft>>({});
   const [keyboard,setKeyboard]=useState(false);
   const [photo,zoom]=useState<Pic>();
+  const [rewrite,setRewrite]=useState<Queued>(); // a queued message being changed
   const [busy,setBusy]=useState("");
   const [voice,setVoice]=useState<""|"record"|"decode">("");
   const [hint,report]=useState("");
+  const update=useUpdate(report);
   const [below,setBelow]=useState(false);
   const scroll=useRef<HTMLDivElement>(null);
   const size=useChatZoom(scroll,false);
@@ -254,7 +258,9 @@ function App() {
   useEffect(()=>{
     window.goBack=()=>{
       if(closeEnlarged())return true;
-      if(photo)zoom(undefined);
+      if(update.asking)update.setAsking(false);
+      else if(rewrite)leaveQueued();
+      else if(photo)zoom(undefined);
       else if(sure)setSure(false);
       else if(ticked)setTicked(undefined);
       else if(panel)setPanel(undefined);
@@ -344,6 +350,32 @@ function App() {
       setBusy("");
       void refresh();
     }
+  }
+  async function editQueued(m:{id:string;files:number}){
+    if(!data?.queueEdit){report("Update OpenClose on your computer to edit queued messages.");return;}
+    setBusy("Opening message…");report("");
+    try {
+      const {text}=await call<{text:string}>("queue",{id,edit:m.id});
+      setRewrite({chat:id,id:m.id,text,files:m.files});
+    } finally {setBusy("");void refresh();}
+  }
+  function leaveQueued(){
+    if(!rewrite)return;
+    setRewrite(undefined);
+    // Lets go of it. Without a connection the computer does that by itself.
+    void call("queue",{id:rewrite.chat,save:rewrite.id,text:rewrite.text}).catch(()=>{});
+  }
+  async function saveQueued(text:string){
+    setBusy("Saving…");
+    try {
+      const saved=await call<boolean>("queue",{id:rewrite!.chat,save:rewrite!.id,text});
+      setRewrite(undefined);
+      if(!saved && text!==rewrite!.text){
+        patch({text:[draft.text.trim(),text].filter(Boolean).join("\n\n")});
+        setPanel(undefined);setKeyboard(true);
+        report("Your computer already sent this message as it was. Your new text is in the message box.");
+      }
+    } finally {setBusy("");void refresh();}
   }
   async function send(text=draft.text,redo=false){
     if(!redo && !text.trim() && !draft.files.length)return;
@@ -478,6 +510,7 @@ function App() {
     {below && !editor && !screen && !drive && <button className="down" aria-label="Latest message" onClick={()=>{sticky.current=true;scroll.current?.scrollTo(0,scroll.current.scrollHeight);}}>↓</button>}
     {!full && !editor && <footer>
       <Player/>
+      <UpdateNotice update={update}/>
       {address && !online && !drive && <button className="lost" onClick={()=>setPanel("pair")}>Disconnected · Check Tailscale</button>}
       {!screen && !drive && <>{online && goal && <div className="waiting goal">
         <span><b>{goal.text}</b><small>{goalLine(goal)}</small></span>
@@ -556,6 +589,7 @@ function App() {
             {queue.items.map((m,i)=><div className="pending" key={m.id}>
               <div><small>#{i+1}{m.files>0 && " · "+m.files+(m.files===1?" file":" files")}</small>
                 <div>{m.preview || "Attachment"}</div></div>
+              <button aria-label={"Edit message "+(i+1)} disabled={locked || !online} onClick={()=>editQueued(m)}><IEdit size={19}/></button>
               <button aria-label={"Remove message "+(i+1)} disabled={locked || !online} onClick={()=>changeQueue(m.id)}><IClose size={20}/></button>
             </div>)}
           </>}
@@ -606,6 +640,7 @@ function App() {
           <h3>Look</h3>
           <button className="row" role="switch" aria-checked={light} onClick={switchLook}>{light?<IMoon/>:<ISun/>}{light?"Switch to dark mode":"Switch to light mode"}</button>
           <ReaderSettings update={setReader}/>
+          <UpdateSettings update={update}/>
           <h3>Dictation</h3>
           <p>Whisper runs in English on this phone. Hold for up to two minutes and release to send the transcript and any attached files. Slide up to cancel. Audio stays on your phone.</p>
         </div>}
@@ -653,6 +688,8 @@ function App() {
       <div className="answers"><button className="pill" onClick={()=>setSure(false)}>Cancel</button>
         <button className="pill bright" onClick={()=>void deleteTicked()}>Delete</button></div>
     </Box>}
+    <UpdateBox update={update}/>
+    {rewrite && <EditQueued key={rewrite.id} message={rewrite} busy={locked} cancel={leaveQueued} save={saveQueued}/>}
     {photo && <ChatPhoto pic={photo} list={chatPictures([...msgs,live])} open={zoom} close={()=>zoom(undefined)}/>}
     {hint && <button role="status" className="toast" onClick={()=>report("")}>{hint}</button>}
   </main></Reader.Provider>;

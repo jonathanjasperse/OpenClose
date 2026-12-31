@@ -252,6 +252,7 @@ a { color: var(--accent); text-decoration: none; }
 .tb-btn.tb-tasks[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
 .tb-count { color: var(--text-4); font-weight: 500; font-variant-numeric: tabular-nums; }
 .tb-watched { display: inline-flex; align-items: center; flex: none; gap: 7px; margin-right: 8px; font-size: 12.5px; color: var(--text); white-space: nowrap; }
+.tb-btn.tb-update { width: auto; padding: 0 10px; margin-left: 4px; font-size: 12.5px; color: var(--text); background: var(--surface-2); }
 .tb-btn.tb-panel { margin-right: 4px; }
 .tb-btn.tb-panel[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
 /* The IDE button keeps one grey, the same as the code card's, and grows a
@@ -370,6 +371,13 @@ a { color: var(--accent); text-decoration: none; }
 .menu button .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .side-bottom { border-top: 1px solid var(--border-soft); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; }
+.update-notice { display: flex; flex-direction: column; gap: 9px; padding: 11px 12px; margin-bottom: 4px; border: 1px solid var(--border-strong); border-radius: 11px; background: var(--surface-2); font-size: 13px; }
+.update-notice .link { font-size: 12.5px; }
+.update-notice b { display: block; font-weight: 600; margin-bottom: 1px; }
+.update-buttons { display: flex; gap: 6px; }
+.update-progress { flex: 1; min-width: 0; max-width: 300px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.update-progress > div { width: 100%; }
+.update-progress .dl-meta { flex-wrap: wrap; column-gap: 10px; }
 .engine-status {
   display: flex; align-items: center; gap: 9px;
   padding: 8px 10px; border-radius: 9px; font-size: 12.5px; color: var(--text-2);

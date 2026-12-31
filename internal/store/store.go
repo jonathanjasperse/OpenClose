@@ -264,6 +264,8 @@ type Settings struct {
 	PhoneScreen bool `json:"phoneScreen,omitempty"`
 	// PhoneControl lets it use the mouse and keyboard too, while it is looking.
 	PhoneControl bool `json:"phoneControl,omitempty"`
+	// NoUpdateCheck stops the daily look for a newer version of OpenClose.
+	NoUpdateCheck bool `json:"noUpdateCheck,omitempty"`
 }
 
 type Store struct {

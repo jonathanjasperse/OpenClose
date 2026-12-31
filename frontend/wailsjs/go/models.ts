@@ -1032,6 +1032,24 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class UpdateInfo {
+	    version: string;
+	    size: number;
+	    page: string;
+	    state: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.size = source["size"];
+	        this.page = source["page"];
+	        this.state = source["state"];
+	    }
+	}
 	export class WindowInfo {
 	    kind: string;
 	    chat: string;
@@ -1937,6 +1955,7 @@ export namespace store {
 	    theme?: string;
 	    phoneScreen?: boolean;
 	    phoneControl?: boolean;
+	    noUpdateCheck?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -1969,6 +1988,7 @@ export namespace store {
 	        this.theme = source["theme"];
 	        this.phoneScreen = source["phoneScreen"];
 	        this.phoneControl = source["phoneControl"];
+	        this.noUpdateCheck = source["noUpdateCheck"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

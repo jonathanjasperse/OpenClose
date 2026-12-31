@@ -40,7 +40,7 @@ import (
 )
 
 // Version is stamped at build time from wails.json (see scripts/build-windows.ps1).
-var Version = "1.3.1"
+var Version = "1.4.0"
 
 // App is the bridge between the interface and the Go services. Every
 // exported method can be called from the TypeScript frontend.
@@ -62,6 +62,7 @@ type App struct {
 	drive     *drive.Drive // the user's files for the phone (phone_drive.go)
 	windows   windowSet    // chats, terminals and the browser in windows of their own (popout.go)
 	remote    *remote.Set  // AI models that run elsewhere (services.go)
+	updates   updates      // newer versions of OpenClose (update.go)
 }
 
 func NewApp() *App {
@@ -111,6 +112,7 @@ func (a *App) startup(ctx context.Context) {
 	a.chats.StartGoals()
 	go hardware.Detect() // warm the cache for the welcome screen
 	go func() { a.drive.Tidy(); drive.TidySmall() }()
+	go a.watchUpdates()
 	if a.store.Settings().WebSearch {
 		a.search.Warm()
 	}

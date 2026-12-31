@@ -36,6 +36,14 @@ is downloaded. Your chats, files and settings, and the packages commands
 download, are stored in OpenClose's folders on your computer, and you can
 erase them at any time with "Delete my data".
 
+About once a day, OpenClose on your computer and on your phone asks GitHub
+whether a newer version is out. Nothing about you or your chats is sent, but
+GitHub sees your internet address, as any website does. If there is a newer
+version, OpenClose tells you. It is downloaded from GitHub only when you press
+"Update", and installed only when you confirm it. You can turn the check off
+with "Check for updates" in Settings, on the computer and on the phone
+separately.
+
 On a Windows computer with a graphics card it suits, OpenClose can also
 download Strata, a second program for running AI models, made by other people.
 It comes with the download of a model it helps with, or when you press the

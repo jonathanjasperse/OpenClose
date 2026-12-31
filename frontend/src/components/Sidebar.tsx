@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { draggable, useFolderUnder } from "../lib/drag";
 import { AgentMark } from "./AgentMark";
 import { awayNote } from "../lib/pick";
@@ -9,10 +9,12 @@ import { Confirm, Menu } from "./Popover";
 export type View = "chat" | "library" | "models" | "settings" | "scheduled" | "data" | "skills" | "contacts";
 
 export function Sidebar({
-  view, chats, folders, activeChatId, busyChats, engine, models, away,
+  view, chats, folders, activeChatId, busyChats, engine, models, away, notice,
   onNewChat, onOpenChat, onView, onRename, onPin, onDelete, onSearch, scheduledCount = 0, skillsWaiting = 0,
   onNewFolder, onRenameFolder, onDeleteFolder, onMoveChat, onNewChatIn, newChatIn, onBeside, onOwnWindow, inWindows, agent, goals = {},
 }: {
+  /** Shown above the engine's line, for a newer version of OpenClose. */
+  notice?: ReactNode;
   /** Agent mode, which has the Contacts page. */
   agent?: boolean;
   /** What agent chats were left on to do, by chat. */
@@ -309,6 +311,7 @@ export function Sidebar({
       </div>
 
       <div className="side-bottom">
+        {notice}
         <EngineLine engine={engine} title={titleOf(engine.modelId)} next={titleOf(engine.next)} hasModels={models.some((m) => m.installed)} away={away} />
         <button className={`nav-item ${view === "settings" ? "active" : ""}`} onClick={() => onView("settings")}>
           <ISettings /> Settings

@@ -7,8 +7,10 @@ import { api, errText, win } from "../lib/api";
 import { IBack, ICheck, IClose, ICode, IEye, IFolder, IFolderPlus, IMax, IMin, IMoon, IPanel, ISidebar, ISun, ITasks } from "./Icons";
 
 export function TitleBar({
-  platform, title, onToggleSidebar, mode, onMode, tasks, working, editorProjects, idePicker, onError, onProjectAdded, panel, onPanel, watched, controlled, onBack, light, onLight,
+  platform, title, onToggleSidebar, mode, onMode, tasks, working, editorProjects, idePicker, onError, onProjectAdded, panel, onPanel, watched, controlled, onBack, light, onLight, update,
 }: {
+  /** Set while the notice about a newer version is hidden with the sidebar. */
+  update?: string;
   /** Which look the app has, and the switch for it. */
   light: boolean;
   onLight: (light: boolean) => void;
@@ -47,6 +49,7 @@ export function TitleBar({
           <ISidebar size={18} />
         </button>
         <ModeSwitch mode={mode} change={onMode} />
+        {update && <button className="tb-btn tb-update" onClick={onToggleSidebar} onDoubleClick={(e) => e.stopPropagation()} title={`OpenClose ${update} is out. Click to see it`}>Update</button>}
       </div>
       <div className="center">
         <span className="center-title">{title}</span>

@@ -22,6 +22,8 @@ export interface State {
   engine: EngineState;
   /** Files can be searched and saved from here. Missing in older versions. */
   editor?: boolean;
+  /** Queued messages can be changed. Missing in older versions. */
+  queueEdit?: boolean;
 }
 export interface Live extends Message {
   status?: string;

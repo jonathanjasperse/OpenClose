@@ -101,3 +101,125 @@ func TestPhoneFollowUps(t *testing.T) {
 	}
 	a.phoneFinished(stop())
 }
+
+// A waiting message can be changed. It isn't sent while its text is open on
+// the phone, but a phone that went away doesn't hold up the queue for long.
+func TestPhoneEditsQueue(t *testing.T) {
+	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
+	a := NewApp()
+	defer a.search.Close()
+	defer a.chats.StopAll()
+	api := a.phoneAPI()
+	post := func(route, body string) (int, string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequest("POST", route, strings.NewReader(body)))
+		return w.Code, strings.TrimSpace(w.Body.String())
+	}
+	a.chats.EnsureModel = func(ctx context.Context, _ string, _ func()) (string, func(), error) {
+		<-ctx.Done()
+		return "", nil, ctx.Err()
+	}
+	done := make(chan chat.Event, 4)
+	a.chats.Emit = func(e chat.Event) {
+		if e.Type == "done" {
+			done <- e
+		}
+	}
+	finish := func(id string) {
+		t.Helper()
+		a.Stop(id)
+		select {
+		case e := <-done:
+			e.Interrupted = false // as if the reply had been completed
+			a.phoneFinished(e)
+		case <-time.After(3 * time.Second):
+			t.Fatal("reply didn't stop")
+		}
+	}
+	var sent map[string]string
+	send := func(chatID, text string) string {
+		t.Helper()
+		code, body := post("/send", `{"chatId":"`+chatID+`","text":"`+text+`"}`)
+		if code != 200 || json.Unmarshal([]byte(body), &sent) != nil {
+			t.Fatal(code, body)
+		}
+		return sent["queued"]
+	}
+	send("", "first")
+	id := sent["id"]
+	last := func() string {
+		t.Helper()
+		c, err := a.GetChat(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := len(c.Messages) - 1; i >= 0; i-- {
+			if c.Messages[i].Role == "user" {
+				return c.Messages[i].Content
+			}
+		}
+		return ""
+	}
+	change := func(do, message, text string) (int, string) {
+		t.Helper()
+		return post("/queue", `{"id":"`+id+`","`+do+`":"`+message+`","text":"`+text+`"}`)
+	}
+
+	long := strings.Repeat("word ", 100) + "end"
+	second, third, fourth := send(id, long), send(id, "third"), send(id, "fourth")
+	if _, body := change("edit", second, ""); body != `{"text":"`+long+`"}` {
+		t.Fatalf("the phone needs the whole text to change it: %s", body)
+	}
+	if code, body := change("save", second, " "); code == 200 {
+		t.Fatal("an empty message was saved: ", body)
+	}
+
+	// Its turn comes while it is being changed.
+	finish(id)
+	if a.chats.Busy(id) || last() != "first" {
+		t.Fatal("sent under the user's fingers")
+	}
+	if _, body := change("save", second, "second, changed"); body != "true" {
+		t.Fatal(body)
+	}
+	if !a.chats.Busy(id) || last() != "second, changed" || len(a.waiting.snapshot()[id].Items) != 2 {
+		t.Fatalf("should go on with the new text: %q", last())
+	}
+	if _, body := change("save", second, "too late"); body != "false" {
+		t.Fatal("the phone must learn that it was sent: ", body)
+	}
+
+	// Its turn hasn't come: saving changes it and sends nothing.
+	change("edit", fourth, "")
+	change("save", fourth, "fourth, changed")
+	if q := a.waiting.snapshot()[id]; len(q.Items) != 2 || q.Items[1].Preview != "fourth, changed" || last() != "second, changed" {
+		t.Fatalf("%+v", q)
+	}
+
+	// The phone went away with the text open.
+	change("edit", third, "")
+	a.waiting.mu.Lock()
+	a.waiting.chats[id].Items[0].held = time.Now().Add(100 * time.Millisecond)
+	a.waiting.mu.Unlock()
+	finish(id)
+	if last() != "second, changed" {
+		t.Fatal("wasn't held")
+	}
+	for i := 0; i < 100 && last() != "third"; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if last() != "third" {
+		t.Fatal("the queue got stuck")
+	}
+
+	// Removing the one being changed goes on with the queue.
+	fifth := send(id, "fifth")
+	change("edit", fourth, "")
+	finish(id)
+	change("remove", fourth, "")
+	if last() != "fifth" || len(a.waiting.snapshot()) != 0 || fifth == "" {
+		t.Fatalf("should go on after removing it: %q", last())
+	}
+	finish(id)
+}

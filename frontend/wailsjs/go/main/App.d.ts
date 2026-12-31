@@ -40,6 +40,8 @@ export function ChangeHistory():Promise<Array<coding.Entry>>;
 
 export function ChatFolders():Promise<Array<store.ChatFolder>>;
 
+export function CheckForUpdate():Promise<main.UpdateInfo>;
+
 export function CheckSite(arg1:string):Promise<coding.Site>;
 
 export function ChooseDriveFolder():Promise<main.DriveStatus>;
@@ -78,6 +80,8 @@ export function DownloadModel(arg1:string):Promise<void>;
 
 export function DownloadStrata(arg1:string):Promise<void>;
 
+export function DownloadUpdate():Promise<void>;
+
 export function DraftSkill(arg1:string,arg2:string,arg3:string,arg4:string):Promise<store.SkillText>;
 
 export function DriveStatus():Promise<main.DriveStatus>;
@@ -111,6 +115,8 @@ export function ImportData(arg1:string,arg2:string):Promise<store.File>;
 export function ImportFiles(arg1:Array<string>):Promise<Array<store.File>>;
 
 export function InstallAndroid(arg1:string):Promise<void>;
+
+export function InstallUpdate():Promise<void>;
 
 export function Library():Promise<Array<store.File>>;
 
@@ -231,6 +237,8 @@ export function TranscribePrompt(arg1:string,arg2:string):Promise<string>;
 export function UndoChanges(arg1:string,arg2:boolean,arg3:boolean):Promise<coding.Outcome>;
 
 export function UnloadModel():Promise<void>;
+
+export function Update():Promise<main.UpdateInfo>;
 
 export function WatchBrowser(arg1:string,arg2:number):Promise<coding.Screen>;
 

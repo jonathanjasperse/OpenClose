@@ -295,7 +295,7 @@ Keep the computer awake with OpenClose running. To disconnect a phone, choose **
 | **Change the model or Thinking** | Use the buttons above the microphone |
 | **Set how much the AI keeps in mind** | Tap the title at the top |
 | **Delete chats** | Hold one in the sidebar, tick any others and press **Delete** |
-| **Line up more messages** | Send while a reply is being written, up to 16 for each chat |
+| **Line up more messages** | Send while a reply is being written, up to 16 for each chat. Tap **queued** to edit or remove one before the AI reads it |
 | **Make text or pictures bigger** | Pinch |
 | **Listen to a reply** | Tap the speaker under it, or switch on **Read replies when they finish** behind the gear |
 
@@ -453,6 +453,18 @@ Click the sun or moon at the top of the window. The phone has its own switch, be
 OpenClose works out the best settings for your computer by itself. To see or change them, open the menu beside the model and choose **Advanced model settings**. Whatever stays on Auto adjusts to what you set.
 
 ![Advanced model settings](docs/screenshots/model-settings.png)
+
+### Updates
+
+OpenClose tells you when a new version is out. Nothing is downloaded or installed until you say so.
+
+| Device | Where it tells you | What to do |
+|---|---|---|
+| **Windows** | At the bottom of the sidebar | Press **Update**, then **Install**, and follow the installer. |
+| **Mac** | At the bottom of the sidebar | Press **Update**, then **Install**, and drag OpenClose into Applications. |
+| **Android** | Above the message box | Tap **Update**. The first time, Android asks you to allow installs from OpenClose. Open the app again afterwards. |
+
+To find out, it asks GitHub once a day and sends nothing about you. **Check for updates** in Settings turns that off, on the computer and on the phone separately. **Check now** looks right away.
 
 ### Where your data is
 

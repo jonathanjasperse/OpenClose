@@ -4,7 +4,7 @@ import * as Ed from "../../wailsjs/go/main/Editor";
 import * as Win from "../../wailsjs/go/main/Window";
 import * as RT from "../../wailsjs/runtime/runtime";
 import type {
-  AICommand, AIConnection, AIServices, AppDocs, BrowserScreen, Contact, Goal, Mode, ModeName, Project, HistoryEntry, UndoOutcome, Bootstrap, CatalogModel, Chat, ChatFolder, ChatSummary, DataUsage, EngineState, Grid, LibFile, Memories, ModelInfo, ModelOptions, ModelPlan, RemoteModel, ScheduledTask, ServiceDraft, Settings, Skill, SkillText, EditorInfo, FileView, ProjectTree, SaveResult, SearchResults, Site, TerminalOutput, ToMain, ToWindow, WindowInfo, WindowRequest,
+  AICommand, AIConnection, AIServices, AppDocs, BrowserScreen, Contact, Goal, Mode, ModeName, Project, HistoryEntry, UndoOutcome, Bootstrap, CatalogModel, Chat, ChatFolder, ChatSummary, DataUsage, EngineState, Grid, LibFile, Memories, ModelInfo, ModelOptions, ModelPlan, RemoteModel, ScheduledTask, ServiceDraft, Settings, Skill, SkillText, EditorInfo, FileView, ProjectTree, SaveResult, SearchResults, Site, TerminalOutput, ToMain, ToWindow, UpdateInfo, WindowInfo, WindowRequest,
 } from "./types";
 
 // A separate window has none of the app's own methods (see popout.go). It is
@@ -19,6 +19,12 @@ const cast = <T,>(p: Promise<unknown>) => p as Promise<T>;
 
 export const api = {
   bootstrap: () => cast<Bootstrap>(Go.Bootstrap()),
+  /** The newer version of OpenClose found so far. */
+  update: () => cast<UpdateInfo>(Go.Update()),
+  checkForUpdate: () => cast<UpdateInfo>(Go.CheckForUpdate()),
+  downloadUpdate: () => Go.DownloadUpdate(),
+  /** Opens the installer and closes OpenClose. */
+  installUpdate: () => Go.InstallUpdate(),
   phoneStatus: () => Go.PhoneStatus(),
   pairPhone: () => Go.PairPhone(),
   forgetPhone: () => Go.ForgetPhone(),

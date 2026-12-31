@@ -304,6 +304,8 @@ export interface Settings {
   noCodingSearch?: boolean;
   /** The AI may not search the web in agent mode. */
   noAgentSearch?: boolean;
+  /** Stops the daily look for a newer version of OpenClose. */
+  noUpdateCheck?: boolean;
   /** The agent may email people in the contacts without showing it first. */
   mailContacts?: boolean;
   /** "light", or empty for the dark look. */
@@ -485,6 +487,14 @@ export interface ChatEvent {
   command?: string;
 }
 
+/** A newer version of OpenClose. version is empty if there is none. */
+export interface UpdateInfo {
+  version: string;
+  size: number;
+  /** Says what is new. */
+  page: string;
+  state: "" | "available" | "downloading" | "ready";
+}
 export interface DownloadProgress {
   id: string;
   done: number;

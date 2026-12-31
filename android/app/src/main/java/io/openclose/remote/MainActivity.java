@@ -330,6 +330,11 @@ public final class MainActivity extends Activity {
                     catch (RuntimeException e) { reply(id,"error","Install a browser to open this link."); return; }
                 }
                 reply(id,"ok",true); return;
+            case "updateAllow":
+                // Android lets each app install others only if the user says so there.
+                try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName()))); }
+                catch (RuntimeException e) { reply(id,"error","In Android Settings, open Apps, OpenClose and allow it to install unknown apps."); return; }
+                reply(id,"ok",true); return;
             case "drivePick":
                 driveFolder = q.getString("folder");
                 pickerId = id;
@@ -386,10 +391,26 @@ public final class MainActivity extends Activity {
                         reply(id,"ok",next.address()); startStream();
                     });
                 } else if (op.startsWith("drive") && !op.startsWith("drive/")) reply(id,"ok",drive(op,q));
+                else if (op.startsWith("update")) reply(id,"ok",update(op,q));
                 else if (desktop == null) reply(id,"error","Pair your computer in Settings first.");
                 else reply(id,"ok",new JSONTokener(desktop.request(op,q.toString())).nextValue());
             } catch (Exception e) { reply(id,"error",explain(e)); }
         });
+    }
+
+    /** Newer versions of this app. Each answers with how things are then. */
+    private JSONObject update(String op, JSONObject q) throws Exception {
+        android.content.Context app = getApplicationContext();
+        switch (op) {
+            case "updateState": break;
+            case "updateLook": Update.look(app,q.optBoolean("asked")); break;
+            case "updateSwitch": Update.turn(app,q.getBoolean("on")); break;
+            case "updateGet": Update.get(app); break;
+            case "updateStop": Update.drop(app); break;
+            case "updateInstall": Update.install(app); break;
+            default: throw new Remote.Problem("Update OpenClose on this phone.");
+        }
+        return Update.state(app);
     }
 
     /** What Drive does on the phone that takes a while. */

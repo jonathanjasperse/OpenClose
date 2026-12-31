@@ -58,6 +58,10 @@ export function ChatFolders() {
   return window['go']['main']['App']['ChatFolders']();
 }
 
+export function CheckForUpdate() {
+  return window['go']['main']['App']['CheckForUpdate']();
+}
+
 export function CheckSite(arg1) {
   return window['go']['main']['App']['CheckSite'](arg1);
 }
@@ -134,6 +138,10 @@ export function DownloadStrata(arg1) {
   return window['go']['main']['App']['DownloadStrata'](arg1);
 }
 
+export function DownloadUpdate() {
+  return window['go']['main']['App']['DownloadUpdate']();
+}
+
 export function DraftSkill(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['DraftSkill'](arg1, arg2, arg3, arg4);
 }
@@ -200,6 +208,10 @@ export function ImportFiles(arg1) {
 
 export function InstallAndroid(arg1) {
   return window['go']['main']['App']['InstallAndroid'](arg1);
+}
+
+export function InstallUpdate() {
+  return window['go']['main']['App']['InstallUpdate']();
 }
 
 export function Library() {
@@ -440,6 +452,10 @@ export function UndoChanges(arg1, arg2, arg3) {
 
 export function UnloadModel() {
   return window['go']['main']['App']['UnloadModel']();
+}
+
+export function Update() {
+  return window['go']['main']['App']['Update']();
 }
 
 export function WatchBrowser(arg1, arg2) {
