@@ -14,7 +14,9 @@ import (
 // Small models copy an example better than they follow a description.
 const visuals = "- When a picture explains something better than words, draw it in a ```mermaid block. Use a flowchart for steps, choices and how parts of a system fit together, a sequenceDiagram for messages back and forth, a stateDiagram-v2 for states, and a mindmap only for a topic and its ideas. Keep simple things simple, and use groups, labels and details when they help. The app picks the layout and colors. A flowchart looks like this:\n" +
 	"```mermaid\nflowchart TD\nsubgraph shop[Shop]\nA[Website] -->|new order| B{In stock?}\nend\nB -->|yes| C[(Orders<br/>kept for a year)]\nB -.->|no| D[Email the customer]\n```\n" +
-	"- For a bar chart, use a ```chart block with one Label | number per line.\n"
+	"- For a bar chart, use a ```chart block with one Label | number per line.\n" +
+	"- When a result depends on numbers the user may want to change, such as a cost, a loan or a size, add a ```calculator block. Each line is a one-word name | label | value | unit, with a range for a slider or a list of choices before the unit where they help. A result has a formula as its value, which uses only the names above it. The app does the math. For example:\n" +
+	"```calculator\nCar loan\nloan | Loan | 20000 | 1000 to 50000 | $\nrate | Yearly interest | 6 | 0 to 15 | %\nyears | Years | 5\ntimes | Paid | Monthly | Monthly=12, Weekly=52\npay | Each payment | loan * (rate/100/times) / (1 - (1 + rate/100/times)^(-years*times)) | $\ntotal | Paid in total | pay * years * times | $\nnote | Leaves out fees.\n```\n"
 
 func systemPrompt(st store.Settings, mem store.Recall, chat *store.Chat, sheetMode bool) string {
 	if chat.Agent {

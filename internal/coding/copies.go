@@ -44,6 +44,9 @@ func (l *Live) copyFor(project, dir string, packages bool) (*box, error) {
 		}
 		b.android = kit
 		err := b.refresh(dir)
+		if err == nil {
+			b.refreshGit(dir)
+		}
 		b.pointSDK()
 		return b, err
 	}
@@ -129,8 +132,12 @@ func (b *box) refresh(project string) error {
 			continue
 		}
 		// A saved build can be too big to copy, but the copy already has it.
-		if info, err := os.Lstat(filepath.Join(project, filepath.FromSlash(rel))); err == nil && had.same(info) {
+		info, err := os.Lstat(filepath.Join(project, filepath.FromSlash(rel)))
+		if err == nil && had.same(info) {
 			continue
+		}
+		if err == nil {
+			b.git = "" // now left out, which its .git has to know
 		}
 		_ = dst.Remove(filepath.Join("project", filepath.FromSlash(rel)))
 		delete(b.have, rel)

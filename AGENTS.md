@@ -80,7 +80,7 @@ Ask the maintainer, and wait for the answer, when a change would do one of these
 | A screen on the computer | frontend/src/components (App.tsx decides which one shows) |
 | How the computer's interface looks | frontend/src/styles/app.css |
 | A screen on the phone | frontend/src/mobile (main.tsx decides which one shows) |
-| How the phone's interface looks | mobile.css, drive.css and ide.css in frontend/src/mobile |
+| How the phone's interface looks | mobile.css, drive.css and ide.css in frontend/src/mobile, and wide.css for tablets and phones on their side |
 | What both share | frontend/src/styles/shared.css and code.css, frontend/src/lib |
 | What Android itself does | android/app/src/main/java |
 | Installers and what comes with them | scripts, scripts/deps.json |
@@ -226,6 +226,8 @@ Removing a project or deleting the user's data forgets the link and its undo his
 
 Commands, apps and the browser the AI starts work on a temporary copy, never in the folder itself. Each reply makes one copy of each project it runs something in, brings it up to date before each command, and deletes it when the reply ends.
 
+When a project has a .git folder, its copy gets a small one of its own (internal/coding/gitcopy.go), so that git status, diff, log and blame work there. It borrows the history from the project's, which the sandbox lets it read but not change, so what the AI commits or resets stays in the copy and goes with it, and the command's result says so. The file tools still hide .git. Only a .git folder in the project itself counts: a .git file, a link or a folder further up could lead to a repository the user never picked. The user's git settings aren't copied, because an address in them can hold a password: gitKept lists the few that are. The AI can read old versions of files there, secrets that were once committed included, and Docs in Settings and EULA.txt say so.
+
 A web app the AI started is the exception (internal/coding/keep.go): it stays up in its copy, which keeps taking over changes to the project, so the address the AI gave the user opens, until the user stops it in the side panel, removes the project, deletes the chat or closes the app. It stays confined and can't download anything between replies. Files from it reach the project only through save_to_project, which writes them to the undo history first, like any other change; it saves up to 256 MB at a time, and past 2 GB of history the oldest replies holding big files are forgotten.
 
 Commands, apps and the browser are confined so they can't change anything else: at low integrity inside a job object on Windows, under a sandbox profile on macOS and in bubblewrap on Linux. On Windows the copies live in a hidden .openclose folder in the home folder, because programs at low integrity may be refused AppData. Dependency folders are linked into the copy read-only.
@@ -356,7 +358,7 @@ Chats, terminals and the browser can each have a window of their own. Wails give
 
 ### The interface
 
-The interface is in frontend/src. App.tsx holds state and routing, components/ holds the screens, and lib/ holds the typed wrapper around the Go methods. Diagrams in replies are drawn by lib/diagram.ts and the files in lib/diagrams, which read the part of Mermaid that models use most and the older one path per line format that old chats still hold. Text is measured and the shapes are made to fit it, never the other way round, the app picks the layout that suits the window (lib/diagrams/pack.ts packs groups closely and leads arrows around the boxes, and the one that shows largest wins), and a block it can't read shows as text. styles/diagram-light.css recolours them in light mode, and styles/shared.css holds what the computer and the phone have in common. theme.go gives each window its look before its page has loaded, so nothing flashes, and lib/theme.ts changes it afterwards; on the phone, MainActivity.java does the same. styles/code.css is the code editor on both.
+The interface is in frontend/src. App.tsx holds state and routing, components/ holds the screens, and lib/ holds the typed wrapper around the Go methods. Calculators in replies are made by lib/calculator.ts, which reads a model's formulas with a small parser of its own: never run them as code. Diagrams in replies are drawn by lib/diagram.ts and the files in lib/diagrams, which read the part of Mermaid that models use most and the older one path per line format that old chats still hold. Text is measured and the shapes are made to fit it, never the other way round, the app picks the layout that suits the window (lib/diagrams/pack.ts packs groups closely and leads arrows around the boxes, and the one that shows largest wins), and a block it can't read shows as text. styles/diagram-light.css recolours them in light mode, and styles/shared.css holds what the computer and the phone have in common. theme.go gives each window its look before its page has loaded, so nothing flashes, and lib/theme.ts changes it afterwards; on the phone, MainActivity.java does the same. styles/code.css is the code editor on both.
 
 There are three modes, chat, coding and agent, and lib/mode.ts says which one a chat, a folder or a new conversation is in. AgentMark.tsx is agent mode's sign, and the eye on its start screens, which hovers, blinks, looks around and fires beams when it is touched.
 

@@ -99,3 +99,61 @@ func Pick(dir string) (Folder, error) {
 	}
 	return Link(dir)
 }
+
+// NewProject makes an empty folder in dir, which the paired user's picker may
+// offer, and adds it as a project.
+func NewProject(dir, name string) (Folder, error) {
+	name = strings.TrimSpace(name)
+	switch {
+	case name == "":
+		return Folder{}, errors.New("Type a name first.")
+	case strings.ContainsAny(name, `/\`):
+		return Folder{}, errors.New(`A name can't contain / or \.`)
+	case len(name) > 200:
+		return Folder{}, errors.New("That name is too long. Choose a shorter one.")
+	case excluded(name) || strings.HasPrefix(strings.ToLower(name), ".openclose"):
+		return Folder{}, errors.New("OpenClose keeps folders called “" + name + "” hidden from the AI. Choose another name.")
+	}
+	if err := nameOK(name); err != nil {
+		return Folder{}, err
+	}
+	if err := checkChoice(dir); err != nil {
+		return Folder{}, err
+	}
+	path := filepath.Join(dir, name)
+	if err := os.Mkdir(path, 0o755); errors.Is(err, os.ErrExist) {
+		return Folder{}, errors.New("There's already something called “" + name + "” there. Choose another name.")
+	} else if err != nil {
+		return Folder{}, errors.New("The folder couldn't be made there. Choose another place, or check that the disk has free space.")
+	}
+	f, err := Pick(path)
+	if err != nil {
+		_ = os.Remove(path) // still empty
+	}
+	return f, err
+}
+
+// NewProjectPlace is where a new project most likely belongs: the folder that
+// holds most of the user's projects, or else Documents. It is "" if neither
+// can be used.
+func NewProjectPlace() string {
+	count := map[string]int{}
+	for _, f := range List() {
+		count[filepath.Dir(f.Path)]++
+	}
+	best := ""
+	for dir, n := range count {
+		if (n > count[best] || n == count[best] && dir < best) && checkChoice(dir) == nil {
+			best = dir
+		}
+	}
+	if best != "" {
+		return best
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if dir := filepath.Join(home, "Documents"); checkChoice(dir) == nil {
+			return dir
+		}
+	}
+	return ""
+}

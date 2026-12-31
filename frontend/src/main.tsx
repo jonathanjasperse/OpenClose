@@ -1,5 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { runCalculators } from "./lib/calculator";
 import "@fontsource-variable/inter";
 import "./styles/app.css";
 import "./styles/code.css";
@@ -20,6 +21,7 @@ const editor = !!bound?.Editor && !bound?.App;
 onTheme(() => win.look(isLight()));
 followTheme();
 
+runCalculators();
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     {editor ? <EditorWindow /> : separate ? <OwnWindow /> : <App />}

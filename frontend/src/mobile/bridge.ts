@@ -24,6 +24,9 @@ export interface State {
   editor?: boolean;
   /** Queued messages can be changed. Missing in older versions. */
   queueEdit?: boolean;
+  /** The folder a new project goes in unless the user picks another, "" when
+   *  they have to pick. Missing in older versions, which can't make one. */
+  newProjectIn?: string;
 }
 export interface Live extends Message {
   status?: string;

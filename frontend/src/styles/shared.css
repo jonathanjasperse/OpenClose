@@ -76,3 +76,36 @@
 /* Out to the edge, there for a moment, and gone the same way. */
 @keyframes eye-beam { from { stroke-dashoffset: 1; } 22%, 72% { stroke-dashoffset: 0; } to { stroke-dashoffset: -1; } }
 @media (prefers-reduced-motion: reduce) { .agent-eye, .zap svg, .eye-beams { animation: none; } }
+
+/* ---------------------------------------------------------- calculators
+   In replies (lib/calculator.ts). The colours have a name each on the
+   computer and on the phone. */
+.calc { --line: var(--border-strong, var(--edge-strong)); margin: 0 0 16px; padding: 18px; border: 1px solid var(--border, var(--edge)); border-radius: 20px; background: var(--surface, var(--card)); container-type: inline-size; }
+.calc-title { display: block; margin-bottom: 12px; font-size: 1.05em; line-height: 1.3; }
+.calc-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: end; }
+.calc-fields > * { min-width: 0; margin: 0; }
+.calc-fields span, .calc-results span { display: block; color: var(--text-3); font-size: 13.5px; font-weight: 500; line-height: 1.35; }
+.calc :is(input, select) { width: 100%; height: 44px; margin: 5px 0 0; padding: 0 17px; border: 1px solid var(--line); border-radius: 22px; outline: 0; background: transparent; color: var(--text); font-size: 16px; font-variant-numeric: tabular-nums; }
+.calc select { appearance: none; padding-right: 34px; cursor: pointer; text-overflow: ellipsis; }
+.calc label { position: relative; }
+.calc label:has(select)::after { content: ""; position: absolute; right: 18px; bottom: 20px; width: 6px; height: 6px; border: solid var(--text-2); border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); pointer-events: none; }
+.calc option { background: var(--surface, var(--card)); }
+.calc :is(input, select):focus-visible { border-color: var(--text-2); }
+.calc input[aria-invalid="true"] { border-color: var(--text-3); border-style: dashed; }
+.calc-pick, .calc-slide { grid-column: 1 / -1; }
+.calc-slide label { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0; }
+.calc-slide label input { flex: none; width: 130px; height: 40px; margin: 0; text-align: right; }
+.calc .calc-slide input[type="range"] { display: block; height: 32px; margin: 2px 0 0; padding: 0; border: 0; border-radius: 0; background: none; accent-color: var(--solid); cursor: pointer; }
+.calc-pick > div { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 3px; }
+.calc-pick button { display: inline-flex; align-items: center; gap: 9px; min-width: 0; min-height: 40px; padding: 0 4px 0 0; border: 0; background: none; color: var(--text); font-size: 15.5px; cursor: pointer; }
+.calc-pick button:active { background: none; }
+.calc-pick i { box-sizing: border-box; width: 21px; height: 21px; margin: 0; flex: none; border: 1.5px solid var(--line); border-radius: 50%; background: none; }
+.calc-pick button[aria-checked="true"] i { border: 6.5px solid var(--solid); background: var(--on-solid); }
+.calc-pick button:focus-visible { outline: 2px solid var(--text-3); outline-offset: 2px; border-radius: 8px; }
+.calc-results { margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--line); }
+.calc-results > div:not(:last-child) { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 9px; }
+.calc output { color: var(--text); font-weight: 550; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.calc-results > div:last-child output { display: block; margin-top: 2px; font-size: 27px; font-weight: 650; line-height: 1.3; letter-spacing: -0.02em; }
+.md .calc p { margin: 12px 0 0; color: var(--text-3); font-size: 13.5px; line-height: 1.5; }
+.md .calc > p:first-child { margin: 0; text-align: center; }
+@container (max-width: 270px) { .calc-fields { grid-template-columns: 1fr; } }

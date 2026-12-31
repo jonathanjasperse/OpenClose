@@ -21,6 +21,7 @@ import { codingDefaults, defaultMode, kindOf } from "../lib/mode";
 import { goalLine, goalOn } from "../lib/goal";
 import { useChatZoom } from "../lib/zoom";
 import { closeEnlarged } from "../lib/enlarge";
+import { runCalculators } from "../lib/calculator";
 import { isLight, setTheme } from "../lib/theme";
 import { Reader, ReaderSettings, Player, defaults, read } from "./Reader";
 import { readsItself } from "./spoken";
@@ -30,6 +31,7 @@ import "../styles/diagram-light.css";
 import "../styles/shared.css";
 import "../styles/code.css";
 import "./ide.css";
+import "./wide.css";
 
 declare global { interface Window { goBack?:()=>boolean } }
 type Panel = "pair" | "options" | "projects" | "chats" | "queue" | "skills" | "contacts";
@@ -42,6 +44,16 @@ function ChatIcon() {
 function ScreenIcon() {
   return <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg>;
 }
+/** Whether there is room for the list of chats beside a chat. */
+function useRoomy() {
+  const [query]=useState(()=>matchMedia("(min-width:1000px)"));
+  const [roomy,setRoomy]=useState(query.matches);
+  useEffect(()=>{
+    const change=()=>setRoomy(query.matches);
+    query.addEventListener("change",change);return ()=>query.removeEventListener("change",change);
+  },[query]);
+  return roomy;
+}
 function App() {
   // The app marks the page before it loads (MainActivity.java).
   const [light,setLight]=useState(isLight);
@@ -53,7 +65,7 @@ function App() {
   const [problem,setProblem]=useState("");
   const [data,setData]=useState<State>();
   const [feed,setFeed]=useState<Feed>({});
-  const [panel,setPanel]=useState<Panel>();
+  const [opened,setPanel]=useState<Panel>();
   const [filter,setFilter]=useState("");
   const [ticked,setTicked]=useState<Set<string>>(); // the chats chosen to delete
   const [sure,setSure]=useState(false);             // asking before they go
@@ -73,6 +85,14 @@ function App() {
   // their tabs, and what isn't saved yet, while the chat is in front.
   const [editors,setEditors]=useState<string[]>([]);
   const [editor,setEditor]=useState("");
+  // A tablet on its side keeps the list of chats beside the chat. Whatever else
+  // is opened takes the list's place until it is closed.
+  const roomy=useRoomy();
+  const [folded,setFolded]=useState(false);
+  const docked=roomy && !folded && !editor && !screen && !drive;
+  const resting:Panel|undefined=docked?(address?"chats":"pair"):undefined;
+  const panel=opened ?? resting;
+  const projectsBack=useRef<(()=>boolean)|undefined>(undefined);
   const editorBack=useRef<(()=>boolean)|undefined>(undefined);
   const [full,fullScreen]=useState(false);
   const [control,setControl]=useState(false); // of its mouse and keyboard
@@ -265,7 +285,8 @@ function App() {
       else if(photo)zoom(undefined);
       else if(sure)setSure(false);
       else if(ticked)setTicked(undefined);
-      else if(panel)setPanel(undefined);
+      else if(projectsBack.current?.()){/* closed what was open in there */}
+      else if(opened && opened!==resting)setPanel(undefined);
       else if(voice)cancel();
       else if(full)setFull(false);
       else if(editor){if(!editorBack.current?.())setEditor("");}
@@ -284,7 +305,7 @@ function App() {
   },[light,photo]);
   useEffect(()=>{if(keyboard) field.current?.focus();},[keyboard]);
   useEffect(()=>{if(panel!=="chats"){setTicked(undefined);setSure(false);}},[panel]);
-  useEffect(()=>{if(panel==="chats" || panel==="projects" || panel==="options")void refresh();},[panel]);
+  useEffect(()=>{if(online && (panel==="chats" || panel==="projects" || panel==="options"))void refresh();},[panel,online]);
   useLayoutEffect(()=>{
     const el=scroll.current;
     if(!el)return;
@@ -451,7 +472,10 @@ function App() {
   const subtitle=online ? loading || (coding ? names || "Select a project" : !data ? "Loading models…" : selectedModel ? (selectedModel.where ? "Uses "+selectedModel.where : "Connected to desktop") : "Choose a model on your PC") : address ? "Reconnecting…" : "Pair your computer";
   const showSettings=()=>setPanel(online?"options":"pair");
   const switchMode=(next:ModeName)=>{sticky.current=true;setKind(next);setScreen(false);setDrive(false);setFilter("");};
-  const openList=()=>{setFilter("");setPanel(online?"chats":"pair");};
+  const openList=()=>{
+    if(roomy && !screen){setPanel(undefined);setFolded(!folded);return;}
+    setFilter("");setPanel(online?"chats":"pair");
+  };
   const openProjects=()=>setPanel(online?"projects":"pair");
   const msgs=chat?.messages ?? [];
 
@@ -474,11 +498,11 @@ function App() {
   </>;
 
   const audio=useMemo(()=>({state:reader,disabled:!!voice}),[reader,voice]);
-  return <Reader.Provider value={audio}><main className={editor?"editing":screen?(full?"desktop full":"desktop"):drive?"":"chatting"}>
+  return <Reader.Provider value={audio}><main className={editor?"editing":screen?(full?"desktop full":"desktop"):drive?"":docked?"chatting docked":"chatting"}>
     {editors.map(e=>projects.find(p=>p.id===e)).map(p=>p && <Ide key={p.id} project={p} projects={projects} hidden={editor!==p.id} online={online} saves={!!data?.editor}
       changed={data} back={editorBack} change={edit} leave={()=>setEditor("")} ask={text=>askAbout(p.id,text)} say={report}/>)}
     {!editor && !full && !drive && <header>
-      <button aria-label="Open sidebar" onClick={openList} disabled={locked}><ISidebar size={23}/></button>
+      <button aria-label={docked?"Close sidebar":"Open sidebar"} onClick={openList} disabled={locked}><ISidebar size={23}/></button>
       <button className="heading" onClick={showSettings} disabled={locked}>
         <b>{screen?"Computer screen":chat?.title || (coding?"Coding":agent?"Agent":"OpenClose")}</b>
         <small><i className={online?"connected":""}/>{screen && online?(control?"You can click and type":"View only"):subtitle}</small>
@@ -558,7 +582,7 @@ function App() {
         <button className="hold" aria-label={queueing?"Hold to queue":"Hold to talk"} disabled={!!busy && !voice}
           onPointerDown={start} onPointerUp={release} onPointerCancel={cancel}
           onLostPointerCapture={e=>{if(holding.current===e.pointerId)cancel();}} onContextMenu={e=>e.preventDefault()}>
-          <IMicrophone size={55}/><span>{voice==="record"?(queueing?"Release to queue":"Release to send")+" · Slide up to cancel":voice==="decode"?"Transcribing on your phone…":busy || (queueing?"Hold to queue":draft.text?"Hold to add and send":"Hold to talk")}</span>
+          <IMicrophone size={40}/><span>{voice==="record"?(queueing?"Release to queue":"Release to send")+" · Slide up to cancel":voice==="decode"?"Transcribing on your phone…":busy || (queueing?"Hold to queue":draft.text?"Hold to add and send":"Hold to talk")}</span>
         </button>
       </div>}</>}
       <nav>
@@ -576,7 +600,7 @@ function App() {
       </nav>
     </footer>}
 
-    {panel && <div className="shade" onClick={()=>setPanel(undefined)}>
+    {panel && <div className={docked?"dock":"shade"} onClick={docked?undefined:()=>setPanel(undefined)}>
       <aside onClick={e=>e.stopPropagation()}>
         {ticked ? <div className="line choose">
           <button aria-label="Cancel selection" onClick={()=>setTicked(undefined)}><IClose size={22}/></button>
@@ -584,7 +608,7 @@ function App() {
           <button aria-label="Select all" onClick={()=>setTicked(new Set(visible.map(c=>c.id)))}><ITasks size={21}/></button>
           <button className="pill danger" disabled={locked || !online} onClick={()=>setSure(true)}><ITrash size={18}/>{busy || "Delete"}</button>
         </div> : <div className="line"><h2>{panel==="queue"?"Message queue":panel==="pair"?"Settings":panel==="options"?"Conversation":panel==="skills"?"Skills":panel==="contacts"?"Contacts":coding?"Code":agent?"Agent":"Chats"}</h2>
-          <button aria-label="Close" onClick={()=>setPanel(undefined)}><IClose size={23}/></button></div>}
+          {panel!==resting && <button aria-label="Close" onClick={()=>setPanel(undefined)}><IClose size={23}/></button>}</div>}
         {panel==="queue" && <div className="list">
           {!queue ? <p>No messages waiting in this chat.</p> : <>
             <p>{queue.paused || "Your computer sends these in order after each reply, even when your phone is locked."}</p>
@@ -601,7 +625,7 @@ function App() {
           <button aria-pressed={panel==="chats"} onClick={()=>setPanel("chats")}>Chats</button>
           <button aria-pressed={panel==="projects"} onClick={()=>setPanel("projects")}>Projects</button>
         </div>}
-        {panel==="projects" && <Projects items={projects} selected={draft.folders} change={folders=>patch({folders})} open={edit} refresh={refresh} report={report}/>}
+        {panel==="projects" && <Projects items={projects} selected={draft.folders} change={folders=>patch({folders})} open={edit} place={data?.newProjectIn} back={projectsBack} refresh={refresh} report={report}/>}
         {panel==="chats" && <div className="list">
           {!ticked && <button className="row" onClick={()=>choose()}><INew/>New {coding?"coding ":agent?"agent ":""}chat</button>}
           <input type="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Find a chat"/>
@@ -615,7 +639,7 @@ function App() {
                 {ticked && <span className="box-tick">{ticked.has(c.id) && <ICheck/>}</span>}{feed[c.id] && <i className="writing"/>}<span>{c.title || "Untitled"}<small>{goalOn(data?.goals?.[c.id]) && goalLine(data!.goals![c.id])+" · "}{data?.queues?.[c.id] && (data.queues[c.id].paused?"Queue paused · ":data.queues[c.id].items.length+" queued · ")}{c.preview}</small></span>
               </button>)}</section>;
           })}
-          {!visible.length && <p className="muted">{filter?"No chat matches that.":"No chats here yet."}</p>}
+          {data && !visible.length && <p className="muted">{filter?"No chat matches that.":"No chats here yet."}</p>}
           {visible.length>0 && !ticked && <p className="muted">Hold a chat to select and delete.</p>}
         </div>}
         {panel==="contacts" && <Contacts changed={data} online={online} say={report}/>}
@@ -703,4 +727,5 @@ function App() {
   </main></Reader.Provider>;
 }
 
+runCalculators();
 createRoot(document.getElementById("root")!).render(<App/>);

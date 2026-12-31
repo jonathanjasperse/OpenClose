@@ -63,6 +63,9 @@ of tools the AI reads, your instructions and what the AI remembers about you.
 If memory or skills are on, what you wrote is sent there once more when the
 chat goes quiet, to find what is worth keeping. OpenClose shows where a model
 runs beside its name. Tools and commands still run on this computer.
+If a project is kept in Git, the AI can also read its history with commands,
+old versions of files included, and what it reads there is sent too. A
+password or key that was ever committed is still in that history.
 
 An online service is a separate company with its own terms, privacy rules and
 prices. It may keep what it is sent, it may be in another country, and it
@@ -141,7 +144,8 @@ Dictated text follows the same rules as text you type.
 Android phone access is optional and off by default. If you pair a phone,
 OpenClose listens on this computer's Tailscale address. The paired phone can
 read conversations and files, browse local folder names, select project
-folders, read, change and add files in your projects with its code editor,
+folders, make new project folders, read, change and add files in your projects
+with its code editor,
 choose among the AI models you set up, send prompts, approve or undo changes,
 approve emails the agent wants to send, change your contacts and delete chats.
 Requests and replies travel over an encrypted connection through your

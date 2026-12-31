@@ -7,8 +7,9 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 const MIN = 0.6;
 const MAX = 2;
 const STEP = 1.1;
+const DEFAULT = 1.1;
 const above = (el: HTMLElement) => parseFloat(getComputedStyle(el).paddingTop) || 0;
-const clamp = (z: number) => Math.min(MAX, Math.max(MIN, z || 1));
+const clamp = (z: number) => Math.min(MAX, Math.max(MIN, z || DEFAULT));
 
 // The tests draw chats without a browser, so without storage.
 let zoom = clamp(typeof localStorage === "undefined" ? 1.1 : Number(localStorage.getItem("chatZoom")));

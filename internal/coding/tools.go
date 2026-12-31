@@ -189,7 +189,7 @@ func (s Session) Tools() []llama.Tool {
 			if s.Packages {
 				can = "can't change the project, and can download packages and tools from package sites"
 			}
-			tools = append(tools, tool("run_command", "Run a command, such as the tests or a build, in your copy of a project on this computer, and see what it prints. It runs in "+shellName+", "+can+". The copy lasts until your reply ends, so what one command builds or installs is there for the next. It stops after 3 minutes unless you give it more. For a server or an app that keeps running, use start_app instead.",
+			tools = append(tools, tool("run_command", "Run a command, such as the tests or a build, in your copy of a project on this computer, and see what it prints. It runs in "+shellName+", "+can+". The copy lasts until your reply ends, so what one command builds or installs is there for the next. It stops after 3 minutes unless you give it more. For a server or an app that keeps running, use start_app instead."+s.gitHere(),
 				path("The project number, e.g. 1, or a folder in it, e.g. 1/frontend."),
 				need("command", "string", "The command, e.g. npm test, npm run build or go test ./..."),
 				may("minutes", "integer", fmt.Sprintf("How long it may take, up to %d. Leave it out for 3. Give more only for a big build or a first download.", int(longestCommand.Minutes())))))

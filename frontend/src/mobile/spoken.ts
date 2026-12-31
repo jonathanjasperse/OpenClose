@@ -17,7 +17,7 @@ function read(tokens:Token[]=[]):string {
     switch (t.type) {
       case "code": {
         const lang=(t.lang??"").trim().toLowerCase().split(/\s+/)[0];
-        const what=sheets.has(lang)?"spreadsheet":lang==="chart"?"chart":
+        const what=sheets.has(lang)?"spreadsheet":lang==="chart"?"chart":["calculator","calc"].includes(lang)?"calculator":
           ["diagram","mermaid"].includes(lang)?"diagram":"code";
         return reference(what)+" ";
       }

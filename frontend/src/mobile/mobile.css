@@ -178,8 +178,8 @@ footer { padding:4px 15px 8px; }
 .quick .thinking-on { color:var(--blue); border-color:var(--blue-edge); background:var(--blue-low); }
 @media(max-width:380px){ .quick label { padding:0 7px; gap:3px; font-size:12px; } }
 .voice,.compose { background:var(--raised); border:1px solid var(--edge-strong); border-radius:30px; position:relative; }
-.voice { overflow:hidden; height:clamp(104px,16vh,157px); }
-.hold { width:100%; height:100%; flex-direction:column; gap:9px; touch-action:none; -webkit-user-select:none; }
+.voice { overflow:hidden; height:clamp(84px,11vh,104px); }
+.hold { width:100%; height:100%; flex-direction:column; gap:6px; touch-action:none; -webkit-user-select:none; }
 .hold svg { stroke-width:1.55; }
 .hold span { font-size:13px; color:var(--text-2); }
 .hold:active { background:none; }
@@ -240,7 +240,7 @@ input[type=range].auto { accent-color:#8a8a8a; }
   :root { --head:calc(var(--top) + 55px); }
   header { padding:calc(var(--top) + 4px) 10px 4px; }
   .voice { height:84px; }
-  .hold svg { width:38px; height:38px; }
+  .hold svg { width:34px; height:34px; }
   nav { padding-top:4px; }
 }
 /* The computer's screen. */

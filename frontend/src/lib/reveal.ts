@@ -84,6 +84,11 @@ function syncNode(live: Node, next: Node): boolean {
       if (!a.isEqualNode(b)) a.replaceWith(b.cloneNode(true));
       return true;
     }
+    // The reader may be using a calculator already, so it stays as it is.
+    if (a.classList.contains("calc")) {
+      if (a.getAttribute("data-block") !== b.getAttribute("data-block")) a.replaceWith(b.cloneNode(true));
+      return true;
+    }
     syncAttrs(a, b);
     syncChildren(a, b);
     return true;
@@ -120,6 +125,7 @@ function importNode(n: Node, animate: boolean): Node {
     return box;
   }
   if (n.nodeType === 1) {
+    if ((n as Element).classList.contains("calc")) return n.cloneNode(true);
     const el = (n as Element).cloneNode(false) as Element;
     // Chrome inside the text (copy buttons, icons) shouldn't pop in.
     const kid = !/^(BUTTON|SVG)$/i.test((n as Element).tagName);

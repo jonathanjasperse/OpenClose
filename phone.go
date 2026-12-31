@@ -142,7 +142,7 @@ func (a *App) phoneAPI() http.Handler {
 	mux.HandleFunc("POST /state", func(w http.ResponseWriter, r *http.Request) {
 		s := a.store.Settings()
 		phoneJSON(w, map[string]any{"chats": a.ListChats(""), "groups": a.ChatFolders(), "projects": a.Projects(), "models": a.phoneModels(s), "model": s.DefaultModel,
-			"queues": a.waiting.snapshot(), "web": s.WebSearch, "codingWeb": !s.NoCodingSearch, "goals": a.Goals(), "gmail": a.Gmail() != "", "thinking": s.ShowThinking, "engine": a.EngineState(), "editor": true, "queueEdit": true}, nil)
+			"queues": a.waiting.snapshot(), "web": s.WebSearch, "codingWeb": !s.NoCodingSearch, "goals": a.Goals(), "gmail": a.Gmail() != "", "thinking": s.ShowThinking, "engine": a.EngineState(), "editor": true, "queueEdit": true, "newProjectIn": coding.NewProjectPlace()}, nil)
 	})
 	mux.HandleFunc("POST /chat", endpoint(func(q selection) (any, error) {
 		if !phoneID.MatchString(q.ID) {
@@ -199,6 +199,13 @@ func (a *App) phoneAPI() http.Handler {
 	mux.HandleFunc("POST /browse", endpoint(func(q selection) (any, error) { return coding.Browse(q.Path) }))
 	mux.HandleFunc("POST /link", endpoint(func(q selection) (any, error) {
 		f, err := coding.Pick(q.Path)
+		if err == nil {
+			a.phoneChanged("")
+		}
+		return f, err
+	}))
+	mux.HandleFunc("POST /newproject", endpoint(func(q selection) (any, error) {
+		f, err := coding.NewProject(q.Path, q.Text)
 		if err == nil {
 			a.phoneChanged("")
 		}

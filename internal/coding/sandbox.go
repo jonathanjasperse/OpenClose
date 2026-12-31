@@ -54,6 +54,7 @@ type box struct {
 	// synced when they were last brought up to date.
 	have   map[string]fileStamp
 	synced time.Time
+	git    string // the state of the project's repository that its .git is from
 }
 
 var sweep sync.Once
@@ -83,6 +84,7 @@ func newBox(project string, packages bool) (*box, error) {
 		b.remove()
 		return nil, errCopy
 	}
+	b.giveGit(project)
 	// Only now, with the copy complete, may sandboxed programs change it, so
 	// none can slip a link into it while it is being filled.
 	if err := makeTreeWritable(root); err != nil {
@@ -350,7 +352,7 @@ func runHere(ctx context.Context, live *Live, project, dir, sub, command string,
 	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
 		return "", errors.New("that folder isn't in the project. Give the project number, e.g. 1, or a folder in it, e.g. 1/frontend")
 	}
-	before := stamps(b.work)
+	before, refs := stamps(b.work), gitRefs(b.work)
 	// The room left is for the notes about what the run leaves behind.
 	text, passed, err := runIn(ctx, b, folder, command, budget-800, limit)
 	if err != nil {
@@ -361,6 +363,9 @@ func runHere(ctx context.Context, live *Live, project, dir, sub, command string,
 	note := leftBehind(b.work, dir, before)
 	if !passed && live.running(project) {
 		note = strings.TrimPrefix(note+"\n[The app you started from this copy is still running. If the command couldn't replace its files, start it again with the build in the same command, which stops the old one first.]", "\n")
+	}
+	if git := gitNote(command, passed, refs, gitRefs(b.work)); git != "" {
+		note = strings.TrimPrefix(note+"\n"+git, "\n")
 	}
 	if note != "" {
 		head, rest, _ := strings.Cut(text, "\n")
@@ -509,7 +514,7 @@ func commandEnv(b *box, once bool, port int) []string {
 		"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "HOMEBREW_NO_ANALYTICS": "1", "EXPO_NO_TELEMETRY": "1",
 		"WRANGLER_SEND_METRICS": "false",
 		// Plain output, no questions, no browser windows.
-		"NO_COLOR": "1", "FORCE_COLOR": "0", "TERM": "dumb", "BROWSER": "none", "GIT_TERMINAL_PROMPT": "0",
+		"NO_COLOR": "1", "FORCE_COLOR": "0", "TERM": "dumb", "BROWSER": "none", "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": ":",
 		"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1",
 	}
 	proxy := deadProxy

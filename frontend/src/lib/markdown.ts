@@ -1,4 +1,5 @@
 import { Marked, type Tokens } from "marked";
+import { calculator } from "./calculator";
 import { diagram } from "./diagram";
 import DOMPurify from "dompurify";
 import { codeBlock, type CodeButtons } from "./codeblock";
@@ -62,6 +63,10 @@ md.use({
       if (lang === "mermaid" || lang === "diagram" || lang === "chart") {
         const visual = diagram(lang, token.text, unfinished);
         if (visual) return visual;
+      }
+      if (lang === "calculator" || lang === "calc") {
+        const works = calculator(token.text, unfinished);
+        if (works) return works;
       }
       if (SHEET_LANGS.has(lang)) return renderSheet(token.text);
       return codeBlock(token.text, lang, buttons, unfinished);

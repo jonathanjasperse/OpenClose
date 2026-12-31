@@ -87,6 +87,7 @@ Switch between them with the icons at the top left.
 | **Add files** | Press **+**, or drop photos, PDFs, Word, PowerPoint, Excel or text files onto the window |
 | **Search the web** | Turn on **Web search** in the message box |
 | **Get a picture or diagram** | Ask to see a photo with Web search on, or ask for a flowchart or bar chart any time |
+| **Try out numbers** | Ask for a calculator, for a loan or a trip for example. Change a number or drag a slider in it and the result follows at once |
 | **Speak instead of type** | Click the microphone, talk, then click **Listening** |
 | **Let the AI think longer** | Choose a **Thinking** level beside the model |
 | **Send while it is still answering** | Just send. It waits its turn, or goes right away with **Send now** |
@@ -193,7 +194,7 @@ Click **IDE** at the top to read and edit the code yourself.
 
 ### Run what it builds
 
-The AI runs and tests your project in a temporary copy, so a mistake there can't harm your files. Ask it to show you, and it sends pictures into the chat. Press **Mark up** to draw on one and send it back.
+The AI runs and tests your project in a temporary copy, so a mistake there can't harm your files. If you use Git, the AI can look at your changes and history there too, but its commits stay in the copy. Ask it to show you, and it sends pictures into the chat. Press **Mark up** to draw on one and send it back.
 
 ![A picture of a website the AI worked on](docs/screenshots/webdev.PNG)
 
@@ -292,6 +293,8 @@ Keep the computer awake with OpenClose running. To disconnect a phone, choose **
 
 | To do this | Do that |
 |---|---|
+| **Start a new project** | In **Code**, open the folder button, tap **New project** and type a name. It goes next to your other projects, or tap **Choose another place** |
+| **Use it sideways or on a tablet** | Turn it. The buttons move to the left, and a tablet keeps your chats beside the one you read |
 | **Change the model or Thinking** | Use the buttons above the microphone |
 | **Set how much the AI keeps in mind** | Tap the title at the top |
 | **Delete chats** | Hold one in the sidebar, tick any others and press **Delete** |

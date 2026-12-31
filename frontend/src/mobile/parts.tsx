@@ -34,13 +34,14 @@ export function Box({title,children,close}:{title:string;children?:ReactNode;clo
   </div>;
 }
 
-export function NameBox({title,value="",action,close,done}:{title:string;value?:string;action:string;close:()=>void;done:(name:string)=>void}) {
+export function NameBox({title,value="",action,children,close,done}:{title:string;value?:string;action:string;children?:ReactNode;close:()=>void;done:(name:string)=>void}) {
   const [name,setName]=useState(value);
   const field=useRef<HTMLInputElement>(null);
   useEffect(()=>{field.current?.focus();field.current?.select();},[]);
   return <Box title={title} close={close}>
     <form onSubmit={e=>{e.preventDefault();if(name.trim())done(name.trim());}}>
       <input ref={field} aria-label="Name" value={name} autoComplete="off" onChange={e=>setName(e.target.value)}/>
+      {children}
       <div className="answers"><button type="button" className="pill" onClick={close}>Cancel</button>
         <button className="pill bright" disabled={!name.trim()}>{action}</button></div>
     </form>
