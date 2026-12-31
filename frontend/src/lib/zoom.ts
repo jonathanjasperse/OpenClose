@@ -11,7 +11,7 @@ const above = (el: HTMLElement) => parseFloat(getComputedStyle(el).paddingTop) |
 const clamp = (z: number) => Math.min(MAX, Math.max(MIN, z || 1));
 
 // The tests draw chats without a browser, so without storage.
-let zoom = clamp(typeof localStorage === "undefined" ? 1 : Number(localStorage.getItem("chatZoom")));
+let zoom = clamp(typeof localStorage === "undefined" ? 1.1 : Number(localStorage.getItem("chatZoom")));
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
