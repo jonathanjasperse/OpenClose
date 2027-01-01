@@ -125,7 +125,10 @@ The browser in coding mode's side panel only opens pages from this computer.
 Those pages are your own, and may load things from the internet as they would
 in any browser. Commands you type into the terminal there, or start with the
 Run button on a command the AI wrote, are yours: they run with your own
-access, and can use the internet and change files.
+access, and can use the internet and change files. The same goes for commands
+you start from a paired phone, once you turn on "Run commands from your phone".
+It is off by default. Anyone holding the unlocked phone can then run the
+commands that your coding chats show.
 
 Chat memory is made and kept on this computer, except that a chat with a model
 that runs elsewhere is looked over by that model. When it is on, the AI looks

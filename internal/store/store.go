@@ -253,6 +253,9 @@ type Settings struct {
 	NoAutoSkills bool `json:"noAutoSkills,omitempty"`
 	// NoCodingSearch keeps the AI from searching the web while it codes.
 	NoCodingSearch bool `json:"noCodingSearch,omitempty"`
+	// CodingSteps is how many steps a coding reply may take. 0 is the app's own
+	// limit, and -1 is none.
+	CodingSteps int `json:"codingSteps,omitempty"`
 	// NoAgentSearch keeps the AI from searching the web in agent mode.
 	NoAgentSearch bool `json:"noAgentSearch,omitempty"`
 	// MailContacts lets the AI email people in the contacts without asking.
@@ -264,6 +267,9 @@ type Settings struct {
 	PhoneScreen bool `json:"phoneScreen,omitempty"`
 	// PhoneControl lets it use the mouse and keyboard too, while it is looking.
 	PhoneControl bool `json:"phoneControl,omitempty"`
+	// PhoneCommands lets the paired phone run commands from coding replies.
+	// It is off until the user turns it on here: neither the AI nor the phone can.
+	PhoneCommands bool `json:"phoneCommands,omitempty"`
 	// NoUpdateCheck stops the daily look for a newer version of OpenClose.
 	NoUpdateCheck bool `json:"noUpdateCheck,omitempty"`
 }

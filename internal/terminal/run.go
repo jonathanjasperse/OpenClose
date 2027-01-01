@@ -66,6 +66,17 @@ func (s *Set) Run(id string, commands []string) (bool, error) {
 	return true, s.Write(id, line+"\r")
 }
 
+// Waiting says whether a shell waits for a command, going by what it printed.
+// typed says that this is what it printed since a command was typed, which has
+// to have left its own line by then.
+func (s *Set) Waiting(id, printed string, typed bool) bool {
+	t := s.get(id)
+	if t == nil || !atPrompt([]byte(printed)) || t.con.busy() {
+		return false
+	}
+	return !typed || strings.Contains(lineStart.ReplaceAllString(printed, "\n"), "\n")
+}
+
 const (
 	quietFor  = 100 * time.Millisecond
 	settleFor = 5 * time.Second

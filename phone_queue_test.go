@@ -223,3 +223,100 @@ func TestPhoneEditsQueue(t *testing.T) {
 	}
 	finish(id)
 }
+
+// Send now stops the reply being written and sends that message first. The
+// others follow after it, in their order.
+func TestPhoneSendsNow(t *testing.T) {
+	t.Setenv("OPENCLOSE_DATA_DIR", t.TempDir())
+	a := NewApp()
+	defer a.search.Close()
+	defer a.chats.StopAll()
+	api := a.phoneAPI()
+	post := func(route, body string) (int, string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequest("POST", route, strings.NewReader(body)))
+		return w.Code, strings.TrimSpace(w.Body.String())
+	}
+	a.chats.EnsureModel = func(ctx context.Context, _ string, _ func()) (string, func(), error) {
+		<-ctx.Done()
+		return "", nil, ctx.Err()
+	}
+	done := make(chan chat.Event, 4)
+	a.chats.Emit = func(e chat.Event) {
+		if e.Type == "done" {
+			done <- e
+		}
+	}
+	ended := func() chat.Event {
+		t.Helper()
+		select {
+		case e := <-done:
+			return e
+		case <-time.After(3 * time.Second):
+			t.Fatal("the reply didn't stop")
+			return chat.Event{}
+		}
+	}
+	var sent map[string]string
+	send := func(chatID, text string) string {
+		t.Helper()
+		code, body := post("/send", `{"chatId":"`+chatID+`","text":"`+text+`"}`)
+		if code != 200 || json.Unmarshal([]byte(body), &sent) != nil {
+			t.Fatal(code, body)
+		}
+		return sent["queued"]
+	}
+	send("", "first")
+	id := sent["id"]
+	check := func(wantSent, wantWaiting string) {
+		t.Helper()
+		c, err := a.GetChat(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var users, waiting []string
+		for _, m := range c.Messages {
+			if m.Role == "user" {
+				users = append(users, m.Content)
+			}
+		}
+		q := a.waiting.snapshot()[id]
+		for _, m := range q.Items {
+			waiting = append(waiting, m.Preview)
+		}
+		if got := strings.Join(users, ","); got != wantSent {
+			t.Fatalf("sent %s, want %s", got, wantSent)
+		}
+		if got := strings.Join(waiting, ","); got != wantWaiting || q.Paused != "" || !a.chats.Busy(id) {
+			t.Fatalf("waiting %s, want %s (paused %q)", got, wantWaiting, q.Paused)
+		}
+	}
+	now := func(message string) {
+		t.Helper()
+		if code, body := post("/queue", `{"id":"`+id+`","now":"`+message+`"}`); code != 200 || body != "true" {
+			t.Fatal(code, body)
+		}
+	}
+	second, _, fourth := send(id, "second"), send(id, "third"), send(id, "fourth")
+
+	// The last one goes first, even when it was open to be changed.
+	post("/queue", `{"id":"`+id+`","edit":"`+fourth+`"}`)
+	now(fourth)
+	a.phoneFinished(ended())
+	check("first,fourth", "second,third")
+	if code, _ := post("/queue", `{"id":"`+id+`","now":"`+fourth+`"}`); code == 200 {
+		t.Fatal("it was sent already")
+	}
+
+	// A stop the user asked for still pauses the rest, and Send now goes on.
+	a.Stop(id)
+	a.phoneFinished(ended())
+	if a.chats.Busy(id) || a.waiting.snapshot()[id].Paused == "" {
+		t.Fatal("the queue didn't pause")
+	}
+	now(second)
+	check("first,fourth,second", "third")
+	a.Stop(id)
+	a.phoneFinished(ended())
+}

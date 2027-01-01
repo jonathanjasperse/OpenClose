@@ -42,6 +42,7 @@ func (a *App) Projects() []coding.Folder { return coding.List() }
 func (a *App) RemoveProject(id string) error {
 	defer a.emit("projects", nil)
 	a.chats.StopProjectApps(id)
+	a.endPhoneRuns("", id)
 	return coding.Forget(id)
 }
 

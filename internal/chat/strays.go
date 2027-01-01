@@ -137,6 +137,7 @@ const finishNote = "You have used all the steps this reply can take, so you can'
 // overranNotes explain under a reply why it stopped before it was done.
 var overranNotes = map[string]string{
 	"limit":  "This reply used all the steps one reply can take before it finished. Send “continue” to let it keep going.",
+	"steps":  "This reply reached your step limit before it finished. Send “continue” to let it keep going. You can change the limit under Settings, Coding, on your computer.",
 	"stuck":  "The AI kept repeating the same step, so this reply stopped there. Send “continue”, or say what it should do next.",
 	"unread": "The AI tried to take a step the app couldn't read, so this reply stopped there. Send “continue” to let it try again.",
 	"looped": "The AI started writing the same thing over and over, so this reply stopped there. Send “continue”, or say what it should do next.",
@@ -163,8 +164,20 @@ const attachmentNote = "[When you use these files, mention page or section numbe
 
 // A coding reply goes on for as long as it gets somewhere: cut off halfway, it
 // can leave a project that doesn't run. maxCodingSteps is only there for a
-// model that never comes to an end, which at an online service costs money.
+// model that never comes to an end, which at an online service costs money. The
+// user can set another limit, or none.
 const maxCodingSteps = 500
+
+// codingSteps is the limit the user's settings ask for.
+func codingSteps(st store.Settings) int {
+	switch {
+	case st.CodingSteps < 0:
+		return 1 << 30 // none
+	case st.CodingSteps == 0:
+		return maxCodingSteps
+	}
+	return st.CodingSteps
+}
 
 // maxOldNews is how many steps in a row may bring nothing but what earlier
 // ones in the reply did, before it counts as going round in circles.

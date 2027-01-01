@@ -7,17 +7,10 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import { api, clipboard, errText } from "../lib/api";
 import { isLocal, lastAddress } from "../lib/addresses";
+import { DARK, LIGHT } from "../lib/termtheme";
 import { isLight, onTheme } from "../lib/theme";
 import type { TerminalState } from "../lib/types";
 import { IGlobe } from "./Icons";
-
-const DARK = { background: "#000000", foreground: "#e6e3dd", cursor: "#faf9f6", selectionBackground: "rgba(255,255,255,0.25)", black: "#2c2b2b", brightBlack: "#7c7770" };
-// The usual terminal colours are made for black. These can be read on white.
-const LIGHT = {
-  background: "#ffffff", foreground: "#1f1d1b", cursor: "#1b1a18", cursorAccent: "#ffffff", selectionBackground: "rgba(0,0,0,0.16)",
-  black: "#1f1d1b", red: "#b42318", green: "#1a7f37", yellow: "#8a5a00", blue: "#0a5ec2", magenta: "#9a2c94", cyan: "#0b7285", white: "#5f5b55",
-  brightBlack: "#6f6a63", brightRed: "#c9362a", brightGreen: "#1f7a34", brightYellow: "#8f6400", brightBlue: "#1f6fd1", brightMagenta: "#a83aa2", brightCyan: "#0f7d91", brightWhite: "#3b3835",
-};
 
 const mac = /Mac/.test(navigator.platform);
 // Windows repaints the screen itself after a change of size, so xterm must not

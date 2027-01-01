@@ -59,10 +59,15 @@ func TestPhoneRoutes(t *testing.T) {
 			t.Fatal("accepted invalid chat controls", body)
 		}
 	}
-	for _, route := range []string{"DeleteAllData", "pair", "run", "save", "ImportFiles"} {
+	for _, route := range []string{"DeleteAllData", "pair", "save", "ImportFiles", "terminal"} {
 		if r := request("POST", "/"+route, "{}"); r.Code != http.StatusNotFound {
 			t.Fatal("extra route", route)
 		}
+	}
+	// It may run what a coding reply shows, once the user allows that, and never
+	// a command of its own. phone_run_test.go has the rest.
+	if r := request("POST", "/run", `{"id":"abc","commands":["echo hi"]}`); r.Code != 400 || !strings.Contains(r.Body.String(), "Run commands from your phone") {
+		t.Fatal("ran a command that wasn't allowed", r.Code, r.Body.String())
 	}
 }
 

@@ -256,6 +256,10 @@ export default function App({ own }: { own?: ChatState }) {
         if (id && placeOf(id)) reload(id);
         refreshHistory();
       }),
+      on<{ chat: string; command: string }>("phone-ran", ({ chat, command }) => {
+        refreshRan(chat);
+        toast(`Your phone ran: ${command.split("\n").join(" && ")}`);
+      }),
       on<string[]>("chats-deleted", (ids) => dropChats.current(ids)), // on the phone
       on<ChatEvent>("chat", (e) => {
         if (e.type === "title") {

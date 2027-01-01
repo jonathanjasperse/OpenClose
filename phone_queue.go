@@ -22,6 +22,7 @@ type waitingChat struct {
 	Items  []waitingMessage `json:"items"`
 	Paused string           `json:"paused,omitempty"`
 	due    bool             // its turn came while the first message was being changed
+	now    bool             // the reply was stopped to send the first message right away
 }
 
 type waitingMessage struct {
@@ -147,7 +148,9 @@ func (a *App) phoneFinished(e chat.Event) {
 	if w == nil || w.Paused != "" {
 		return
 	}
-	if e.Interrupted {
+	now := w.now
+	w.now = false
+	if e.Interrupted && !now {
 		w.Paused = "The last reply stopped. Review these messages before continuing."
 	} else {
 		a.sendNextLocked(e.ChatID, w)
@@ -200,6 +203,7 @@ type queueChange struct {
 	ID     string `json:"id"`
 	Remove string `json:"remove"`
 	Resume bool   `json:"resume"`
+	Now    string `json:"now"`  // stop the reply and send this message first
 	Edit   string `json:"edit"` // hold this message and answer with its text
 	Save   string `json:"save"` // give this message Text and let go of it
 	Text   string `json:"text"`
@@ -229,6 +233,18 @@ func (a *App) changeQueue(change queueChange) (any, error) {
 				m.setText(change.Text)
 				m.held = time.Time{}
 				a.sendDueLocked(change.ID)
+				return true, nil
+			case change.Now:
+				first := *m
+				first.held = time.Time{} // the user is done with it
+				copy(w.Items[1:i+1], w.Items[:i])
+				w.Items[0] = first
+				w.Paused, w.due = "", false
+				if w.now = a.chats.Busy(change.ID); w.now {
+					a.chats.Stop(change.ID) // phoneFinished sends it
+				} else {
+					a.sendNextLocked(change.ID, w)
+				}
 				return true, nil
 			case change.Remove:
 				copy(w.Items[i:], w.Items[i+1:])

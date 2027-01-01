@@ -240,6 +240,15 @@ You can switch each of these off under **Settings → Coding**.
 </details>
 
 <details>
+<summary><b>Choose how long the AI may work</b></summary>
+
+A reply goes on until the work is done. It stops after 500 steps, or when it goes round in circles.
+
+Under **Settings → Coding → Step limit for coding replies** you can set another number or switch the limit off. If a reply stops at the limit, send "continue".
+
+</details>
+
+<details>
 <summary><b>Test audio plugins with REAPER</b></summary>
 
 If you make audio plugins on Windows and have REAPER installed, turn on **Settings → Coding → Audio plugin testing**. The AI can then load the plugins it builds, play test sounds or notes through them, measure what comes out and try their windows.
@@ -298,7 +307,8 @@ Keep the computer awake with OpenClose running. To disconnect a phone, choose **
 | **Change the model or Thinking** | Use the buttons above the microphone |
 | **Set how much the AI keeps in mind** | Tap the title at the top |
 | **Delete chats** | Hold one in the sidebar, tick any others and press **Delete** |
-| **Line up more messages** | Send while a reply is being written, up to 16 for each chat. Tap **queued** to edit or remove one before the AI reads it |
+| **Line up more messages** | Send while a reply is being written, up to 16 for each chat. Tap **queued** to edit or remove one before the AI reads it, or **Send now** to stop the reply and send it right away |
+| **Run a command the AI suggests** | Tap **Run** above it in **Code**. It runs on your computer, and you see what it prints and can stop it. Turn on **Run commands from your phone** on the computer first, under **Settings → Android phone** |
 | **Make text or pictures bigger** | Pinch |
 | **Listen to a reply** | Tap the speaker under it, or switch on **Read replies when they finish** behind the gear |
 

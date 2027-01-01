@@ -106,6 +106,13 @@ test("the buttons a block of code gets", async () => {
   // A chat has no terminal, and the phone keeps the button it had.
   assert.doesNotMatch(codeBlock(code, "bash", "icons", false), /data-run|commands/);
   assert.match(codeBlock(code, "bash", "word", false), /^<pre><button class="copy-code" data-copy="1">Copy<svg.*<\/svg><\/button><code/);
+  // On the phone the computer's system counts, not the phone's.
+  const phone = codeBlock(code, "bash", "word-run", false);
+  assert.match(phone, /^<pre><span class="code-words"><button class="copy-code" data-copy="1">Copy.*data-run="\[&quot;cd app&quot;,&quot;npm start&quot;\]"/);
+  assert.doesNotMatch(codeBlock("Get-Date", "powershell", "word-run", false), /data-run/);
+  assert.match(codeBlock("Get-Date", "powershell", "word-run-windows", false), /data-run="\[&quot;Get-Date&quot;\]"/);
+  assert.doesNotMatch(codeBlock("npm start", "bash", "word-run-windows", true), /data-run/);
+  assert.match(codeBlock("npm()", "js", "word-run-windows", false), /^<pre><button class="copy-code" data-copy="1">/);
   // Nothing half written can be run, but it has its shape already.
   const half = codeBlock("rm -rf ./buil", "bash", "run", true);
   assert.match(half, /^<div class="commands"><pre>/);

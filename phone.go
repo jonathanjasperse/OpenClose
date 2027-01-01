@@ -128,11 +128,13 @@ func (a *App) phoneSaveFile(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) phoneAPI() http.Handler {
 	// A narrow list, independent of Wails bindings. Never expose local path
-	// imports, command execution or arbitrary settings. The phone's editor
+	// imports or arbitrary settings, and no commands but those a saved reply
+	// shows, while the user allows that (phone_run.go). The phone's editor
 	// saves through coding.SaveFromPhone, which never writes over a file that
 	// changed meanwhile unasked and lets every save be undone.
 	mux := http.NewServeMux()
 	a.driveRoutes(mux)
+	a.runRoutes(mux)
 	mux.Handle("GET /events", &a.events)
 	mux.HandleFunc("GET /file/{id}", a.phoneFile)
 	mux.HandleFunc("POST /upload", a.phoneUpload)
@@ -142,7 +144,7 @@ func (a *App) phoneAPI() http.Handler {
 	mux.HandleFunc("POST /state", func(w http.ResponseWriter, r *http.Request) {
 		s := a.store.Settings()
 		phoneJSON(w, map[string]any{"chats": a.ListChats(""), "groups": a.ChatFolders(), "projects": a.Projects(), "models": a.phoneModels(s), "model": s.DefaultModel,
-			"queues": a.waiting.snapshot(), "web": s.WebSearch, "codingWeb": !s.NoCodingSearch, "goals": a.Goals(), "gmail": a.Gmail() != "", "thinking": s.ShowThinking, "engine": a.EngineState(), "editor": true, "queueEdit": true, "newProjectIn": coding.NewProjectPlace()}, nil)
+			"queues": a.waiting.snapshot(), "web": s.WebSearch, "codingWeb": !s.NoCodingSearch, "goals": a.Goals(), "gmail": a.Gmail() != "", "thinking": s.ShowThinking, "engine": a.EngineState(), "editor": true, "queueEdit": true, "queueNow": true, "runs": a.phoneRunState(), "newProjectIn": coding.NewProjectPlace()}, nil)
 	})
 	mux.HandleFunc("POST /chat", endpoint(func(q selection) (any, error) {
 		if !phoneID.MatchString(q.ID) {

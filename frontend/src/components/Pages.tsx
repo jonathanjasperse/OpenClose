@@ -301,7 +301,7 @@ function PhoneSection({ settings, save, onError }: { settings: Settings; save: (
   async function change() {
     setBusy(true);
     try {
-      if (enabled) { await api.forgetPhone(); save({ phoneScreen: false, phoneControl: false }); }
+      if (enabled) { await api.forgetPhone(); save({ phoneScreen: false, phoneControl: false, phoneCommands: false }); }
       else await api.pairPhone();
       setPhone(await api.phoneStatus());
     } catch (e) { onError(errText(e)); }
@@ -334,6 +334,11 @@ function PhoneSection({ settings, save, onError }: { settings: Settings; save: (
         <div><div className="t">Control this computer from your phone</div>
           <div className="d">Lets the paired phone use the mouse and keyboard in every program here, as if someone were sitting at this computer. Anyone holding the phone while it is unlocked can do the same, so keep a screen lock on it.</div></div>
         <Toggle on={!!settings.phoneControl} onChange={(v) => save({ phoneControl: v })} label="Control this computer from your phone" />
+      </div>}
+      {enabled && <div className="setting">
+        <div><div className="t">Run commands from your phone</div>
+          <div className="d">Gives the commands in coding replies a Run button on the paired phone. They run in the project folder on this computer with your own access, as if you had clicked Run here, and Undo doesn't cover what they do. The phone can only run commands that a reply shows, and it asks you each time. Anyone holding the phone while it is unlocked can do the same.</div></div>
+        <Toggle on={!!settings.phoneCommands} onChange={(v) => save({ phoneCommands: v })} label="Run commands from your phone" />
       </div>}
       {enabled && <StorageSetting onError={onError} />}
     </div>
@@ -432,6 +437,7 @@ export function SettingsPage({
               <div><div className="t">Let the AI search the web</div><div className="d">While it codes, the AI can look up how a library works or what an error means. It writes the search words itself and is told to keep your code and passwords out of them. Search engines see those words, and OpenClose downloads the best pages for the AI to read. You see each search in the reply. Web search in the message box is the same switch.</div></div>
               <Toggle on={!s.noCodingSearch} onChange={(v) => save({ noCodingSearch: !v })} label="Let the AI search the web" />
             </div>
+            <StepLimit steps={s.codingSteps || 0} save={(codingSteps) => save({ codingSteps })} />
             <div className="setting">
               <div><div className="t">Audio plugin testing</div><div className="d">For people making audio plugins, the effects and instruments music programs use. The AI can load the plugins it builds in REAPER, out of sight, play test sounds through them, listen to what comes out and try their windows. You need REAPER installed, and its own license terms apply. Works on Windows for now. Leave it off otherwise, so the AI isn't given tools it won't use.</div></div>
               <Toggle on={!!s.pluginTesting} onChange={(v) => save({ pluginTesting: v })} label="Audio plugin testing" />
@@ -594,4 +600,31 @@ export function DataPage({ onDeleted, onError }: { onDeleted: () => void; onErro
       )}
     </div>
   );
+}
+
+// The same number as maxCodingSteps in internal/chat/strays.go.
+const standardSteps = 500;
+
+/** How many steps a coding reply may take. 0 is the standard limit, -1 none. */
+function StepLimit({ steps, save }: { steps: number; save: (steps: number) => void }) {
+  const limited = steps >= 0, now = steps > 0 ? steps : standardSteps;
+  const [text, setText] = useState(String(now));
+  useEffect(() => setText(String(now)), [now]);
+  const keep = () => {
+    const typed = Math.round(Number(text.replace(/[,\s]/g, "")));
+    if (!text.trim() || !Number.isFinite(typed)) { setText(String(now)); return; }
+    const n = Math.min(10000, Math.max(10, typed));
+    setText(String(n));
+    if (n !== now) save(n === standardSteps ? 0 : n);
+  };
+  return <div className="setting">
+    <div><div className="t">Step limit for coding replies</div><div className="d">{limited
+      ? "A reply that reaches this many steps stops and tells you what is left. Each file it reads, change it makes or command it runs is a step. You can set 10 to 10,000."
+      : "There is no limit. A reply goes on until the AI is done, and you can stop it at any time. At an online service, a long reply can cost a lot."} It always stops if it goes round in circles. A change counts from your next message.</div></div>
+    <div className="step-limit">
+      {limited && <input className="field" inputMode="numeric" aria-label="Most steps in a coding reply" value={text}
+        onChange={(e) => setText(e.target.value)} onBlur={keep} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />}
+      <Toggle on={limited} onChange={(v) => save(v ? 0 : -1)} label="Step limit for coding replies" />
+    </div>
+  </div>;
 }

@@ -167,6 +167,7 @@ func (v *watching) stop(tell func(bool)) {
 
 // screenOff forgets the choices with the phone they were made for.
 func (a *App) screenOff() {
-	a.store.UpdateSettings(func(s *store.Settings) { s.PhoneScreen, s.PhoneControl = false, false })
+	a.store.UpdateSettings(func(s *store.Settings) { s.PhoneScreen, s.PhoneControl, s.PhoneCommands = false, false, false })
 	a.hands.LetGo()
+	a.endPhoneRuns("", "")
 }

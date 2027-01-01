@@ -302,6 +302,8 @@ export interface Settings {
   noAutoSkills?: boolean;
   /** The AI may not search the web while it codes. */
   noCodingSearch?: boolean;
+  /** Steps a coding reply may take: 0 or missing is the standard limit, -1 is none. */
+  codingSteps?: number;
   /** The AI may not search the web in agent mode. */
   noAgentSearch?: boolean;
   /** Stops the daily look for a newer version of OpenClose. */
@@ -314,6 +316,8 @@ export interface Settings {
   phoneScreen?: boolean;
   /** It may click and type on it too. */
   phoneControl?: boolean;
+  /** The paired phone may run commands from coding replies. */
+  phoneCommands?: boolean;
   sandboxImage?: string;
   /** Pages the AI tests may not load code libraries from the internet. */
   noWebLibraries?: boolean;

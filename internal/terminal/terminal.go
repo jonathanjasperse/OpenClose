@@ -2,7 +2,8 @@
 // mode. It is an ordinary shell with the user's full rights, exactly like one
 // opened outside the app. Only the interface reaches it: the user types in it,
 // or clicks Run on a command in a reply. The AI's commands run in the sandbox
-// in internal/coding, and the phone has no way in either.
+// in internal/coding. The phone can only have such a command run in a terminal of
+// its own, once the user allows that (phone_run.go in the root).
 package terminal
 
 import (

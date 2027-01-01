@@ -3,7 +3,7 @@ import { ICheck, ICopy, IDownload, IRedo } from "../components/Icons";
 import type { Action, Change, LibFile, ModeName, Source } from "../lib/types";
 import { when } from "../lib/format";
 import { agentAnswers, asksForApp } from "../lib/goal";
-import { COPIED_WORD, COPY_WORD } from "../lib/codeblock";
+import { COPIED_WORD, COPY_WORD, type CodeButtons } from "../lib/codeblock";
 import { renderMarkdown } from "../lib/markdown";
 import { replyParts } from "../lib/reply";
 import { streamHtml } from "../lib/reveal";
@@ -24,20 +24,21 @@ function Diff({change: c}: {change: Change}) {
   </div>;
 }
 
-function Markdown({text, sources, chat, live}: {text:string; sources?: Source[]; chat:string; live:boolean}) {
+function Markdown({text, sources, chat, live, code, run}: {text:string; sources?: Source[]; chat:string; live:boolean; code?:CodeButtons; run?:(commands:string[])=>void}) {
   const node = useRef<HTMLDivElement>(null);
   const named = useRef(new Set<string>());
   useLayoutEffect(() => {
     if (live && node.current) streamHtml(node.current, nameCites(renderMarkdown(text, true), sources, chat, named.current));
   },[live,text,sources,chat]);
-  const done = useMemo(() => live ? undefined : {__html:nameCites(renderMarkdown(text), sources, chat, named.current)},[live,text,sources,chat]);
+  const done = useMemo(() => live ? undefined : {__html:nameCites(renderMarkdown(text,false,code), sources, chat, named.current)},[live,text,sources,chat,code]);
   return <div ref={node} className="md" dangerouslySetInnerHTML={done}
     onClick={e => {
-      const target = (e.target as Element).closest("a, [data-copy]");
+      const target = (e.target as Element).closest("a, [data-copy], [data-run]");
       if (!target) { enlarge(e.target as Element); return; }
       e.preventDefault();
-      if (target.hasAttribute("data-copy")) {
-        navigator.clipboard.writeText(target.parentElement?.querySelector("code")?.textContent ?? "");
+      if (target.hasAttribute("data-run")) run?.(JSON.parse(target.getAttribute("data-run")!));
+      else if (target.hasAttribute("data-copy")) {
+        navigator.clipboard.writeText(target.closest("pre")?.querySelector("code")?.textContent ?? "");
         target.innerHTML=COPIED_WORD;
         setTimeout(()=>target.innerHTML=COPY_WORD,1400);
       } else if (target.classList.contains("short")) {
@@ -89,8 +90,10 @@ function Sources({sources, chat}: {sources:Source[]; chat:string}) {
   </>;
 }
 
-export const Row = memo(function Row({m,chat,live=false,thinking,zoom,redo,kind="chat"}: {
+export const Row = memo(function Row({m,chat,live=false,thinking,zoom,redo,kind="chat",code,run}: {
   m:Live; chat:string; live?:boolean; thinking:boolean; zoom:(p:Picture)=>void; redo?:()=>void; kind?:ModeName;
+  /** Gives the commands in a coding reply a Run button. */
+  code?:CodeButtons; run?:(message:string, commands:string[])=>void;
 }) {
   const [copied,setCopied]=useState(false);
   if (m.auto) return <p className="went-on">Went on with the goal by itself · {when(m.created)}</p>;
@@ -117,7 +120,7 @@ export const Row = memo(function Row({m,chat,live=false,thinking,zoom,redo,kind=
     </details>}
     {kind==="coding"
       ? replyParts(m.content, m.actions).map((p,i)=>"text" in p
-          ? (p.text.trim() ? <Markdown key={i} text={p.text} sources={m.sources} chat={chat} live={live}/> : null)
+          ? (p.text.trim() ? <Markdown key={i} text={p.text} sources={m.sources} chat={chat} live={live} code={code} run={c=>run?.(m.id,c)}/> : null)
           : <Fragment key={i}>{pictures(p.shots)}</Fragment>)
       : <>
           {m.content && <Markdown text={m.content} sources={m.sources} chat={chat} live={live}/>}

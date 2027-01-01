@@ -24,10 +24,15 @@ export interface State {
   editor?: boolean;
   /** Queued messages can be changed. Missing in older versions. */
   queueEdit?: boolean;
+  /** A queued message can be sent right away. Missing in older versions. */
+  queueNow?: boolean;
+  /** What the phone may run on the computer, and ran. Missing in older versions. */
+  runs?: {on:boolean; windows:boolean; chats:Record<string,{command:string;state:RunState}>};
   /** The folder a new project goes in unless the user picks another, "" when
    *  they have to pick. Missing in older versions, which can't make one. */
   newProjectIn?: string;
 }
+export type RunState = "starting"|"running"|"done"|"stopped";
 export interface Live extends Message {
   status?: string;
   approval?: ChatEvent;

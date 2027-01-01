@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { IArrowUp, IBrain, IChip, IChevron, ICloud, IShield, ICheck, IClose, ICode, IDrive, IEdit, IFolder, IGlobe, IMicrophone, INew, IPaperclip, IMoon, IPeople, ISettings, ISidebar, IStop, ISun, ITarget, ITasks, ITrash } from "../components/Icons";
+import { IArrowUp, IBrain, IChip, IChevron, ICloud, IShield, ICheck, IClose, ICode, IDrive, IEdit, IFolder, IGlobe, IMicrophone, INew, IPaperclip, IMoon, IPeople, ISettings, ISidebar, IStop, ISun, ITarget, ITasks, ITerminal, ITrash } from "../components/Icons";
 import { AgentEye, AgentMark } from "../components/AgentMark";
 import type { Chat, LibFile, ModeName, Permission } from "../lib/types";
 import { apply, call, subscribe, type Feed, type State, type Update } from "./bridge";
@@ -16,6 +16,7 @@ import { Skills } from "./Skills";
 import { Contacts } from "./Contacts";
 import { Box } from "./parts";
 import { EditQueued, type Queued } from "./Queued";
+import { AskRun, going, runLine, RunOutput, type ToRun } from "./Run";
 import { driveNotice } from "./files";
 import { codingDefaults, defaultMode, kindOf } from "../lib/mode";
 import { goalLine, goalOn } from "../lib/goal";
@@ -103,6 +104,8 @@ function App() {
   const [photo,zoom]=useState<Pic>();
   const [leaving,setLeaving]=useState(false); // asks before the pairing is forgotten
   const [rewrite,setRewrite]=useState<Queued>(); // a queued message being changed
+  const [asking,setAsking]=useState<{message:string;commands:string[]}>(); // before a command runs
+  const [output,setOutput]=useState<{chat:string;start?:ToRun}>(); // of one on the computer
   const [busy,setBusy]=useState("");
   const [voice,setVoice]=useState<""|"record"|"decode">("");
   const [hint,report]=useState("");
@@ -128,6 +131,7 @@ function App() {
   const live=feed[id];
   const queue=data?.queues?.[id];
   const queueing=!!(live || queue);
+  const ran=coding?data?.runs?.chats[id]:undefined;
   const stateVersion=useRef(0);
   const locked=!!voice || !!busy;
   const projects=data?.projects ?? [];
@@ -282,6 +286,8 @@ function App() {
       if(update.asking)update.setAsking(false);
       else if(leaving)setLeaving(false);
       else if(rewrite)leaveQueued();
+      else if(asking)setAsking(undefined);
+      else if(output)setOutput(undefined);
       else if(photo)zoom(undefined);
       else if(sure)setSure(false);
       else if(ticked)setTicked(undefined);
@@ -374,6 +380,24 @@ function App() {
       setBusy("");
       void refresh();
     }
+  }
+  const runnable=projects.filter(p=>chat?.folders?.includes(p.id));
+  const askRunNow=(message:string,commands:string[])=>{
+    if(!online)report("Reconnect to run commands on your computer.");
+    else if(!data?.runs?.on)report("To run commands from here, turn on “Run commands from your phone” in OpenClose on your computer, in Settings under Android phone.");
+    else if(!runnable.length)report("This chat’s project folder is no longer in OpenClose. Add it again under Projects.");
+    else setAsking({message,commands});
+  };
+  const askRunRef=useRef(askRunNow);
+  askRunRef.current=askRunNow;
+  const askRun=useCallback((message:string,commands:string[])=>askRunRef.current(message,commands),[]);
+  async function sendNow(message:string){
+    if(!data?.queueNow){report("Update OpenClose on your computer to send queued messages right away.");return;}
+    setBusy("Sending…");report("");sticky.current=true;
+    try {
+      await call("queue",{id,now:message});
+      setPanel(undefined);
+    } finally {setBusy("");void refresh();}
   }
   async function editQueued(m:{id:string;files:number}){
     if(!data?.queueEdit){report("Update OpenClose on your computer to edit queued messages.");return;}
@@ -530,6 +554,7 @@ function App() {
               "“Find the March invoice in my downloads and email it to Stefan.”"):"Hold to talk or switch to the keyboard."}</p>}
         </div>}
         {msgs.map((m,i)=><Row key={m.id} m={m} chat={id} kind={kind} thinking={showThinking} zoom={zoom}
+          code={coding && data?.runs?(data.runs.windows?"word-run-windows":"word-run"):undefined} run={askRun}
           redo={kind==="chat" && !queueing && i===msgs.length-1 && !locked ? ()=>send("",true):undefined}/>)}
         {live && !msgs.some(m=>m.id===live.id) && <Row key={live.id} m={live} chat={id} live kind={kind} thinking={showThinking} zoom={zoom}/>}
       </div>
@@ -546,10 +571,16 @@ function App() {
         {(goal.state==="working" || goal.state==="waiting") && <button disabled={locked} onClick={()=>changeGoal("pause")}>Pause</button>}
         <button aria-label={goal.state==="done"?"Hide the goal":"End the goal"} disabled={locked} onClick={()=>setAim(false)}><IClose size={16}/></button>
       </div>}
+      {online && ran && <div className="waiting ran">
+        <button onClick={()=>setOutput({chat:id})}><ITerminal size={16}/><span>{runLine(ran)}</span></button>
+        {!going(ran.state) && <button aria-label="Forget this command" onClick={()=>call("endrun",{id,forget:true})}><IClose size={16}/></button>}
+      </div>}
       {online && queueing && <div className="waiting">
         {queue ? <button disabled={locked} onClick={()=>setPanel("queue")}>
           {queue.paused?"Queue paused · ":""}{queue.items.length} queued <IChevron size={15}/>
         </button> : <span>Next message will queue</span>}
+        {/* With more waiting, the list shows which one goes. */}
+        {queue?.items.length===1 && <button disabled={locked} onClick={()=>sendNow(queue.items[0].id)}>Send now</button>}
         {live && <button className="stop" disabled={locked} onClick={()=>call("stop",{id})}><IStop size={16}/>Stop reply</button>}
       </div>}
       {online && <div className="quick">
@@ -611,11 +642,12 @@ function App() {
           {panel!==resting && <button aria-label="Close" onClick={()=>setPanel(undefined)}><IClose size={23}/></button>}</div>}
         {panel==="queue" && <div className="list">
           {!queue ? <p>No messages waiting in this chat.</p> : <>
-            <p>{queue.paused || "Your computer sends these in order after each reply, even when your phone is locked."}</p>
+            <p>{queue.paused || "Your computer sends these in order after each reply, even when your phone is locked. Send now stops the reply being written."}</p>
             {queue.paused && <button className="pill bright" disabled={locked || !online} onClick={()=>changeQueue()}>Resume queue</button>}
             {queue.items.map((m,i)=><div className="pending" key={m.id}>
               <div><small>#{i+1}{m.files>0 && " · "+m.files+(m.files===1?" file":" files")}</small>
-                <div>{m.preview || "Attachment"}</div></div>
+                <div>{m.preview || "Attachment"}</div>
+                <button className="pill" aria-label={"Send message "+(i+1)+" now"} disabled={locked || !online} onClick={()=>sendNow(m.id)}>Send now</button></div>
               <button aria-label={"Edit message "+(i+1)} disabled={locked || !online} onClick={()=>editQueued(m)}><IEdit size={19}/></button>
               <button aria-label={"Remove message "+(i+1)} disabled={locked || !online} onClick={()=>changeQueue(m.id)}><IClose size={20}/></button>
             </div>)}
@@ -722,6 +754,9 @@ function App() {
     </Box>}
     <UpdateBox update={update}/>
     {rewrite && <EditQueued key={rewrite.id} message={rewrite} busy={locked} cancel={leaveQueued} save={saveQueued}/>}
+    {asking && runnable.length>0 && <AskRun commands={asking.commands} projects={runnable} other={ran && going(ran.state)?ran.command:undefined} close={()=>setAsking(undefined)}
+      run={project=>{setAsking(undefined);setOutput({chat:id,start:{...asking,chat:id,project,replace:!!ran && going(ran.state)}});}}/>}
+    {output && <RunOutput chat={output.chat} start={output.start} windows={!!data?.runs?.windows} close={()=>setOutput(undefined)}/>}
     {photo && <ChatPhoto pic={photo} list={chatPictures([...msgs,live])} open={zoom} close={()=>zoom(undefined)}/>}
     {hint && <button role="status" className="toast" onClick={()=>report("")}>{hint}</button>}
   </main></Reader.Provider>;

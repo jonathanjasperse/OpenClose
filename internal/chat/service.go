@@ -797,7 +797,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 			return
 		}
 		tools = session.Tools()
-		maxRounds = maxCodingSteps
+		maxRounds = codingSteps(settings)
 	}
 	mostSearches, mostPictures := maxSearches, maxImageSearches
 	if chat.Agent {
@@ -962,6 +962,8 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 				overran = "unread"
 			case stuck:
 				overran = "stuck"
+			case chat.Coding:
+				overran = "steps"
 			default:
 				overran = "limit"
 			}

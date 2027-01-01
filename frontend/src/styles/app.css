@@ -979,6 +979,8 @@ a { color: var(--accent); text-decoration: none; }
 .docs .doc-exact > summary:hover { color: var(--text-2); }
 .docs .doc-exact pre { margin: 6px 0 8px; padding: 12px 14px; max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: var(--code-mono); font-size: 12px; line-height: 1.5; color: var(--text-2); --pad: 12px; --ground: var(--bg-side); background: var(--ground); border: 1px solid var(--border-soft); border-radius: 8px; }
 .setting .t { font-weight: 600; }
+.step-limit { flex: none; display: flex; align-items: center; gap: 12px; }
+.step-limit .field { width: 84px; text-align: right; }
 .setting .d { color: var(--text-3); font-size: 12.5px; margin-top: 2px; max-width: 520px; }
 .field { width: 100%; background: var(--field); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; outline: none; user-select: text; }
 .field:focus { border-color: var(--border-hover); }

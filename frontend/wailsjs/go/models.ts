@@ -1950,11 +1950,13 @@ export namespace store {
 	    noAutoMemory?: boolean;
 	    noAutoSkills?: boolean;
 	    noCodingSearch?: boolean;
+	    codingSteps?: number;
 	    noAgentSearch?: boolean;
 	    mailContacts?: boolean;
 	    theme?: string;
 	    phoneScreen?: boolean;
 	    phoneControl?: boolean;
+	    phoneCommands?: boolean;
 	    noUpdateCheck?: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -1983,11 +1985,13 @@ export namespace store {
 	        this.noAutoMemory = source["noAutoMemory"];
 	        this.noAutoSkills = source["noAutoSkills"];
 	        this.noCodingSearch = source["noCodingSearch"];
+	        this.codingSteps = source["codingSteps"];
 	        this.noAgentSearch = source["noAgentSearch"];
 	        this.mailContacts = source["mailContacts"];
 	        this.theme = source["theme"];
 	        this.phoneScreen = source["phoneScreen"];
 	        this.phoneControl = source["phoneControl"];
+	        this.phoneCommands = source["phoneCommands"];
 	        this.noUpdateCheck = source["noUpdateCheck"];
 	    }
 	
