@@ -130,6 +130,11 @@ you start from a paired phone, once you turn on "Run commands from your phone".
 It is off by default. Anyone holding the unlocked phone can then run the
 commands that your coding chats show.
 
+Your paired phone can open the web pages of your projects, and any web app that
+OpenClose finds running on this computer, until you switch that off in Settings.
+They reach the phone over the same private connection, and the phone runs them.
+They may load things from the internet over the phone's own connection.
+
 Chat memory is made and kept on this computer, except that a chat with a model
 that runs elsewhere is looked over by that model. When it is on, the AI looks
 back over what you wrote in a chat and saves short notes for later chats. You

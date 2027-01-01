@@ -336,6 +336,11 @@ function PhoneSection({ settings, save, onError }: { settings: Settings; save: (
         <Toggle on={!!settings.phoneControl} onChange={(v) => save({ phoneControl: v })} label="Control this computer from your phone" />
       </div>}
       {enabled && <div className="setting">
+        <div><div className="t">Open project pages on your phone</div>
+          <div className="d">Adds a globe to coding chats on the paired phone. It opens a page of the project, and the phone runs it itself: from a web app running on this computer, or straight from the project's files. The phone can open any web app OpenClose finds running here. Pages can load things from the internet, over your phone's connection.</div></div>
+        <Toggle on={!settings.noPhonePages} onChange={(v) => save({ noPhonePages: !v })} label="Open project pages on your phone" />
+      </div>}
+      {enabled && <div className="setting">
         <div><div className="t">Run commands from your phone</div>
           <div className="d">Gives the commands in coding replies a Run button on the paired phone. They run in the project folder on this computer with your own access, as if you had clicked Run here, and Undo doesn't cover what they do. The phone can only run commands that a reply shows, and it asks you each time. Anyone holding the phone while it is unlocked can do the same.</div></div>
         <Toggle on={!!settings.phoneCommands} onChange={(v) => save({ phoneCommands: v })} label="Run commands from your phone" />

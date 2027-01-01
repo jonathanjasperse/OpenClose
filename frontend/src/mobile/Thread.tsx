@@ -3,6 +3,7 @@ import { ICheck, ICopy, IDownload, IRedo } from "../components/Icons";
 import type { Action, Change, LibFile, ModeName, Source } from "../lib/types";
 import { when } from "../lib/format";
 import { agentAnswers, asksForApp } from "../lib/goal";
+import { isLocal } from "../lib/addresses";
 import { COPIED_WORD, COPY_WORD, type CodeButtons } from "../lib/codeblock";
 import { renderMarkdown } from "../lib/markdown";
 import { replyParts } from "../lib/reply";
@@ -46,7 +47,9 @@ function Markdown({text, sources, chat, live, code, run}: {text:string; sources?
         target.classList.remove("short");
       } else {
         const url=target.getAttribute("href") ?? sources?.find(s=>String(s.n)===target.getAttribute("data-cite"))?.url;
-        if (url) void call("open",{url});
+        // A page on the computer, which the phone's own browser can't reach.
+        if (url && isLocal(url)) window.dispatchEvent(new CustomEvent("computer-page",{detail:url}));
+        else if (url) void call("open",{url});
       }
     }} />;
 }

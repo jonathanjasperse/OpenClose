@@ -168,6 +168,7 @@ OpenClose works without the internet unless one of these needs it.
 | Apps on the emulated phone, which use the internet freely | The AI tries an app | Yes, with Android app testing |
 | Email through the user's own Gmail | The user connected it | Yes |
 | A look at GitHub for a newer version of OpenClose, about once a day on the computer and on the phone | The app is open | Yes, on each of them |
+| What a project's page loads, over the phone's own connection | The user opens that page on the phone | Yes, at the computer |
 | The newer version itself, from GitHub | The user presses Update | It only happens when asked |
 | A website's icon, from the website itself and never from an icon service | A paired phone shows the sources of a reply | No |
 | The paired phone, over Tailscale | The user paired one | Yes |
@@ -299,6 +300,8 @@ One reply after the other is what a computer without a strong graphics card does
 The paired phone can delete chats, after asking, but not the files in them that are in the Library. It can see this computer's screen only while the user has that switched on, which is checked before every picture. It is off by default, off again for the next phone, and shown in the title bar while it happens. Using the mouse and keyboard from the phone is a second switch, also off by default and off again for the next phone. It works only while the first is on and the phone is looking, both checked before every request, and hiding the screen turns it off. A drag lets go by itself when the phone goes quiet. Nothing the AI can reach may turn either switch on.
 
 Running commands from the phone is a third switch, off by default and off again for the next phone, and only the user can turn it on, at the computer. phone_run.go does it. The phone never writes a command: it names one, and the computer runs it only if a saved reply of that coding chat shows it word for word in a block of commands. The phone asks the user before each one. It runs in a terminal of its own in the project folder, with the user's rights, and the phone can read what it prints and stop it, but type nothing. Switching it off, forgetting the phone, deleting the chat or removing the project ends what runs. Keep commands.ts and `suggested` in phone_run.go reading a reply alike.
+
+The phone can open the web pages of projects, unless the user switches that off at the computer. Neither the AI nor the phone can change that switch. The phone runs a page itself: ProjectPage.java answers on the phone's localhost and passes each connection on through the private connection to phone_pages.go, which hands it to the app on this computer or serves a project's files read only (internal/coding/page.go). The phone can't name an address. It picks from the list phone_pages.go made, and nothing else is reached. The page has a web view of its own without any way into the app, and other apps on the phone are kept out by a cookie, so keep both.
 
 phone.go lists everything the phone may ask for. It is a list of its own, apart from what the page may do: never let it import from a path, run a command other than through phone_run.go, or change whatever setting it names. Everything the phone sends is checked on the computer.
 

@@ -308,6 +308,7 @@ Keep the computer awake with OpenClose running. To disconnect a phone, choose **
 | **Set how much the AI keeps in mind** | Tap the title at the top |
 | **Delete chats** | Hold one in the sidebar, tick any others and press **Delete** |
 | **Line up more messages** | Send while a reply is being written, up to 16 for each chat. Tap **queued** to edit or remove one before the AI reads it, or **Send now** to stop the reply and send it right away |
+| **Use your project's web page** | Tap the globe at the top of a chat in **Code**. The page runs on your phone, with touch, sliders and 3D. Links to **localhost** in a reply open the same way |
 | **Run a command the AI suggests** | Tap **Run** above it in **Code**. It runs on your computer, and you see what it prints and can stop it. Turn on **Run commands from your phone** on the computer first, under **Settings → Android phone** |
 | **Make text or pictures bigger** | Pinch |
 | **Listen to a reply** | Tap the speaker under it, or switch on **Read replies when they finish** behind the gear |

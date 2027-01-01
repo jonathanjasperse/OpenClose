@@ -31,6 +31,7 @@ func (a *App) PairPhone() (phone.Status, error) {
 }
 func (a *App) ForgetPhone() error {
 	err := a.phone.Close(true)
+	a.pages.close()
 	a.waiting.clear()
 	a.screenOff()
 	return err
@@ -135,6 +136,7 @@ func (a *App) phoneAPI() http.Handler {
 	mux := http.NewServeMux()
 	a.driveRoutes(mux)
 	a.runRoutes(mux)
+	a.pageRoutes(mux)
 	mux.Handle("GET /events", &a.events)
 	mux.HandleFunc("GET /file/{id}", a.phoneFile)
 	mux.HandleFunc("POST /upload", a.phoneUpload)
@@ -144,7 +146,7 @@ func (a *App) phoneAPI() http.Handler {
 	mux.HandleFunc("POST /state", func(w http.ResponseWriter, r *http.Request) {
 		s := a.store.Settings()
 		phoneJSON(w, map[string]any{"chats": a.ListChats(""), "groups": a.ChatFolders(), "projects": a.Projects(), "models": a.phoneModels(s), "model": s.DefaultModel,
-			"queues": a.waiting.snapshot(), "web": s.WebSearch, "codingWeb": !s.NoCodingSearch, "goals": a.Goals(), "gmail": a.Gmail() != "", "thinking": s.ShowThinking, "engine": a.EngineState(), "editor": true, "queueEdit": true, "queueNow": true, "runs": a.phoneRunState(), "newProjectIn": coding.NewProjectPlace()}, nil)
+			"queues": a.waiting.snapshot(), "web": s.WebSearch, "codingWeb": !s.NoCodingSearch, "goals": a.Goals(), "gmail": a.Gmail() != "", "thinking": s.ShowThinking, "engine": a.EngineState(), "editor": true, "queueEdit": true, "queueNow": true, "runs": a.phoneRunState(), "pages": !s.NoPhonePages, "newProjectIn": coding.NewProjectPlace()}, nil)
 	})
 	mux.HandleFunc("POST /chat", endpoint(func(q selection) (any, error) {
 		if !phoneID.MatchString(q.ID) {

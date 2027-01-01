@@ -28,6 +28,8 @@ export interface State {
   queueNow?: boolean;
   /** What the phone may run on the computer, and ran. Missing in older versions. */
   runs?: {on:boolean; windows:boolean; chats:Record<string,{command:string;state:RunState}>};
+  /** Whether pages of projects may be opened here. Missing in older versions. */
+  pages?: boolean;
   /** The folder a new project goes in unless the user picks another, "" when
    *  they have to pick. Missing in older versions, which can't make one. */
   newProjectIn?: string;

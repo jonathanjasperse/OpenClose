@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { IArrowUp, IBrain, IChip, IChevron, ICloud, IShield, ICheck, IClose, ICode, IDrive, IEdit, IFolder, IGlobe, IMicrophone, INew, IPaperclip, IMoon, IPeople, ISettings, ISidebar, IStop, ISun, ITarget, ITasks, ITerminal, ITrash } from "../components/Icons";
+import { IArrowUp, IBrain, IChip, IChevron, IClock, ICloud, IShield, ICheck, IClose, ICode, IDrive, IEdit, IFolder, IGlobe, IMicrophone, INew, IPaperclip, IMoon, IPeople, ISettings, ISidebar, IStop, ISun, ITarget, ITasks, ITerminal, ITrash } from "../components/Icons";
 import { AgentEye, AgentMark } from "../components/AgentMark";
 import type { Chat, LibFile, ModeName, Permission } from "../lib/types";
 import { apply, call, subscribe, type Feed, type State, type Update } from "./bridge";
@@ -16,6 +16,7 @@ import { Skills } from "./Skills";
 import { Contacts } from "./Contacts";
 import { Box } from "./parts";
 import { EditQueued, type Queued } from "./Queued";
+import { PageView, PickPage, type PageNews, type SitePage } from "./Page";
 import { AskRun, going, runLine, RunOutput, type ToRun } from "./Run";
 import { driveNotice } from "./files";
 import { codingDefaults, defaultMode, kindOf } from "../lib/mode";
@@ -106,6 +107,10 @@ function App() {
   const [rewrite,setRewrite]=useState<Queued>(); // a queued message being changed
   const [asking,setAsking]=useState<{message:string;commands:string[]}>(); // before a command runs
   const [output,setOutput]=useState<{chat:string;start?:ToRun}>(); // of one on the computer
+  const [picking,setPicking]=useState<{link?:string}>(); // a page of a project to open
+  const [page,setPage]=useState<SitePage>();
+  const [pageNews,setPageNews]=useState<PageNews>({});
+  const [pageFull,setPageFull]=useState(false);
   const [busy,setBusy]=useState("");
   const [voice,setVoice]=useState<""|"record"|"decode">("");
   const [hint,report]=useState("");
@@ -235,6 +240,7 @@ function App() {
     const off=subscribe(({type,data:payload})=>{
       if(type==="reader")setReader(payload);
       if(type==="failure") report(payload);
+      if(type==="page")setPageNews(payload);
       if(type==="offline"){setOnline(false);setProblem(payload);}
       if(type==="shared"){setShared(payload);setPanel(undefined);setScreen(false);setDrive(true);}
       if(type==="transfers" || type==="fetch")driveNotice(type,payload);
@@ -286,6 +292,9 @@ function App() {
       if(update.asking)update.setAsking(false);
       else if(leaving)setLeaving(false);
       else if(rewrite)leaveQueued();
+      else if(pageFull)setPageFull(false);
+      else if(page)void call("pageBack").then(went=>{if(!went)setPage(undefined);});
+      else if(picking)setPicking(undefined);
       else if(asking)setAsking(undefined);
       else if(output)setOutput(undefined);
       else if(photo)zoom(undefined);
@@ -382,6 +391,18 @@ function App() {
     }
   }
   const runnable=projects.filter(p=>chat?.folders?.includes(p.id));
+  const openPageNow=(link?:string)=>{
+    if(!online)report("Reconnect to open pages from your computer.");
+    else if(data?.pages===undefined)report("Update OpenClose on your computer to open its pages here.");
+    else if(!data.pages)report("To open pages here, turn on “Open project pages on your phone” in OpenClose on your computer, in Settings under Android phone.");
+    else {setPanel(undefined);setPicking({link});}
+  };
+  const openPageRef=useRef(openPageNow);
+  openPageRef.current=openPageNow;
+  useEffect(()=>{
+    const tapped=(e:Event)=>openPageRef.current((e as CustomEvent<string>).detail);
+    window.addEventListener("computer-page",tapped);return ()=>window.removeEventListener("computer-page",tapped);
+  },[]);
   const askRunNow=(message:string,commands:string[])=>{
     if(!online)report("Reconnect to run commands on your computer.");
     else if(!data?.runs?.on)report("To run commands from here, turn on “Run commands from your phone” in OpenClose on your computer, in Settings under Android phone.");
@@ -531,7 +552,8 @@ function App() {
         <b>{screen?"Computer screen":chat?.title || (coding?"Coding":agent?"Agent":"OpenClose")}</b>
         <small><i className={online?"connected":""}/>{screen && online?(control?"You can click and type":"View only"):subtitle}</small>
       </button>
-      {coding && !screen && online && draft.folders.length>0 && <button aria-label="Open the code editor" disabled={locked} onClick={()=>edit(draft.folders.find(f=>editors.includes(f)) ?? draft.folders[0])}><ICode size={22}/></button>}
+      {coding && !screen && online && draft.folders.length>0 && <button className={data?.pages===undefined?"":"spare"} aria-label="Open the code editor" disabled={locked} onClick={()=>edit(draft.folders.find(f=>editors.includes(f)) ?? draft.folders[0])}><ICode size={22}/></button>}
+      {coding && !screen && online && draft.folders.length>0 && data?.pages!==undefined && <button aria-label="Open the project’s page" disabled={locked} onClick={()=>openPageNow()}><IGlobe size={22}/></button>}
       <button className="new-chat" aria-label="New chat" onClick={()=>choose()} disabled={locked}><INew size={22}/></button>
     </header>}
     {editor ? null : drive ? <Drive online={online} address={address} problem={problem} back={driveBack} connection={()=>setPanel("pair")} say={report} shared={shared} tookShared={()=>setShared(0)}/>
@@ -659,16 +681,16 @@ function App() {
         </div>}
         {panel==="projects" && <Projects items={projects} selected={draft.folders} change={folders=>patch({folders})} open={edit} place={data?.newProjectIn} back={projectsBack} refresh={refresh} report={report}/>}
         {panel==="chats" && <div className="list">
-          {!ticked && <button className="row" onClick={()=>choose()}><INew/>New {coding?"coding ":agent?"agent ":""}chat</button>}
-          <input type="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Find a chat"/>
+          <div className="find"><input type="search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Find a chat"/>
+            {!ticked && <button className="pill" aria-label={"New "+(coding?"coding ":agent?"agent ":"")+"chat"} onClick={()=>choose()}><INew size={17}/>New</button>}</div>
           {[{id:"",name:"Recent"}, ...groups.filter(g=>kindOf(g)===kind)].map(g=>{
             const list=visible.filter(c=>(c.folder||"")===g.id);
             if(!list.length)return null;
-            return <section key={g.id}><small>{g.name}</small>
+            return <section className="chats" key={g.id}><h3>{g.id?<IFolder size={16}/>:<IClock size={16}/>}<span>{g.name}</span></h3>
               {list.map(c=><button className="row chat-row" key={c.id} onClick={()=>ticked?tick(c.id):choose(c.id)}
                 {...(ticked?{role:"checkbox","aria-checked":ticked.has(c.id)}:{"aria-pressed":id===c.id})}
                 onContextMenu={e=>{e.preventDefault();if(!locked && !ticked?.has(c.id))tick(c.id);}}>
-                {ticked && <span className="box-tick">{ticked.has(c.id) && <ICheck/>}</span>}{feed[c.id] && <i className="writing"/>}<span>{c.title || "Untitled"}<small>{goalOn(data?.goals?.[c.id]) && goalLine(data!.goals![c.id])+" · "}{data?.queues?.[c.id] && (data.queues[c.id].paused?"Queue paused · ":data.queues[c.id].items.length+" queued · ")}{c.preview}</small></span>
+                {ticked && <span className="box-tick">{ticked.has(c.id) && <ICheck/>}</span>}{feed[c.id] && <i className="writing"/>}<span>{c.title || "Untitled"}</span><small>{goalOn(data?.goals?.[c.id]) && goalLine(data!.goals![c.id])}{data?.queues?.[c.id] && (data.queues[c.id].paused?" Queue paused":" "+data.queues[c.id].items.length+" queued")}</small>
               </button>)}</section>;
           })}
           {data && !visible.length && <p className="muted">{filter?"No chat matches that.":"No chats here yet."}</p>}
@@ -754,6 +776,8 @@ function App() {
     </Box>}
     <UpdateBox update={update}/>
     {rewrite && <EditQueued key={rewrite.id} message={rewrite} busy={locked} cancel={leaveQueued} save={saveQueued}/>}
+    {picking && <PickPage chat={id} folders={draft.folders} link={picking.link} close={()=>setPicking(undefined)} open={p=>{setPicking(undefined);setPageNews({});setPageFull(false);setPage(p);}}/>}
+    {page && <PageView page={page} news={pageNews} full={pageFull} setFull={setPageFull} close={()=>{setPageFull(false);setPage(undefined);}}/>}
     {asking && runnable.length>0 && <AskRun commands={asking.commands} projects={runnable} other={ran && going(ran.state)?ran.command:undefined} close={()=>setAsking(undefined)}
       run={project=>{setAsking(undefined);setOutput({chat:id,start:{...asking,chat:id,project,replace:!!ran && going(ran.state)}});}}/>}
     {output && <RunOutput chat={output.chat} start={output.start} windows={!!data?.runs?.windows} close={()=>setOutput(undefined)}/>}

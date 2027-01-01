@@ -16,12 +16,16 @@ import (
 // LocalSites lists the web apps running on this computer. known are addresses
 // the user's terminals printed.
 func (a *App) LocalSites(chatID string, known []string) []coding.Site {
+	return a.localSites(a.ctx, chatID, known)
+}
+
+func (a *App) localSites(ctx context.Context, chatID string, known []string) []coding.Site {
 	ai := a.chats.AIAddresses(chatID)
 	skip := map[string]bool{}
 	if u, err := url.Parse(a.llm.BaseURL()); err == nil {
 		skip[u.Port()] = true // the AI engine has a page of its own
 	}
-	sites := coding.Sites(a.ctx, append(slices.Clone(ai), known...), skip)
+	sites := coding.Sites(ctx, append(slices.Clone(ai), known...), skip)
 	for i := range sites {
 		sites[i].AI = slices.ContainsFunc(ai, func(u string) bool { return port(u) == port(sites[i].URL) })
 	}

@@ -270,6 +270,9 @@ type Settings struct {
 	// PhoneCommands lets the paired phone run commands from coding replies.
 	// It is off until the user turns it on here: neither the AI nor the phone can.
 	PhoneCommands bool `json:"phoneCommands,omitempty"`
+	// NoPhonePages keeps the paired phone from opening the web pages of projects.
+	// Only the user can change it, here.
+	NoPhonePages bool `json:"noPhonePages,omitempty"`
 	// NoUpdateCheck stops the daily look for a newer version of OpenClose.
 	NoUpdateCheck bool `json:"noUpdateCheck,omitempty"`
 }

@@ -77,6 +77,9 @@ func (s *Set) Waiting(id, printed string, typed bool) bool {
 	return !typed || strings.Contains(lineStart.ReplaceAllString(printed, "\n"), "\n")
 }
 
+// Plain leaves out the signs that colour text and move the cursor.
+func Plain(printed string) string { return escapes.ReplaceAllString(printed, "") }
+
 const (
 	quietFor  = 100 * time.Millisecond
 	settleFor = 5 * time.Second

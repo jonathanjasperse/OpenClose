@@ -1957,6 +1957,7 @@ export namespace store {
 	    phoneScreen?: boolean;
 	    phoneControl?: boolean;
 	    phoneCommands?: boolean;
+	    noPhonePages?: boolean;
 	    noUpdateCheck?: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -1992,6 +1993,7 @@ export namespace store {
 	        this.phoneScreen = source["phoneScreen"];
 	        this.phoneControl = source["phoneControl"];
 	        this.phoneCommands = source["phoneCommands"];
+	        this.noPhonePages = source["noPhonePages"];
 	        this.noUpdateCheck = source["noUpdateCheck"];
 	    }
 	

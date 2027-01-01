@@ -90,26 +90,31 @@ func isPort(s string) bool {
 	return err == nil && n > 0 && n < 65536
 }
 
+// DialSite connects to a port on this computer, and never to another one.
+func DialSite(ctx context.Context, port string) (net.Conn, error) {
+	var d net.Dialer
+	var last error
+	for _, ip := range []string{"127.0.0.1", "::1"} {
+		c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
+		if err == nil {
+			return c, nil
+		}
+		last = err
+	}
+	return nil, last
+}
+
 // localOnly fetches from this computer and follows no link away from it.
 var localOnly = &http.Client{
 	Timeout: 8 * time.Second,
 	Transport: &http.Transport{
 		Proxy: nil, DisableKeepAlives: true, TLSClientConfig: &tls.Config{},
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 			_, port, err := net.SplitHostPort(addr)
 			if err != nil {
 				return nil, err
 			}
-			var d net.Dialer
-			var last error
-			for _, ip := range []string{"127.0.0.1", "::1"} {
-				c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
-				if err == nil {
-					return c, nil
-				}
-				last = err
-			}
-			return nil, last
+			return DialSite(ctx, port)
 		},
 	},
 	CheckRedirect: func(r *http.Request, via []*http.Request) error {

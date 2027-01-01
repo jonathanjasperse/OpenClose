@@ -138,7 +138,7 @@ final class Remote {
     }
 
     String request(String route, String json) throws IOException {
-        if (!route.matches("state|screens|control|chat|effort|search|ahead|model|plan|context|skills|skill|contacts|contact|goal|delete|send|queue|stop|resolve|browse|link|newproject|tree|read|findin|version|create|savefile|history|undo|run|output|endrun|drive/[a-z]{3,9}"))
+        if (!route.matches("state|screens|control|chat|effort|search|ahead|model|plan|context|skills|skill|contacts|contact|goal|delete|send|queue|stop|resolve|browse|link|newproject|tree|read|findin|version|create|savefile|history|undo|run|output|endrun|pages|drive/[a-z]{3,9}"))
             throw new Problem("This version of the phone app can't do that. Update OpenClose on this phone.");
         HttpsURLConnection c = connect("/" + route);
         byte[] data = json.getBytes(UTF_8);
@@ -163,6 +163,29 @@ final class Remote {
         return connect("/" + path);
     }
     static final String SCREEN = "screen/[0-9]{1,2}[?]w=[0-9]{3,4}&after=[0-9]{1,20}";
+
+    /** A connection to a page of a project, for ProjectPage. */
+    Socket page(String id) throws IOException {
+        Socket plain = new Socket(Proxy.NO_PROXY);
+        try {
+            plain.connect(new InetSocketAddress(host,43871),9000);
+            plain.setTcpNoDelay(true);
+            plain.setSoTimeout(15000);
+            SSLSocket s = (SSLSocket)sockets.createSocket(plain,host,43871,true);
+            s.startHandshake(); // checks the pin
+            s.getOutputStream().write(("GET /page/" + id + " HTTP/1.1\r\nHost: " + host + "\r\nAuthorization: Bearer " + token +
+                "\r\nConnection: Upgrade\r\nUpgrade: openclose-page\r\n\r\n").getBytes(UTF_8));
+            String head = new String(ProjectPage.head(s.getInputStream(),8192),UTF_8);
+            if (!head.startsWith("HTTP/1.1 101 ")) {
+                java.util.regex.Matcher size = java.util.regex.Pattern.compile("(?i)\r\ncontent-length: *([0-9]{1,4})\r\n").matcher(head);
+                byte[] why = new byte[size.find() ? Integer.parseInt(size.group(1)) : 0];
+                new DataInputStream(s.getInputStream()).readFully(why);
+                throw new Problem(new String(why,UTF_8).trim());
+            }
+            s.setSoTimeout(0);
+            return s;
+        } catch (IOException e) { plain.close(); throw e; }
+    }
 
     static String problem(HttpsURLConnection c) throws IOException {
         try { checked(c).close(); return ""; }

@@ -170,6 +170,14 @@ func (s *Service) AIAddresses(chatID string) []string {
 	return out
 }
 
+// Addresses are the web apps the AI has running in one chat.
+func (s *Service) Addresses(chatID string) []string {
+	if live := s.live(chatID); live != nil {
+		return live.Addresses()
+	}
+	return nil
+}
+
 // StopApp stops the AI's web app at an address, whichever chat it is from.
 func (s *Service) StopApp(address string) bool {
 	for _, live := range s.allLives() {

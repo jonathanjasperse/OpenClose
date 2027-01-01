@@ -318,6 +318,8 @@ export interface Settings {
   phoneControl?: boolean;
   /** The paired phone may run commands from coding replies. */
   phoneCommands?: boolean;
+  /** The paired phone may not open the web pages of projects. */
+  noPhonePages?: boolean;
   sandboxImage?: string;
   /** Pages the AI tests may not load code libraries from the internet. */
   noWebLibraries?: boolean;

@@ -40,7 +40,7 @@ import (
 )
 
 // Version is stamped at build time from wails.json (see scripts/build-windows.ps1).
-var Version = "1.4.4"
+var Version = "1.4.5"
 
 // App is the bridge between the interface and the Go services. Every
 // exported method can be called from the TypeScript frontend.
@@ -60,6 +60,7 @@ type App struct {
 	hands     screen.Hands // and using its mouse and keyboard
 	terminals terminal.Set // the user's own, in the side panel (panel.go)
 	phoneRan  phoneRuns    // commands the user ran from the phone (phone_run.go)
+	pages     phonePages   // web pages open on the phone (phone_pages.go)
 	drive     *drive.Drive // the user's files for the phone (phone_drive.go)
 	windows   windowSet    // chats, terminals and the browser in windows of their own (popout.go)
 	remote    *remote.Set  // AI models that run elsewhere (services.go)
@@ -918,7 +919,10 @@ func (a *App) SaveSettings(s store.Settings) (store.Settings, error) {
 	if !s.PhoneCommands {
 		a.endPhoneRuns("", "")
 	}
-	if s.PhoneCommands != cur.PhoneCommands {
+	if s.NoPhonePages {
+		a.pages.close()
+	}
+	if s.PhoneCommands != cur.PhoneCommands || s.NoPhonePages != cur.NoPhonePages {
 		a.phoneRefresh()
 	}
 	a.emit("settings", s)

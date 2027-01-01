@@ -31,6 +31,7 @@ public final class MainActivity extends Activity {
     private WebView web;
     private WebMessagePort port;
     private Voice voice;
+    private ProjectPage page; // of a project, in front of the app
     private final java.util.function.BiConsumer<String,Object> readerUpdates=this::post;
     private boolean resumed;
     private int top; // how much of the page is behind the status bar, in the page's pixels
@@ -102,6 +103,13 @@ public final class MainActivity extends Activity {
                     }
                 } catch (IOException ignored) { }
                 return new WebResourceResponse("text/plain","utf-8",null);
+            }
+
+            // Every page in the app shares one process. When a heavy page of a
+            // project uses it up, the app starts over instead of closing.
+            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                new android.os.Handler(getMainLooper()).post(MainActivity.this::recreate);
+                return true;
             }
 
             @Override public void onPageCommitVisible(WebView v, String url) { tellTop(); }
@@ -211,9 +219,14 @@ public final class MainActivity extends Activity {
             new ByteArrayInputStream(why.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
-    /** Lies the phone on its side, hides the system bars and keeps it awake. */
-    private void fullScreen(boolean on) {
-        setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+    private void closePage() {
+        if (page != null) page.close();
+        page = null;
+    }
+
+    /** Hides the system bars and keeps the phone awake, on its side if turn is set. */
+    private void fullScreen(boolean on, boolean turn) {
+        setRequestedOrientation(on && turn ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (android.os.Build.VERSION.SDK_INT >= 30) {
@@ -287,10 +300,33 @@ public final class MainActivity extends Activity {
                 getSharedPreferences("look",0).edit().putBoolean("light",q.getBoolean("light")).apply();
                 dress(); reply(id,"ok",true); return;
             case "bars": clock(q.getBoolean("light")); reply(id,"ok",true); return;
-            case "fullscreen": fullScreen(q.optBoolean("on")); reply(id,"ok",true); return;
+            case "fullscreen": fullScreen(q.optBoolean("on"),q.optBoolean("turn",true)); reply(id,"ok",true); return;
+            case "pagePlace":
+                if (page != null) page.place(q.getDouble("x"),q.getDouble("y"),q.getDouble("width"),q.getDouble("height"));
+                reply(id,"ok",true); return;
+            case "pageReload": if (page != null) page.reload(); reply(id,"ok",true); return;
+            case "pageBack": reply(id,"ok",page != null && page.back()); return;
+            case "pageClose": closePage(); reply(id,"ok",true); return;
+            case "pageOpen":
+                closePage();
+                if (desktop == null) { reply(id,"error","Pair your computer in Settings first."); return; }
+                io.execute(() -> {
+                    try {
+                        ProjectPage next = new ProjectPage(this,desktop,q.getString("id"),q.getInt("port"),readerUpdates);
+                        runOnUiThread(() -> {
+                            if (isDestroyed()) { next.close(); return; }
+                            closePage();
+                            page = next;
+                            page.show(q.optString("path","/"));
+                            reply(id,"ok",true);
+                        });
+                    } catch (Exception e) { reply(id,"error",explain(e)); }
+                });
+                return;
             case "retry": stopStream(); startStream(); reply(id,"ok",true); return;
             case "forget":
                 ReaderService.stopReading();
+                closePage();
                 stopStream(); remote = null; Drive.remote = null;
                 io.execute(() -> Drive.forget(getApplicationContext()));
                 getSharedPreferences("link",0).edit().clear().apply();
@@ -506,6 +542,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code,result,data);
+        if (code == 8) { if (page != null) page.chose(result,data); return; }
         int id = pickerId;
         if (code == 6) {
             String photo = photoId;
@@ -586,8 +623,8 @@ public final class MainActivity extends Activity {
         events = null;
         if (old != null) io.execute(old::disconnect);
     }
-    @Override protected void onResume() { super.onResume(); resumed=true; startStream(); askForTheNetwork(); }
-    @Override protected void onPause() { resumed=false; voice.finish(true); stopStream(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); resumed=true; if (page != null) page.rest(false); startStream(); askForTheNetwork(); }
+    @Override protected void onPause() { resumed=false; if (page != null) page.rest(true); voice.finish(true); stopStream(); super.onPause(); }
     // Going back closes what is open in the page first, and then the app. From
     // Android 13 on that is asked for here, and before it onBackPressed is called.
     private void goBack() { web.evaluateJavascript("window.goBack?.()", v -> {
@@ -602,7 +639,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         if (ReaderService.notifyUI==readerUpdates) ReaderService.notifyUI=null;
         if (Drive.notifyUI==readerUpdates) Drive.notifyUI=null;
-        stopStream(); voice.close(); io.shutdownNow();
+        closePage(); stopStream(); voice.close(); io.shutdownNow();
         if (port != null) port.close();
         web.destroy(); super.onDestroy();
     }

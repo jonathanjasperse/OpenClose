@@ -19,7 +19,7 @@
   .low { justify-content:center; }
   .low>section { max-width:600px; }
   .dock { position:absolute; left:84px; top:0; bottom:0; width:320px; }
-  .dock aside { width:100%; border-radius:0; border:solid var(--edge-soft); border-width:0 1px; }
+  .dock aside { width:100%; border:solid var(--edge-soft); border-width:0 1px; }
 }
 /* A phone on its side: little height, so everything under the chat is one row. */
 @media(min-width:600px) and (max-height:560px) {
