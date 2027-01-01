@@ -87,7 +87,7 @@ export function DocsSection() {
             <li>A chat can search the web up to {docs.maxSearches} times for one message. With web search on, it can also look for pictures (up to two searches, three pictures each) and show them below its answer, with the site each came from. Pictures are saved on your computer like other files.</li>
             <li>A coding reply can search the web up to eight times, unless you turn that off with Web search in the message box or under Coding above.</li>
             <li>An agent reply can take up to {docs.maxAgentSteps} steps. With a goal, the agent goes on by itself after a reply, and stops for you to have a look after twelve in a row.</li>
-            <li>A coding reply can take up to {docs.maxSteps} steps. Steps that only update its task list don't count. On the last step the tools stop working and the model is told to sum up what it did. If a tool gives the same result three times in a row, the reply stops so it doesn't go round in circles.</li>
+            <li>A coding reply keeps going until the work is done. It stops early if a tool gives the same result three times in a row, if twelve steps in a row bring nothing new, or after {docs.maxSteps} steps, so a confused model can't run forever. Then the tools stop working and the model is told to sum up what it did. You can stop a reply yourself at any time.</li>
             <li>In coding mode, <b>Read only</b> gives the model only the tools that look. <b>Ask before changes</b> shows you each change, command and app start before it happens. <b>YOLO</b> lets it go ahead on its own. Every change to your files can be undone.</li>
             <li>Coding mode and agent mode need a model that was trained to call tools.</li>
           </ul>

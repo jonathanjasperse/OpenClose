@@ -819,6 +819,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 	// Why the reply stopped before the model was done, if it then tried to
 	// carry on anyway: "limit", "stuck", or "unread" for a call the engine
 	// couldn't read. The call is hidden and a note says how to continue.
+	var going circles
 	stuck, overran := false, ""
 	pushed, push := false, "" // said once to an agent that stopped too soon
 	planning := 0             // steps spent only on the model's task list, which don't count
@@ -1027,7 +1028,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 				actions = append(actions, action)
 				// If the model is stuck, make its next turn a final report.
 				same := func(a store.Action) bool { return a.Label == action.Label && a.Result == action.Result }
-				if n := len(actions); n >= 3 && same(actions[n-2]) && same(actions[n-3]) {
+				if n := len(actions); going.round(action) || n >= 3 && same(actions[n-2]) && same(actions[n-3]) {
 					maxRounds = round + 1
 					stuck = true
 				}

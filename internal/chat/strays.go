@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"openclose/internal/coding"
+	"openclose/internal/store"
 )
 
 // callStarts are how the models' own formats begin a tool call. The engine
@@ -160,8 +161,34 @@ func cutText(c *callCut, text string) string {
 // rather than in every system prompt.
 const attachmentNote = "[When you use these files, mention page or section numbers where it helps.]"
 
-// maxCodingSteps is how many steps a coding reply may take.
-const maxCodingSteps = 40
+// A coding reply goes on for as long as it gets somewhere: cut off halfway, it
+// can leave a project that doesn't run. maxCodingSteps is only there for a
+// model that never comes to an end, which at an online service costs money.
+const maxCodingSteps = 500
+
+// maxOldNews is how many steps in a row may bring nothing but what earlier
+// ones in the reply did, before it counts as going round in circles.
+const maxOldNews = 12
+
+// circles notices a reply that goes round in circles.
+type circles struct {
+	seen map[string]bool
+	old  int // steps in a row that were all seen before
+}
+
+// round takes note of a step and says whether the reply should stop.
+func (c *circles) round(a store.Action) bool {
+	key := a.Label + "\x00" + a.Result
+	if !c.seen[key] {
+		if c.seen == nil {
+			c.seen = map[string]bool{}
+		}
+		c.seen[key], c.old = true, 0
+		return false
+	}
+	c.old++
+	return c.old >= maxOldNews
+}
 
 // looping reports whether text the model wrote in one go has fallen into a
 // loop: the same paragraph, of a sentence or more, finished three times. A
