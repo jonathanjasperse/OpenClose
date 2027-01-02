@@ -52,6 +52,7 @@ public final class ReaderCheck extends Instrumentation {
         try (Kokoro engine = new Kokoro(getTargetContext().getAssets());
              OrtSession.RunOptions options = new OrtSession.RunOptions()) {
             PairingCheck.run(getTargetContext());
+            PageCheck.run(this);
             results.putLong("loadMs",SystemClock.elapsedRealtime()-start);
             String phrase = "Your project is ready. You can see the code in our conversation history.";
             for (long[] ids : engine.chunks("OpenClose has 27 files. " + "12345 ".repeat(80))) {

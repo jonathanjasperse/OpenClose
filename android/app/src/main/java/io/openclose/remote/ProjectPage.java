@@ -28,7 +28,7 @@ final class ProjectPage {
     private final BiConsumer<String,Object> tell;
     private final String id, secret, origin;
     private final ServerSocket door;
-    private final Set<Closeable> open = ConcurrentHashMap.newKeySet();
+    final Set<Closeable> open = ConcurrentHashMap.newKeySet();
     private final ExecutorService io = Executors.newCachedThreadPool();
     private WebView view;
     private ValueCallback<Uri[]> files; // what a page's file field waits for
@@ -242,13 +242,16 @@ final class ProjectPage {
     }
 
     void close() {
-        try { door.close(); } catch (IOException ignored) { }
-        for (Closeable c : open) end(c);
-        io.shutdown();
+        if (view != null) {
+            ((ViewGroup)view.getParent()).removeView(view);
+            view.destroy();
+            view = null;
+        }
         if (files != null) { files.onReceiveValue(null); files = null; }
-        if (view == null) return;
-        ((ViewGroup)view.getParent()).removeView(view);
-        view.destroy();
-        view = null;
+        try { door.close(); } catch (IOException ignored) { }
+        // Ending an encrypted connection sends a last word, which Android
+        // doesn't allow on the main thread.
+        io.execute(() -> { for (Closeable c : open) end(c); });
+        io.shutdown();
     }
 }

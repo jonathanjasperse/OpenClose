@@ -219,7 +219,9 @@ public final class MainActivity extends Activity {
             new ByteArrayInputStream(why.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
+    private int pagesClosed; // so that one closed while it was opening stays closed
     private void closePage() {
+        pagesClosed++;
         if (page != null) page.close();
         page = null;
     }
@@ -310,11 +312,12 @@ public final class MainActivity extends Activity {
             case "pageOpen":
                 closePage();
                 if (desktop == null) { reply(id,"error","Pair your computer in Settings first."); return; }
+                int before = pagesClosed;
                 io.execute(() -> {
                     try {
                         ProjectPage next = new ProjectPage(this,desktop,q.getString("id"),q.getInt("port"),readerUpdates);
                         runOnUiThread(() -> {
-                            if (isDestroyed()) { next.close(); return; }
+                            if (isDestroyed() || before != pagesClosed) { next.close(); return; }
                             closePage();
                             page = next;
                             page.show(q.optString("path","/"));
