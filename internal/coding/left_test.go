@@ -50,7 +50,7 @@ func TestLeftBehind(t *testing.T) {
 	for _, want := range []string{
 		"[In your copy of the project, this made dist-electron/App.exe (2 MB) and 2 more in dist-electron/; dist/index.html.",
 		"It also changed src/main.js.",
-		"until your reply ends",
+		"Your next commands and the file tools find it there.",
 		"save them with save_to_project",
 	} {
 		if !strings.Contains(got, want) {

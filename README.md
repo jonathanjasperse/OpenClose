@@ -194,7 +194,7 @@ Click **IDE** at the top to read and edit the code yourself.
 
 ### Run what it builds
 
-The AI runs and tests your project in a temporary copy, so a mistake there can't harm your files. If you use Git, the AI can look at your changes and history there too, but its commits stay in the copy. Ask it to show you, and it sends pictures into the chat. Press **Mark up** to draw on one and send it back.
+The AI runs and tests your project in a temporary copy, so a mistake there can't harm your files. The copy stays for your next message, so the AI can carry on where it stopped. If you use Git, the AI can look at your changes and history there too, but its commits stay in the copy. Ask it to show you, and it sends pictures into the chat. Press **Mark up** to draw on one and send it back.
 
 ![A picture of a website the AI worked on](docs/screenshots/webdev.PNG)
 
@@ -270,7 +270,7 @@ The AI can build your Android app and try it on an emulated phone. It opens the 
 
 The tools are a 1.6 GB download and take about 8 GB on your disk. If you have Android Studio, OpenClose uses its tools and downloads only what is missing.
 
-The phone runs out of sight and starts empty for each reply. Apps on it can use the internet. It needs about 3 GB of free memory while it runs.
+The phone runs out of sight and starts empty for each reply. Ask for a screenshot later, and the AI opens your app on it again without building it. Apps on it can use the internet. It needs about 3 GB of free memory while it runs.
 
 </details>
 

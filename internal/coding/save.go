@@ -220,7 +220,7 @@ func (s Session) toSave(paths []string) (files []handback, same []string, err er
 		info, err := croot.Lstat(filepath.FromSlash(name))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			return nil, nil, fmt.Errorf("%s isn't in your copy. Run the command that makes it, or check its name with a command that lists files", modelPath(index, rel))
+			return nil, nil, fmt.Errorf("%s isn't in your copy. Run the command that makes it, or look for it with find_files", modelPath(index, rel))
 		case err != nil:
 			return nil, nil, fmt.Errorf("%s couldn't be read from your copy", modelPath(index, rel))
 		case !info.IsDir():

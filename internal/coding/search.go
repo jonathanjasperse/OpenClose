@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -31,10 +33,14 @@ type scope struct {
 	index int
 	root  *os.Root
 	start string // slash path inside the project, "." for all of it
+	// view is set when root is the reply's copy, to visit only what the
+	// project doesn't have.
+	view *view
 }
 
 // scopes opens the places a find or search covers: the given path, or every
-// active project when there is none. Close them with closeAll.
+// active project when there is none, and after them the copies of those
+// projects. Close them with closeAll.
 func (s Session) scopes(path string) ([]scope, error) {
 	if path == "" {
 		var out []scope
@@ -44,11 +50,16 @@ func (s Session) scopes(path string) ([]scope, error) {
 				continue
 			}
 			if root, err := os.OpenRoot(dir); err == nil {
-				out = append(out, scope{i + 1, root, "."})
+				out = append(out, scope{index: i + 1, root: root, start: "."})
 			}
 		}
 		if len(out) == 0 {
 			return nil, missing
+		}
+		for _, sc := range out {
+			if v := s.view(sc.index); v != nil {
+				out = append(out, scope{sc.index, v.copy, ".", v})
+			}
 		}
 		return out, nil
 	}
@@ -60,16 +71,32 @@ func (s Session) scopes(path string) ([]scope, error) {
 	if err != nil {
 		return nil, missing
 	}
-	if _, err := root.Lstat(filepath.FromSlash(rel)); err != nil {
+	var out []scope
+	if _, err := root.Lstat(filepath.FromSlash(rel)); err == nil {
+		out = append(out, scope{index: index, root: root, start: rel})
+	} else {
 		root.Close()
+	}
+	if v := s.view(index); v != nil {
+		if _, err := v.copy.Lstat(filepath.FromSlash(rel)); err == nil && (len(out) > 0 || v.made(rel)) {
+			out = append(out, scope{index, v.copy, rel, v})
+		} else {
+			v.close()
+		}
+	}
+	if len(out) == 0 {
 		return nil, fmt.Errorf("there is nothing at %s. Use find_files or list_files to see what is there", path)
 	}
-	return []scope{{index, root, rel}}, nil
+	return out, nil
 }
 
 func closeAll(ss []scope) {
 	for _, s := range ss {
-		s.root.Close()
+		if s.view != nil {
+			s.view.close()
+		} else {
+			s.root.Close()
+		}
 	}
 }
 
@@ -118,6 +145,13 @@ func walk(ctx context.Context, sc scope, visit func(rel string, e fs.DirEntry) e
 			if !e.IsDir() && noisyFile(e.Name()) {
 				return nil
 			}
+			if sc.view != nil && e.IsDir() && sc.view.noise(p) {
+				return fs.SkipDir
+			}
+		}
+		// A folder that is in the project too can hold something made.
+		if sc.view != nil && !sc.view.made(p) {
+			return nil
 		}
 		return visit(p, e)
 	})
@@ -162,37 +196,55 @@ func about(root *os.Root, rel string, size int64) string {
 }
 
 // listFolder lists one folder: subfolders first, then files with their sizes.
-func listFolder(root *os.Root, index int, rel string, budget int) (string, error) {
+// What only the reply's copy has is marked. v is nil when there is no copy.
+func listFolder(root *os.Root, v *view, index int, rel string, budget int) (string, error) {
+	type file struct {
+		name string
+		size int64
+		from *os.Root
+		mark string
+	}
+	var dirs, files []file
+	add := func(from *os.Root, items []fs.DirEntry, mark string) {
+		for _, e := range items {
+			if excluded(e.Name()) || e.Type()&fs.ModeSymlink != 0 {
+				continue
+			}
+			if mark != "" && (toolFolders[strings.ToLower(e.Name())] || !v.made(path.Join(rel, e.Name()))) {
+				continue
+			}
+			if e.IsDir() {
+				dirs = append(dirs, file{name: e.Name(), mark: mark})
+			} else if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
+				files = append(files, file{e.Name(), info.Size(), from, mark})
+			}
+		}
+	}
 	items, err := fs.ReadDir(root.FS(), rel)
-	if err != nil {
-		if info, e := root.Lstat(filepath.FromSlash(rel)); e == nil && !info.IsDir() {
+	add(root, items, "")
+	known := len(dirs) + len(files)
+	if v != nil {
+		made, _ := fs.ReadDir(v.copy.FS(), rel)
+		add(v.copy, made, madeMark)
+	}
+	fromCopy := len(dirs)+len(files) > known
+	if err != nil && !fromCopy {
+		if info, e := root.Lstat(filepath.FromSlash(rel)); e == nil && !info.IsDir() || v.made(rel) {
 			return "", errors.New("that is a file. Use read_file to read it")
 		}
 		return "", errors.New("there is no folder at that path. Use find_files to look for it")
 	}
-	type file struct {
-		name string
-		size int64
-	}
-	var dirs []string
-	var files []file
-	for _, e := range items {
-		if excluded(e.Name()) || e.Type()&fs.ModeSymlink != 0 {
-			continue
-		}
-		if e.IsDir() {
-			dirs = append(dirs, e.Name()+"/")
-			continue
-		}
-		if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
-			files = append(files, file{e.Name(), info.Size()})
-		}
-	}
+	byName := func(a, b file) int { return strings.Compare(a.name, b.name) }
+	slices.SortStableFunc(dirs, byName)
+	slices.SortStableFunc(files, byName)
 	where := modelPath(index, rel)
 	if len(dirs)+len(files) == 0 {
 		return where + " is empty.", nil
 	}
 	var b strings.Builder
+	if fromCopy {
+		b.WriteString(madeNote + "\n")
+	}
 	fmt.Fprintf(&b, "%s holds %s and %s:\n", where, count(len(dirs), "folder", "folders"), count(len(files), "file", "files"))
 	full := func(line string) bool {
 		if b.Len()+len(line) > budget-100 {
@@ -203,13 +255,21 @@ func listFolder(root *os.Root, index int, rel string, budget int) (string, error
 		return false
 	}
 	for _, d := range dirs {
-		if full(d) {
+		line := d.name + "/"
+		if d.mark != "" {
+			line += " (" + d.mark + ")"
+		}
+		if full(line) {
 			return b.String(), nil
 		}
 	}
 	for _, f := range files {
 		// Lines are counted only for the files shown.
-		if full(fmt.Sprintf("%s (%s)", f.name, about(root, filepath.ToSlash(filepath.Join(rel, f.name)), f.size))) {
+		what := about(f.from, path.Join(rel, f.name), f.size)
+		if f.mark != "" {
+			what += ", " + f.mark
+		}
+		if full(fmt.Sprintf("%s (%s)", f.name, what)) {
 			break
 		}
 	}
@@ -338,7 +398,7 @@ func (s Session) find(ctx context.Context, a arguments) (string, error) {
 	}
 	defer closeAll(scs)
 	var found []string
-	total := 0
+	total, note := 0, ""
 	for _, sc := range scs {
 		err := walk(ctx, sc, func(rel string, e fs.DirEntry) error {
 			if rel == "." || !pats.match(rel, e.Name()) {
@@ -348,10 +408,14 @@ func (s Session) find(ctx context.Context, a arguments) (string, error) {
 			if len(found) >= maxFound {
 				return nil
 			}
+			folder, file := "", ""
+			if sc.view != nil {
+				folder, file, note = " ("+madeMark+")", ", "+madeMark, madeNote
+			}
 			if e.IsDir() {
-				found = append(found, modelPath(sc.index, rel)+"/")
+				found = append(found, modelPath(sc.index, rel)+"/"+folder)
 			} else if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
-				found = append(found, fmt.Sprintf("%s (%s)", modelPath(sc.index, rel), about(sc.root, rel, info.Size())))
+				found = append(found, fmt.Sprintf("%s (%s%s)", modelPath(sc.index, rel), about(sc.root, rel, info.Size()), file))
 			}
 			return nil
 		})
@@ -369,7 +433,7 @@ func (s Session) find(ctx context.Context, a arguments) (string, error) {
 	if total > len(found) {
 		head = fmt.Sprintf("%d matches; the first %d are shown. Use path or a longer pattern to narrow it:", total, len(found))
 	}
-	return head + "\n" + strings.Join(found, "\n"), nil
+	return noted(note, head+"\n"+strings.Join(found, "\n"), nil)
 }
 
 // matcher decides whether a line matches a search.
@@ -571,8 +635,19 @@ func (s Session) search(ctx context.Context, a arguments) (string, error) {
 	defer closeAll(scs)
 	res := found{longer: map[string]int{}}
 	var near []nearLine
-	kept, searched, scanned, limited := 0, 0, 0, false
+	kept, searched, scanned, limited, note := 0, 0, 0, false, ""
 	for _, sc := range scs {
+		// What commands made often says the same again, such as JavaScript
+		// compiled from TypeScript, so it counts when nothing else does.
+		if sc.view != nil && res.total > 0 && note == "" {
+			break
+		}
+		named := func(rel string) string {
+			if sc.view != nil {
+				return modelPath(sc.index, rel) + " (" + madeMark + ")"
+			}
+			return modelPath(sc.index, rel)
+		}
 		err := walk(ctx, sc, func(rel string, e fs.DirEntry) error {
 			if e.IsDir() || len(include) > 0 && rel != sc.start && !include.match(rel, e.Name()) {
 				return nil
@@ -601,12 +676,15 @@ func (s Session) search(ctx context.Context, a arguments) (string, error) {
 					}
 				} else if res.total == 0 && len(near) < 5000 {
 					if score := m.loose(line); score > 0 {
-						near = append(near, nearLine{modelPath(sc.index, rel), i + 1, line, score})
+						near = append(near, nearLine{named(rel), i + 1, line, score})
 					}
 				}
 			}
 			if len(hits) > 0 {
-				f := fileHits{path: modelPath(sc.index, rel), hits: hits, whole: whole, lines: len(lines)}
+				f := fileHits{path: named(rel), hits: hits, whole: whole, lines: len(lines)}
+				if sc.view != nil {
+					note = madeNote
+				}
 				// Keep only what may be shown, not the whole file: which
 				// matches are shown is decided once every file is searched.
 				keep := func(list []int) int {
@@ -652,7 +730,7 @@ func (s Session) search(ctx context.Context, a arguments) (string, error) {
 	if limited {
 		b.WriteString("\n(The search stopped after reading 64 MB. Use path or include to narrow it.)")
 	}
-	return b.String(), nil
+	return noted(note, b.String(), nil)
 }
 
 // writeHits shows matching lines grouped by file. When there are only a few,

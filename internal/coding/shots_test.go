@@ -108,6 +108,10 @@ func TestScreenshotsAreSentToTheUser(t *testing.T) {
 	if out, _, _, _ := call(map[string]any{}); l.TakeShot() != "" || !strings.Contains(out, "don't say what it shows") {
 		t.Errorf("without vision: %s", out)
 	}
+	// Without an app to open on it again, a closed emulator is explained.
+	if out, _, _, _ := call(map[string]any{"window": "emulator"}); !strings.Contains(out, "Call run_in_emulator first") {
+		t.Errorf("a closed emulator: %s", out)
+	}
 	s.SendShot = nil
 	for _, tl := range s.Tools() {
 		if tl.Function.Name == "send_screenshot" {

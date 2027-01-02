@@ -123,7 +123,24 @@ func (s Session) readOne(p string, start, end, budget int) (string, error) {
 		return "", missing
 	}
 	defer root.Close()
-	return s.readKnown(root, index, rel, start, end, budget)
+	v := s.view(index)
+	defer v.close()
+	return s.readEither(root, v, index, rel, start, end, budget)
+}
+
+// readEither reads a file of the project, or one that only its copy has. v is
+// nil when there is no copy.
+func (s Session) readEither(root *os.Root, v *view, index int, rel string, start, end, budget int) (string, error) {
+	if v.made(rel) {
+		out, err := readRange(v.copy, index, rel, start, end, budget-len(madeNote))
+		return noted(madeNote, out, err)
+	}
+	note := ""
+	if v.changed(rel) {
+		note = changedNote
+	}
+	out, err := s.readKnown(root, index, rel, start, end, budget-len(note))
+	return noted(note, out, err)
 }
 
 // readKnown is readRange that remembers what the file held, so that the AI

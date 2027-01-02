@@ -103,7 +103,7 @@ export function DocsSection() {
         </Doc>
 
         <Doc title="Coding tools" note={`The ${docs.codingTools.length} tools a model can use in coding mode, and when it gets each one.`}>
-          <p>Commands, apps and the browser always work on a temporary copy of the project, kept away from the rest of your computer. You can watch what the AI runs as it happens in AI terminal, in the panel beside the chat. Your project changes only through the file tools, and through save_to_project, which copies files from that copy into it. If the project is kept in Git, commands can read its history there, old versions of files included, but commits the AI makes stay in the copy. Which tools the model gets depends on the mode, on the switches under Coding above, and on what this computer has.</p>
+          <p>Commands, apps and the browser always work on a temporary copy of the project, kept away from the rest of your computer. You can watch what the AI runs as it happens in AI terminal, in the panel beside the chat. Your project changes only through the file tools, and through save_to_project, which copies files from that copy into it. If the project is kept in Git, commands can read its history there, old versions of files included, but commits the AI makes stay in the copy. The copy is kept for your next message in the chat. Which tools the model gets depends on the mode, on the switches under Coding above, and on what this computer has.</p>
           <Tools tools={docs.codingTools} />
         </Doc>
 

@@ -63,6 +63,13 @@ func stamps(dir string) map[string]fileStamp {
 	return out
 }
 
+// leftStart begins what leftBehind says.
+const leftStart = "[In your copy of the project,"
+
+// LeftInCopy says whether a tool's result told the model of files that are
+// only in its copy.
+func LeftInCopy(result string) bool { return strings.Contains(result, leftStart) }
+
 // leftBehind says what a run made or changed in its copy, work, that the
 // project doesn't have, or "" if there is nothing. before is stamps(work)
 // from before the run.
@@ -85,7 +92,7 @@ func leftBehind(work, project string, before map[string]fileStamp) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("[In your copy of the project,")
+	b.WriteString(leftStart)
 	if len(made) > 0 {
 		b.WriteString(" this made " + describeMade(made, after) + ".")
 		if len(changed) > 0 {
@@ -97,8 +104,8 @@ func leftBehind(work, project string, before map[string]fileStamp) string {
 	if len(changed) > 0 {
 		b.WriteString(" changed " + someOf(changed, 5) + ".")
 	}
-	b.WriteString(" Your next commands find it there until your reply ends. The user's project doesn't have it:" +
-		" if they need these files, save them with save_to_project.]")
+	b.WriteString(" Your next commands and the file tools find it there. The user's project doesn't have it:" +
+		" if they need these files, or it can't be built or run without them, save them with save_to_project.]")
 	return b.String()
 }
 

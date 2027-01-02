@@ -121,13 +121,18 @@ func (s Session) pickFiles(br *browser, asked []string) (paths, names []string, 
 }
 
 func (s Session) pickFile(br *browser, asked string) (string, string, error) {
-	dir, rel, _, err := s.resolve(asked)
+	dir, rel, index, err := s.resolve(asked)
 	if err == nil && rel != "." {
 		root, rerr := os.OpenRoot(dir)
 		if rerr != nil {
 			return "", "", missing
 		}
 		defer root.Close()
+		v := s.view(index)
+		defer v.close()
+		if v.made(rel) {
+			root = v.copy
+		}
 		if info, lerr := root.Lstat(filepath.FromSlash(rel)); lerr == nil {
 			switch {
 			case info.IsDir():

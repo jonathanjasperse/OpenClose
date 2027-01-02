@@ -371,7 +371,7 @@ func gitNote(command string, passed bool, before, after string) string {
 	case !passed && gitOnline.MatchString(command):
 		return "[Your copy isn't connected to the place the user's repository is kept online, so push, pull and fetch can't work here. Nothing is wrong with the user's access. Give them the command to run instead.]"
 	case before != "" && before != after:
-		return "[This changed Git only in your copy, which is deleted when your reply ends. The user's repository has no new commit, branch or other change from it. If they want that, give them the commands to run.]"
+		return "[This changed Git only in your copy. The user's repository has no new commit, branch or other change from it. If they want that, give them the commands to run.]"
 	}
 	return ""
 }

@@ -73,3 +73,15 @@ func TestTheModelKnowsWhichWebAppsRun(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// The model is told when the files its earlier commands left in the copy are
+// gone, and only then.
+func TestTheModelKnowsWhenItsCopyIsGone(t *testing.T) {
+	was := []store.Message{{Role: "assistant", Actions: []store.Action{{Tool: "run_command", Result: "Passed (exit code 0) in 1 s.\n[In your copy of the project, this made game.js."}}}}
+	if got := copyNote(was, false); !strings.Contains(got, "is gone") {
+		t.Error(got)
+	}
+	if got := copyNote(was, true) + copyNote(nil, false) + copyNote([]store.Message{{Actions: []store.Action{{Tool: "run_command", Result: "Passed"}}}}, false); got != "" {
+		t.Error(got)
+	}
+}

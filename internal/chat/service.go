@@ -188,7 +188,7 @@ func (s *Service) StopApp(address string) bool {
 	return false
 }
 
-// StopProjectApps stops the web apps kept from a project.
+// StopProjectApps stops the web apps kept from a project and deletes its copies.
 func (s *Service) StopProjectApps(project string) {
 	for _, live := range s.allLives() {
 		live.StopProject(project)
@@ -636,6 +636,7 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		if chat.Coding {
 			b.WriteString(taskNote(chat.Messages[:userIdx]))
 			b.WriteString(appNote(chat.Messages[:userIdx], s.live(chatID).Running()))
+			b.WriteString(copyNote(chat.Messages[:userIdx], s.live(chatID).HasCopy()))
 		}
 		if chat.Agent && !user.Auto {
 			b.WriteString(s.contactNote(user.Content))
@@ -740,7 +741,8 @@ func (s *Service) run(ctx context.Context, chatID, userID, asstID string, req Se
 		}
 	}
 	// Apps the AI starts, and the browser it looks at them with, last until
-	// this reply ends. Web apps stay up after it, for the user.
+	// this reply ends. Web apps stay up after it, for the user, and the copies
+	// its commands ran in wait for the next reply.
 	live := s.wake(chatID)
 	live.Libraries = !settings.NoWebLibraries
 	if chat.Coding {

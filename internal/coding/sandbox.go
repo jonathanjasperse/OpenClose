@@ -1,7 +1,7 @@
 package coding
 
 // Commands the AI runs, and apps it starts, run on this computer in a copy of
-// the project made for the reply (see copies.go), never in the folder itself. Each
+// the project made for the chat (see copies.go), never in the folder itself. Each
 // platform's sandbox file keeps them from changing anything outside that copy
 // and a cache folder: a low-integrity process in a job on Windows, a sandbox
 // profile on macOS and bubblewrap on Linux. Their tools are set not to
@@ -36,8 +36,8 @@ import (
 // more, up to longestCommand, for a big build or a first download.
 const commandLimit, longestCommand = 3 * time.Minute, 30 * time.Minute
 
-// runsDir holds the copies, which are deleted when their reply ends, and the
-// caches that tools keep between runs.
+// runsDir holds the copies, which are deleted when OpenClose closes at the
+// latest, and the caches that tools keep between runs.
 func runsDir() string { return paths.RunsDir() }
 
 // box is one copy of a project, with a home and temporary folder of its own.
@@ -55,6 +55,12 @@ type box struct {
 	have   map[string]fileStamp
 	synced time.Time
 	git    string // the state of the project's repository that its .git is from
+	// packages is what packagesIn said when the copy was made. rested says
+	// that a reply ended since something last ran in it, unwanted that it goes
+	// as soon as the app in it has stopped, and remade that it took the place
+	// of an earlier one, which the AI hasn't been told yet.
+	packages                 []string
+	rested, unwanted, remade bool
 }
 
 var sweep sync.Once
@@ -80,9 +86,12 @@ func newBox(project string, packages bool) (*box, error) {
 			return nil, errors.New("could not prepare a copy of the project. The computer may be out of space")
 		}
 	}
-	if err := copyProject(project, b.work, &b.links, func(rel string, info fs.FileInfo) { b.have[rel] = stampOf(info) }); err != nil {
+	if err := copyProject(project, b.work, &b.links, &b.packages, func(rel string, info fs.FileInfo) { b.have[rel] = stampOf(info) }); err != nil {
 		b.remove()
-		return nil, errCopy
+		if errors.Is(err, errTooBig) {
+			return nil, errCopy
+		}
+		return nil, errors.New("could not copy the project to run it. The computer may be out of space, or another program may be using one of its files")
 	}
 	b.giveGit(project)
 	// Only now, with the copy complete, may sandboxed programs change it, so
@@ -177,8 +186,9 @@ func cacheDir() string {
 // copyProject copies a project for a run. Dependency folders such as
 // node_modules are linked rather than copied: they are often huge, and the
 // sandbox only lets the run read them.
-func copyProject(source, dst string, links *[]string, copied func(rel string, info fs.FileInfo)) error {
+func copyProject(source, dst string, links, packages *[]string, copied func(rel string, info fs.FileInfo)) error {
 	return snapshotWith(source, dst, func(rel string) {
+		*packages = append(*packages, packageNames(source, rel)...)
 		real := filepath.Join(source, filepath.FromSlash(rel))
 		into := filepath.Join(dst, filepath.FromSlash(rel))
 		if sandboxCanWrite(real) {
@@ -216,8 +226,7 @@ func linkModules(real, into string, links *[]string) {
 	}
 	for _, e := range entries {
 		name := e.Name()
-		switch strings.ToLower(name) {
-		case ".cache", ".vite", ".vite-temp", ".tmp":
+		if moduleCache(name) {
 			continue // caches start empty
 		}
 		from, to := filepath.Join(real, name), filepath.Join(into, name)
@@ -239,6 +248,15 @@ func linkModules(real, into string, links *[]string) {
 			_ = copyFile(from, to)
 		}
 	}
+}
+
+// moduleCache says whether something in node_modules is a tool's cache.
+func moduleCache(name string) bool {
+	switch strings.ToLower(name) {
+	case ".cache", ".vite", ".vite-temp", ".tmp":
+		return true
+	}
+	return false
 }
 
 func copyFile(from, to string) error {
@@ -366,6 +384,10 @@ func runHere(ctx context.Context, live *Live, project, dir, sub, command string,
 	}
 	if git := gitNote(command, passed, refs, gitRefs(b.work)); git != "" {
 		note = strings.TrimPrefix(note+"\n"+git, "\n")
+	}
+	if b.remade {
+		b.remade = false
+		note = strings.TrimPrefix(note+"\n[The user installed other packages, so this ran in a new copy of the project, without what your earlier commands made.]", "\n")
 	}
 	if note != "" {
 		head, rest, _ := strings.Cut(text, "\n")

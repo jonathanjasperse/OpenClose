@@ -631,16 +631,36 @@ func (s Session) runInEmulator(ctx context.Context, dir, sub string, index int, 
 	if err != nil {
 		return "", err
 	}
-	e, first, err := s.Live.startPhone(ctx)
+	said, opened, err := s.openOnPhone(ctx, index, phoneApp{project, place, apk.rel}, name, s.budget()-report.Len())
 	if err != nil {
 		return "", err
 	}
+	report.WriteString(said)
+	if opened {
+		report.WriteString("\nIt stays open until your reply ends: try it with use_emulator, and look at its log with look_at_emulator.")
+	}
+	return report.String(), nil
+}
+
+// phoneApp is an app that was opened on the emulator: the project it is from,
+// and the folder its APK is in, which is the project's or that of its copy.
+type phoneApp struct{ project, place, rel string }
+
+// openOnPhone installs an app on the emulator, starting that if it isn't
+// running, and opens it. It tells the model how that went and what is on the
+// screen, and says whether the app opened. name is the app's package.
+func (s Session) openOnPhone(ctx context.Context, index int, app phoneApp, name string, budget int) (string, bool, error) {
+	e, first, err := s.Live.startPhone(ctx)
+	if err != nil {
+		return "", false, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	var report strings.Builder
 	if first {
 		report.WriteString("The emulator was set up for the first time, which it needs only once.\n")
 	}
-	file := filepath.Join(place, filepath.FromSlash(apk.rel))
+	file := filepath.Join(app.place, filepath.FromSlash(app.rel))
 	install := func() (string, error) {
 		out, err := e.adb(ctx, 4*time.Minute, "install", "-r", "-t", "-d", file)
 		if err == nil && !strings.Contains(string(out), "Success") {
@@ -654,27 +674,64 @@ func (s Session) runInEmulator(ctx context.Context, dir, sub string, index int, 
 		_, err = install()
 	}
 	if ctx.Err() != nil {
-		return "", ctx.Err()
+		return "", false, ctx.Err()
 	}
 	if err != nil {
-		return report.String() + "The emulator couldn't install " + modelPath(index, apk.rel) + ". " + installTrouble(err.Error(), e.tools.API), nil
+		return report.String() + "The emulator couldn't install " + modelPath(index, app.rel) + ". " + installTrouble(err.Error(), e.tools.API), false, nil
 	}
 	e.pkg, e.items = name, nil
 	_, _ = e.shell(ctx, "logcat -b crash -c; logcat -c")
 	opened, err := e.open(ctx)
 	if err != nil {
-		return report.String() + "Installed " + name + ", but it couldn't be opened: " + err.Error(), nil
+		return report.String() + "Installed " + name + ", but it couldn't be opened: " + err.Error(), false, nil
 	}
-	fmt.Fprintf(&report, "Installed %s (%s) on an Android %s phone and opened %s.\n", modelPath(index, apk.rel), name, androidName(e.tools.API), opened)
+	s.Live.mu.Lock()
+	s.Live.phoneApp = &app
+	s.Live.mu.Unlock()
+	fmt.Fprintf(&report, "Installed %s (%s) on an Android %s phone and opened %s.\n", modelPath(index, app.rel), name, androidName(e.tools.API), opened)
 	time.Sleep(time.Second)
-	view, err := s.phoneScreen(ctx, e, "", s.budget()-report.Len())
+	view, err := s.phoneScreen(ctx, e, "", budget-report.Len())
+	if err != nil {
+		return "", false, err
+	}
+	report.WriteString(view)
+	return report.String(), true, nil
+}
+
+// reopen starts the emulator again with the app that was open on it last, for
+// a picture of it, and tells the model what is on the screen. The emulator
+// closes with each reply, but what was built is still in the copy.
+func (s Session) reopen(ctx context.Context) (string, error) {
+	s.Live.mu.Lock()
+	app := s.Live.phoneApp
+	s.Live.mu.Unlock()
+	if app == nil || !s.androidTools() || !slices.Contains(s.Folders, app.project) {
+		return "", errPhoneOff
+	}
+	root, err := os.OpenRoot(app.place)
+	if err != nil {
+		return "", errPhoneOff
+	}
+	defer root.Close()
+	name, err := packageIn(root, app.rel)
+	if err != nil {
+		return "", errPhoneOff
+	}
+	index := slices.Index(s.Folders, app.project) + 1
+	if !s.allowed(ctx, "Run this app in the Android emulator?", "Open "+s.shown(index, app.rel)+" again on an Android emulator, out of sight, to send you a picture of it. It can use the internet there.", nil) {
+		return "", errors.New("declined. Don't run it again unless the user asks")
+	}
+	said, opened, err := s.openOnPhone(ctx, index, *app, name, s.budget()-1000)
+	if err == nil && !opened {
+		err = errors.New(said)
+	}
 	if err != nil {
 		return "", err
 	}
-	report.WriteString(view)
-	report.WriteString("\nIt stays open until your reply ends: try it with use_emulator, and look at its log with look_at_emulator.")
-	return report.String(), nil
+	return "The emulator had closed, so this is the app as it was last built, just started. If its code changed since, build it again with run_in_emulator and send another.\n" + said, nil
 }
+
+var errPhoneOff = errors.New("the emulator isn't running, as it closes when each reply ends. Call run_in_emulator first: it starts it and opens the app. Give build only if the app has to be built again")
 
 // androidName is the version people know an API level by: 37 is Android 17.
 func androidName(api int) string {
@@ -738,7 +795,7 @@ func (s Session) phone() (*emulator, error) {
 	e := s.Live.emulator
 	s.Live.mu.Unlock()
 	if e == nil || e.proc.exited() {
-		return nil, errors.New("the emulator isn't running, as it closes when each reply ends. Call run_in_emulator first: it starts it and opens the app")
+		return nil, errPhoneOff
 	}
 	return e, nil
 }
@@ -1085,7 +1142,7 @@ func (l *Live) phoneShot(ctx context.Context) (picture, string, error) {
 	e := l.emulator
 	l.mu.Unlock()
 	if e == nil || e.proc.exited() {
-		return picture{}, "", errors.New("the emulator isn't running. Call run_in_emulator first: it starts it and opens the app")
+		return picture{}, "", errPhoneOff
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -1104,4 +1161,11 @@ func (l *Live) hasPhone() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.emulator != nil && !l.emulator.proc.exited()
+}
+
+// hadPhone says whether an app on the emulator is the last thing that ran.
+func (l *Live) hadPhone() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.phoneApp != nil && len(l.apps) == 0
 }

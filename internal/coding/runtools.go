@@ -102,17 +102,13 @@ func (s Session) sendShot(ctx context.Context, a arguments) (*store.Shot, string
 	if !s.canStart() || (browserPath() == "" && !desktopApps()) || s.SendShot == nil {
 		return nil, "", errors.New("screenshots can't be sent in this chat")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
 	switch which := strings.ToLower(a.Window); {
 	case strings.Contains(which, "emulator"), which == "phone", which == "android",
-		which == "" && a.URL == "" && !s.Live.hasPage() && s.Live.hasPhone():
-		pic, about, err := s.Live.phoneShot(ctx)
-		if err != nil {
-			return nil, "", err
-		}
-		return s.deliver(pic, about+".")
+		which == "" && a.URL == "" && !s.Live.hasPage() && (s.Live.hasPhone() || s.Live.hadPhone()):
+		return s.sendPhone(ctx)
 	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
 	// A window, when one is asked for, or when there is no page to show.
 	if a.Window != "" || browserPath() == "" || (a.URL == "" && !s.Live.hasPage() && s.Live.anyWindow()) {
 		pic, about, err := s.Live.windowShot(a.Window)
@@ -137,6 +133,29 @@ func (s Session) sendShot(ctx context.Context, a arguments) (*store.Shot, string
 		return nil, "", err
 	}
 	return s.deliver(pic, "the "+about)
+}
+
+// sendPhone is sendShot for the emulator. If that closed with an earlier reply,
+// it opens the app on it again, which can take longer than a picture does.
+func (s Session) sendPhone(ctx context.Context) (*store.Shot, string, error) {
+	again := ""
+	if !s.Live.hasPhone() {
+		var err error
+		if again, err = s.reopen(ctx); err != nil {
+			return nil, "", err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	pic, about, err := s.Live.phoneShot(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	shot, out, err := s.deliver(pic, about+".")
+	if err == nil && again != "" {
+		out += "\n" + again
+	}
+	return shot, out, err
 }
 
 // deliver saves a screenshot for the user and words the result for the model.

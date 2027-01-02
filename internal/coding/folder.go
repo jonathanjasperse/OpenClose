@@ -183,6 +183,8 @@ func gradleOutput(root *os.Root, rel, name string) bool {
 	return false
 }
 
+var errTooBig = errors.New("the project is too big to copy")
+
 // walkProject visits each folder and file that a copy of the project holds:
 // not what the AI may not see, links, special files, files over 8 MB
 // or what Gradle made.
@@ -220,14 +222,14 @@ func walkProject(source string, deps func(rel string), visit func(root *os.Root,
 		}
 		count++
 		if count > 30000 {
-			return errors.New("too many files")
+			return errTooBig
 		}
 		if !entry.IsDir() {
 			if !info.Mode().IsRegular() || info.Size() > 8<<20 {
 				return nil
 			}
 			if bytes += info.Size(); bytes > 512<<20 {
-				return errors.New("too large")
+				return errTooBig
 			}
 		}
 		return visit(root, path, info)

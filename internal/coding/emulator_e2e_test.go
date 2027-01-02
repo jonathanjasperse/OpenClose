@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"openclose/internal/store"
 )
 
 // notesApp is a small app with what tests need: a field, a button, a switch, a
@@ -119,12 +121,6 @@ func TestE2EEmulator(t *testing.T) {
 
 	// The next reply gets a clean phone, in seconds.
 	s.Live.Rest()
-	if left, _ := filepath.Glob(filepath.Join(runsDir(), "run-*")); len(left) > 0 {
-		time.Sleep(6 * time.Second)
-		if left, _ = filepath.Glob(filepath.Join(runsDir(), "run-*")); len(left) > 0 {
-			t.Error("left behind:", left)
-		}
-	}
 	step("look_at_emulator", `{}`, "isn't running")
 	s.Live.Wake()
 	started := time.Now()
@@ -135,5 +131,43 @@ func TestE2EEmulator(t *testing.T) {
 	t.Log("started again in", time.Since(started).Round(100*time.Millisecond))
 	if out, err := e.shell(t.Context(), "pm list packages com.example"); err != nil || strings.TrimSpace(out) != "" {
 		t.Error("the phone isn't clean:", out, err)
+	}
+
+	// A later reply can send a picture of the app without building it again,
+	// once the user allows it in Ask mode.
+	s.Live.Rest()
+	s.Live.Wake()
+	sent, asked := 0, 0
+	s.SendShot = func(data []byte, mime, caption string) (string, error) {
+		sent++
+		if to := os.Getenv("OPENCLOSE_TEST_SHOT"); to != "" {
+			_ = os.WriteFile(to+".again.png", data, 0o644)
+		}
+		return "file", nil
+	}
+	allow := false
+	s.Permission, s.Approve = "ask", func(label, detail string, change *store.Change) bool { asked++; return allow }
+	step("send_screenshot", `{}`, "declined")
+	if s.Live.hasPhone() || sent != 0 {
+		t.Error("the phone was started without the user's yes")
+	}
+	allow = true
+	step("send_screenshot", `{}`, "The emulator had closed", "Nobody yet")
+	step("send_screenshot", `{"window":"emulator"}`)
+	if sent != 2 || asked != 2 {
+		t.Error("pictures sent and questions asked:", sent, asked)
+	}
+
+	// Once the chat is deleted, nothing of it is left.
+	s.Live.Rest()
+	s.Live.End()
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(time.Second) {
+		left, _ := filepath.Glob(filepath.Join(runsDir(), "run-*"))
+		if len(left) == 0 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("left behind:", left)
+		}
 	}
 }

@@ -2,8 +2,9 @@ package coding
 
 // Live is what lasts while one reply is written: the copies of projects that
 // commands run in, apps the AI started with start_app from them, and the
-// browser it looks at them with. When the reply ends they are stopped and the
-// copies deleted, except for web apps, which stay up for the user (keep.go).
+// browser it looks at them with. When the reply ends they are stopped, except
+// for web apps, which stay up for the user, and the copies wait for the chat's
+// next reply (keep.go).
 
 import (
 	"context"
@@ -48,6 +49,9 @@ type Live struct {
 	adbBox   *box
 	adbPort  int
 	emulator *emulator
+	// phoneApp is the app opened on the emulator last. It outlasts the
+	// emulator, so that a later reply can send a picture of it.
+	phoneApp *phoneApp
 
 	// Libraries lets pages load code libraries from libraryHosts. Set it
 	// before the first page is opened.
@@ -106,10 +110,12 @@ func (l *Live) Close() {
 		return
 	}
 	l.wait()
+	l.setIdle(false)
 	l.mu.Lock()
 	copies, apps, br, rp, d := l.copies, l.apps, l.browser, l.reaper, l.desk
 	closePhone := l.letGoPhone()
 	l.copies, l.apps, l.browser, l.last, l.reaper, l.desk, l.closed = map[string]*box{}, map[string]*app{}, nil, nil, nil, nil, true
+	l.phoneApp = nil
 	l.mu.Unlock()
 	if br != nil {
 		br.close()
@@ -225,7 +231,7 @@ func (l *Live) start(ctx context.Context, project, dir, sub, command string, bud
 		l.mu.Unlock()
 		missing := "If something it needs isn't installed, tell the user what to install: nothing can be installed from here."
 		if packages {
-			missing = "If a package it needs is missing, install it first, e.g. with run_command npm install, and start it again: what commands install stays in your copy until your reply ends. If a program must be installed on the computer itself, tell the user."
+			missing = "If a package it needs is missing, install it first, e.g. with run_command npm install, and start it again: what commands install stays in your copy. If a program must be installed on the computer itself, tell the user."
 		}
 		missing += portTaken(text)
 		text += refusedNote(b)

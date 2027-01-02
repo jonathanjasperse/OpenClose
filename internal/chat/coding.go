@@ -183,6 +183,23 @@ func appNote(earlier []store.Message, running []coding.Running) string {
 	return ""
 }
 
+// copyNote tells the model that the copy its earlier commands left files in is
+// gone, when it is: OpenClose was closed since, or other chats needed the room.
+// Their results, which it still sees, say that the files are there.
+func copyNote(earlier []store.Message, kept bool) string {
+	if kept {
+		return ""
+	}
+	for i := len(earlier) - 1; i >= 0; i-- {
+		for _, a := range earlier[i].Actions {
+			if coding.LeftInCopy(a.Result) {
+				return "\n\n(Note from the app: the copy of the project that your earlier commands ran in is gone, with the files that only it had. Your next command starts with a new one, so build or install again what you need there.)"
+			}
+		}
+	}
+	return ""
+}
+
 // onlyTasks says whether a step only updated the model's task list.
 func onlyTasks(calls []llama.ToolCall) bool {
 	for _, c := range calls {

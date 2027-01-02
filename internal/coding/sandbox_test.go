@@ -22,17 +22,20 @@ func needSandbox(t *testing.T) {
 }
 
 // lowProject is project, kept where sandboxed programs can read every
-// folder on the way: on Windows they may be refused AppData\Local, where test
-// folders usually go, and Node.js looks at every folder in a path.
+// folder on the way: on Windows they may be refused AppData, where test
+// folders usually go, and Node.js looks at every folder in a path. It is in the
+// home folder, like the copies the app makes. Windows also gives some apps an
+// AppData of their own, LocalLow included, and links in there lead nowhere when
+// the tests are run from such an app.
 func lowProject(t *testing.T, files map[string]string) (Session, string) {
 	t.Helper()
 	if runtime.GOOS != "windows" {
 		return project(t, files)
 	}
 	home, _ := os.UserHomeDir()
-	base, err := os.MkdirTemp(filepath.Join(home, "AppData", "LocalLow"), "openclose-test-")
+	base, err := os.MkdirTemp(home, ".openclose-test-")
 	if err != nil {
-		t.Skip("no AppData\\LocalLow folder")
+		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		for try := 0; try < 20 && os.RemoveAll(base) != nil; try++ {
@@ -45,7 +48,6 @@ func lowProject(t *testing.T, files map[string]string) (Session, string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	markMedium(t, dir)
 	for name, text := range files {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

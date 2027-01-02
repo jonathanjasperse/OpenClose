@@ -189,7 +189,7 @@ func (s Session) Tools() []llama.Tool {
 			if s.Packages {
 				can = "can't change the project, and can download packages and tools from package sites"
 			}
-			tools = append(tools, tool("run_command", "Run a command, such as the tests or a build, in your copy of a project on this computer, and see what it prints. It runs in "+shellName+", "+can+". The copy lasts until your reply ends, so what one command builds or installs is there for the next. It stops after 3 minutes unless you give it more. For a server or an app that keeps running, use start_app instead."+s.gitHere(),
+			tools = append(tools, tool("run_command", "Run a command, such as the tests or a build, in your copy of a project on this computer, and see what it prints. It runs in "+shellName+", "+can+". What one command builds or installs is there for the next, and the file tools show it as only in your copy. It stops after 3 minutes unless you give it more. For a server or an app that keeps running, use start_app instead."+s.gitHere(),
 				path("The project number, e.g. 1, or a folder in it, e.g. 1/frontend."),
 				need("command", "string", "The command, e.g. npm test, npm run build or go test ./..."),
 				may("minutes", "integer", fmt.Sprintf("How long it may take, up to %d. Leave it out for 3. Give more only for a big build or a first download.", int(longestCommand.Minutes())))))
@@ -254,7 +254,7 @@ func (s Session) Tools() []llama.Tool {
 					}
 					which := "A window to show instead of a page: its number or title from look_at_window."
 					if s.androidTools() {
-						which = "A window to show instead of a page: its number or title from look_at_window, or emulator for the Android emulator's screen."
+						which = "A window to show instead of a page: its number or title from look_at_window, or emulator for the Android emulator's screen. If that has closed, it opens the last app on it again."
 					}
 					args = append(args, may("window", "string", which))
 				}
@@ -763,19 +763,32 @@ func (s Session) execute(ctx context.Context, name string, a arguments, label st
 		return "", nil, missing
 	}
 	defer root.Close()
+	v := s.view(index)
+	defer v.close()
 	switch name {
 	case "list_files":
-		out, err := listFolder(root, index, path, s.budget())
+		out, err := listFolder(root, v, index, path, s.budget())
 		return out, nil, err
 	case "read_file":
-		out, err := s.readKnown(root, index, path, a.Start, a.End, s.budget())
+		out, err := s.readEither(root, v, index, path, a.Start, a.End, s.budget())
 		return out, nil, err
-	case "outline_file":
-		out, err := outlineFile(root, index, path, s.budget())
+	case "outline_file", "check_file":
+		from, note := root, ""
+		if v.made(path) {
+			from, note = v.copy, madeNote
+		}
+		var out string
+		if name == "outline_file" {
+			out, err = outlineFile(from, index, path, s.budget()-len(note))
+		} else {
+			out, err = checkFile(from, index, path)
+		}
+		out, err = noted(note, out, err)
 		return out, nil, err
-	case "check_file":
-		out, err := checkFile(root, index, path)
-		return out, nil, err
+	case "edit_file", "delete_file", "move_file":
+		if s.Permission != "read" && v.made(path) {
+			return "", nil, errOnlyInCopy
+		}
 	}
 	switch name {
 	case "write_file", "create_file", "edit_file", "delete_file", "move_file", "run_command", "start_app", "test_plugin", "run_in_emulator":

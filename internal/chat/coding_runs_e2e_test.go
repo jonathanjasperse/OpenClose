@@ -219,15 +219,15 @@ document.getElementById("add_one").addEventListener("click", () => {
 }
 
 // runnableDir is a test folder that sandboxed programs can reach. On Windows
-// they may be refused AppData\Local, where test folders usually go, and
-// Node.js looks at every folder in a path.
+// they may be refused AppData, where test folders usually go, and Node.js looks
+// at every folder in a path, so it is in the home folder, like the app's copies.
 func runnableDir(t *testing.T) string {
 	t.Helper()
 	if runtime.GOOS != "windows" {
 		return t.TempDir()
 	}
 	home, _ := os.UserHomeDir()
-	dir, err := os.MkdirTemp(filepath.Join(home, "AppData", "LocalLow"), "openclose-e2e-")
+	dir, err := os.MkdirTemp(home, ".openclose-e2e-")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,8 +9,7 @@ import (
 	win "golang.org/x/sys/windows"
 )
 
-// markMedium gives dir medium integrity, as ordinary folders have, so a
-// test project in AppData\LocalLow is protected like a real one.
+// markMedium gives dir medium integrity, as ordinary folders have.
 func markMedium(t *testing.T, dir string) {
 	t.Helper()
 	sd, err := win.SecurityDescriptorFromString("S:(ML;OICI;NW;;;ME)")
